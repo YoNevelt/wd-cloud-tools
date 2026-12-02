@@ -178,18 +178,25 @@ Example log:
 
 ## Security
 
-The dashboard's web server does **not** check the login for app pages, so the page checks it itself:
+The settings page is protected twice:
 
-* Every request must carry the dashboard's login session. The page reads that session on the NAS
-  (it cannot be faked in the browser) and only accepts users in the NAS's `administrators` group.
-  Anyone else gets an explanation instead of the controls.
-* Every change must come from the page itself: a `POST` with a special header from the same origin.
-  Requests sent from other web sites while you are logged in are refused.
-* Folder paths are restricted to letters, digits, `.`, `_`, `-` and `/`, below `Nas_Prog`, without `..`.
-  Target folders come from a fixed list.
-* The page cannot add or edit scripts in `persist.d` - only list them.
+1. **By the dashboard:** WD's front-end server (`nasAdmin`) only passes requests for `/apps/...` on
+   when they carry a dashboard login; anything else gets `403 Forbidden`. That is also why the page has
+   no address of its own in the browser - the dashboard loads it in the background with your login.
+2. **By Boot Restore itself:**
+   * It reads the dashboard's login session on the NAS (it cannot be faked in the browser) and only
+     accepts users in the NAS's `administrators` group. Other users get an explanation instead of the
+     controls.
+   * Every change must come from the page itself: a `POST` with a special header from the same origin.
+     Requests sent from other web sites while you are logged in are refused.
+   * Folder paths are restricted to letters, digits, `.`, `_`, `-` and `/`, below `Nas_Prog`, without
+     `..`. Target folders come from a fixed list.
+   * The page cannot add or edit scripts in `persist.d` - only list them.
 
 The app is also marked admin-only in the dashboard (`UserControl: 1`).
+
+To see the page outside the dashboard (unstyled), open `https://<your NAS>/apps/bootrestore/index.php`
+in a browser that is logged in to the dashboard. In a private window you get `403 Forbidden`.
 
 
 ## Updating from 1.x
