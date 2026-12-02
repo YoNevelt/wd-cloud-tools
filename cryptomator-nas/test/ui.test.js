@@ -58,7 +58,7 @@ const assert = (cond, what) => { if (!cond) throw new Error('FAILED: ' + what); 
   await p.fill('#cmv_dbody input[type=password]', 'wrong wrong');
   await p.keyboard.press('Enter');
   await p.waitForFunction(() => !document.querySelector('#cmv_dbody .cmv_spin'), null, { timeout: 180000 });
-  assert(/Wrong password/.test(await dmsg()), 'wrong password shown in the unlock dialog');
+  { const m = await dmsg(); assert(/Wrong password/.test(m), 'wrong password shown in the unlock dialog (' + m + ')'); }
   await p.fill('#cmv_dbody input[type=password]', 'ui test password');
   await btn('Unlock').click();
   await p.waitForSelector('#cmv_detail .cmv_badge.cmv_unlocked', { timeout: 180000 });

@@ -17,12 +17,13 @@ $cv_denied = cv_check_admin($cv_user);
 .cmv_root .cmv_mono { font-family: monospace; }
 .cmv_root .cmv_msg { min-height: 20px; margin: 8px 0; font-weight: bold; white-space: pre-wrap; }
 /* main layout: vault list on the left, details on the right (like the desktop app) */
-.cmv_root .cmv_main { display: table; width: 100%; table-layout: fixed; border: 1px solid #ccc; min-height: 420px; margin-top: 12px; }
-.cmv_root .cmv_main > div { display: table-cell; vertical-align: top; }
-.cmv_root .cmv_left { width: 320px; border-right: 1px solid #ccc; background: #fff; position: relative; }
-.cmv_root .cmv_right { background: #f6f6f6; padding: 22px 26px; }
-.cmv_root .cmv_listbox { height: 372px; overflow-y: auto; }
-.cmv_root .cmv_bar { border-top: 1px solid #ccc; height: 46px; display: table; width: 100%; }
+/* the list column is as tall as the details; its buttons stay at the bottom, the list scrolls above them */
+.cmv_root .cmv_main { display: flex; align-items: stretch; width: 100%; border: 1px solid #ccc; min-height: 420px; margin-top: 12px; }
+.cmv_root .cmv_left { flex: 0 0 250px; width: 250px; border-right: 1px solid #ccc; background: #fff; position: relative;
+    display: flex; flex-direction: column; }
+.cmv_root .cmv_right { flex: 1 1 auto; min-width: 0; background: #f6f6f6; padding: 22px 26px; }
+.cmv_root .cmv_listbox { flex: 1 1 0; min-height: 120px; overflow-y: auto; }
+.cmv_root .cmv_bar { flex: 0 0 auto; border-top: 1px solid #ccc; height: 46px; display: table; width: 100%; }
 .cmv_root .cmv_bar > div { display: table-cell; vertical-align: middle; padding: 0 6px; }
 .cmv_root .cmv_bar button.cmv_sq { width: 40px; height: 34px; font-size: 20px; line-height: 20px; padding: 0; margin-right: 4px; }
 .cmv_root .cmv_menu { position: absolute; left: 6px; bottom: 50px; background: #fff; border: 1px solid #bbb; box-shadow: 0 2px 8px rgba(0,0,0,.2);
@@ -56,7 +57,10 @@ $cv_denied = cv_check_admin($cv_user);
 .cmv_root .cmv_info { margin-top: 30px; border-top: 1px solid #ddd; padding-top: 12px; line-height: 22px; }
 .cmv_root .cmv_info td { padding: 2px 14px 2px 0; vertical-align: top; }
 .cmv_root .cmv_info td:first-child { color: #85939c; white-space: nowrap; }
-.cmv_root .cmv_access { background: #fff; border: 1px solid #ddd; padding: 12px 16px; margin: 18px auto; max-width: 520px; text-align: left; line-height: 24px; }
+.cmv_root .cmv_access { background: #fff; border: 1px solid #ddd; padding: 12px 16px; margin: 18px auto; text-align: left; line-height: 22px; }
+.cmv_root .cmv_paths { overflow-x: auto; border: 1px solid #ddd; margin: 8px 0 4px 0; }
+.cmv_root .cmv_paths table.cmv_list td { white-space: nowrap; }
+.cmv_root .cmv_paths table.cmv_list td.cmv_src { width: 1%; color: #555; }
 .cmv_root .cmv_empty { color: #888; text-align: center; margin-top: 120px; line-height: 24px; }
 /* dialogs */
 .cmv_root .cmv_overlay { position: fixed; left: 0; top: 0; right: 0; bottom: 0; background: rgba(0,0,0,.35); z-index: 10000; display: none; }
@@ -181,8 +185,8 @@ var CMV = {
     },
     unc: function (v) { return '\\\\' + CMV.st.host + '\\' + v.share.name; },
     mountOf: function (v) { return v.mount.mode === 'custom' ? v.mount.path : v.auto_mount; },
-    stateText: { locked: 'LOCKED', unlocking: 'UNLOCKING', unlocked: 'UNLOCKED', stale: 'NEEDS LOCK' },
-    icon: function (state) { return state === 'unlocked' ? '&#128275;' : (state === 'unlocking' ? '&#8987;' : '&#128274;'); },
+    stateText: { locked: 'LOCKED', unlocking: 'UNLOCKING', locking: 'LOCKING', unlocked: 'UNLOCKED', stale: 'NEEDS LOCK' },
+    icon: function (state) { return state === 'unlocked' ? '&#128275;' : (state === 'unlocking' || state === 'locking' ? '&#8987;' : '&#128274;'); },
     bytes: function (n) {
         if (n === null || n === undefined) return '';
         var u = ['B', 'KB', 'MB', 'GB', 'TB'], i = 0;
@@ -201,7 +205,7 @@ var CMV = {
             if (!CMV.cur && CMV.st.vaults.length) CMV.cur = CMV.st.vaults[0].id;
             CMV.fill();
             CMV.detail();
-            $.each(CMV.st.vaults, function (i, v) { if (v.status.state === 'unlocking') CMV.poll(v.id); });
+            $.each(CMV.st.vaults, function (i, v) { if (v.status.state === 'unlocking' || v.status.state === 'locking') CMV.poll(v.id); });
             if (done) done();
         });
     },
@@ -294,25 +298,28 @@ var CMV = {
             c.append($('<button type="button">').html('&#9881;&nbsp; Vault Options').on('click', function () { CMV.options(v, 'general'); }));
             if (s.error) c.append($('<div class="cmv_err" style="margin-top:12px;">').text('Last unlock: ' + s.error))
                 .append($('<a href="javascript:void(0)">').text('show log').on('click', function () { CMV.showLog(v); }));
-        } else if (state === 'unlocking') {
-            c.append('<div><span class="cmv_spin"></span>Unlocking... this takes about 10 to 30 seconds on the NAS.</div>');
+        } else if (state === 'unlocking' || state === 'locking') {
+            c.append($('<div><span class="cmv_spin"></span></div>').append(document.createTextNode(state === 'locking'
+                ? 'Locking...' : 'Unlocking... this takes about 10 to 30 seconds on the NAS.')));
         } else {
             var box = $('<div class="cmv_access">').appendTo(c);
             box.append($('<div>').text('Your vault\'s contents are accessible here:'));
-            box.append($('<div class="cmv_mono">').text('NAS folder: ' + s.mount));
-            if (v.share.enabled) {
-                if (s.share_active) {
-                    box.append($('<div class="cmv_mono">').text('Network share: ' + CMV.unc(v)).append(' ')
-                        .append($('<button type="button">').text('Copy').on('click', function () { CMV.copy(CMV.unc(v)); })));
-                    box.append($('<div class="cmv_hint">').text('Users: ' + v.share.users + (v.share.read_only || v.read_only ? ' (read-only)' : '')));
-                } else {
-                    box.append($('<div class="cmv_warn">').text('The share \\\\' + CMV.st.host + '\\' + v.share.name
-                        + ' is missing - the NAS rewrites its share settings when shares are changed in the dashboard.'))
-                        .append($('<button type="button">').text('Add the share again').on('click', function () {
-                            CMV.call('share_apply', { id: v.id }, function (r) { CMV.msg(r.ok ? r.message : r.error, r.ok ? 'cmv_ok' : 'cmv_err'); CMV.reload(); });
-                        }));
-                }
-            } else {
+            var rows = [];
+            if (v.share.enabled && s.share_active) {
+                rows.push({ source: 'Samba', path: CMV.unc(v) });
+                $.each(CMV.st.ips || [], function (i, ip) { rows.push({ source: 'Samba', path: '\\\\' + ip + '\\' + v.share.name }); });
+            }
+            rows.push({ source: 'NAS folder', path: s.mount });
+            box.append(CMV.pathTable(rows));
+            box.append($('<div class="cmv_hint">').text('Double-click a row to copy its path.'
+                + (v.share.enabled && s.share_active ? ' Share users: ' + v.share.users + (v.share.read_only || v.read_only ? ' (read-only)' : '') : '')));
+            if (v.share.enabled && !s.share_active) {
+                box.append($('<div class="cmv_warn">').text('The share \\\\' + CMV.st.host + '\\' + v.share.name
+                    + ' is missing - the NAS rewrites its share settings when shares are changed in the dashboard.'))
+                    .append($('<button type="button">').text('Add the share again').on('click', function () {
+                        CMV.call('share_apply', { id: v.id }, function (r) { CMV.msg(r.ok ? r.message : r.error, r.ok ? 'cmv_ok' : 'cmv_err'); CMV.reload(); });
+                    }));
+            } else if (!v.share.enabled) {
                 box.append($('<div class="cmv_hint">').text('Not shared on the network - switch it on in Vault Options > Sharing.'));
             }
             c.append($('<button type="button" class="cmv_big">').html('&#128274;&nbsp; Lock').on('click', function () { CMV.lock(v, false); }));
@@ -326,6 +333,39 @@ var CMV = {
         row('Network share', v.share.enabled ? CMV.unc(v) + ' - for ' + v.share.users + (v.share.read_only ? ', read-only' : '') : 'off');
         row('Files belong to', v.user + (v.read_only ? ' - vault opens read-only' : ''));
         $('<div class="cmv_info">').append(info).appendTo(d);
+    },
+
+    // Source / Path table: sortable by its headers, double-click copies the path, scrolls sideways when too wide
+    pathSort: null,     // null = Samba by name, Samba by IP, NAS folder - until a header is clicked
+    pathTable: function (rows) {
+        var wrap = $('<div class="cmv_paths">');
+        var t = $('<table class="cmv_list"><thead><tr><th data-key="source">Source</th><th data-key="path">Path</th></tr></thead><tbody></tbody></table>').appendTo(wrap);
+        var draw = function () {
+            var s = CMV.pathSort, body = t.find('tbody').empty();
+            var sorted = !s ? rows : rows.slice().sort(function (a, b) {
+                var x = a[s.key].toLowerCase(), y = b[s.key].toLowerCase();
+                var c = x < y ? -1 : x > y ? 1 : 0;
+                return c ? c * s.dir : rows.indexOf(a) - rows.indexOf(b);   // equal: original order (name before IP)
+            });
+            t.find('th').each(function () {
+                var k = $(this).attr('data-key');
+                $(this).text((k === 'source' ? 'Source' : 'Path') + (s && s.key === k ? (s.dir > 0 ? ' \u25B2' : ' \u25BC') : ''));
+            });
+            $.each(sorted, function (i, r) {
+                $('<tr tabindex="0">').attr('title', 'Double-click to copy')
+                    .append($('<td class="cmv_src">').text(r.source)).append($('<td class="cmv_mono">').text(r.path))
+                    .on('dblclick', function () { CMV.copy(r.path); })
+                    .on('keydown', function (e) { if (e.keyCode === 13) CMV.copy(r.path); })
+                    .appendTo(body);
+            });
+        };
+        t.find('th').on('click', function () {
+            var k = $(this).attr('data-key');
+            CMV.pathSort = { key: k, dir: CMV.pathSort && CMV.pathSort.key === k ? -CMV.pathSort.dir : 1 };
+            draw();
+        });
+        draw();
+        return wrap;
     },
 
     copy: function (text) {
@@ -375,11 +415,11 @@ var CMV = {
                     done(false, st.error || 'Unlocking failed.');
                 }
             };
-            if (r.state.state !== 'unlocking') { finish(r.state); return; }
+            if (r.state.state !== 'unlocking' && r.state.state !== 'locking') { finish(r.state); return; }
             var again = function (n) {
                 CMV.call('wait', { id: v.id }, function (w) {
                     if (!w.ok) { CMV.reload(); done(false, w.error); return; }
-                    if (w.state.state === 'unlocking' && n > 0) again(n - 1); else finish(w.state);
+                    if ((w.state.state === 'unlocking' || w.state.state === 'locking') && n > 0) again(n - 1); else finish(w.state);
                 });
             };
             again(6);
