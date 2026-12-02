@@ -1,0 +1,150 @@
+# Cryptomator Vaults
+
+A dashboard app for **WD My Cloud OS 5** NAS devices with an ARM CPU (tested setup: My Cloud EX2 Ultra) that manages
+[Cryptomator](https://cryptomator.org) vaults on the NAS - laid out like the Cryptomator desktop app:
+
+* a **vault list** with **+** (Create New Vault / Open Existing Vault / Recover Existing Vault) and **−** (take a
+  vault off the list - its files stay where they are),
+* a **Create New Vault** wizard: name → storage location → mount point (and share) → password with recovery key →
+  test unlock,
+* **Unlock / Lock**: an unlocked vault is mounted as a normal folder on the NAS, owned by the share user you choose,
+* optionally a **network share (Samba)** of the unlocked vault, only while it is unlocked,
+* **Vault Options**: name, user, read-only, mount point, sharing, change password, show the recovery key, reset the
+  password with the recovery key.
+
+Vaults stay fully compatible with the Cryptomator apps on your computers and phones (vault format 8; the recovery
+key is the same 44-word key as in the desktop app). The encrypted files stay where they are, so you can keep using
+the vault from your PC over SMB as before - but don't open the same vault on the NAS and on a PC at the same time.
+
+> This app is not made or supported by Skymatic (Cryptomator) or Western Digital. It uses the open-source
+> Cryptomator CLI (fork [YoNevelt/cryptomator-cli](https://github.com/YoNevelt/cryptomator-cli)). Use at your own risk,
+> and keep backups of your vaults.
+
+
+## Install
+
+1. Download `MyCloudEX2Ultra_cryptomator_<version>.bin` from `dist/` or the Releases page.
+2. Dashboard: **Apps → Install an app manually** → choose the `.bin` file (about 40 MB).
+3. **Apps → Cryptomator Vaults → Configure** opens the page. Only dashboard administrators can use it.
+
+Updating: uninstall the old version, install the new one. The vault list (`Nas_Prog/custom/cryptomator`) and the
+vaults are kept.
+
+
+## How it works
+
+```
+ browser ──► dashboard ──► /apps/cryptomator/api.php (PHP, root)
+                               │  passwords only through pipes, never stored
+                               ▼
+                         bin/cm-run (root helper, ~400 KB)
+                           1. opens /dev/fuse and mounts it on the mount point (allow_other, so Samba can use it)
+                           2. switches to the vault's user (e.g. yonevelt:admins) and umask 000
+                           3. starts the CLI; a small watcher unmounts when it ends
+                               ▼
+                         cryptomator-cli nas-mount  (Java 25 for ARM, bundled)
+                           answers the kernel's FUSE requests itself - no libfuse needed,
+                           works with the NAS's FUSE 2 kernel on 32-bit ARM;
+                           encryption by Cryptomator's own cryptofs library
+```
+
+* Cryptomator's normal FUSE layer (jfuse) needs libfuse 3 and a 64-bit CPU, so it cannot run on this NAS.
+  `nas-mount` (added in the CLI fork) talks to the kernel's FUSE protocol directly.
+* Files written into an unlocked vault belong to the vault's user with SMB-like permissions (`rw-rw-rw-`,
+  folders `rwxrwxrwx`) - the same as files you copy over the network.
+* Unlocking takes 10-30 seconds on the NAS's CPU (Java start plus Cryptomator's deliberately slow key derivation).
+  Each unlocked vault uses about 100-150 MB of RAM; the EX2 Ultra has about 330 MB free, so keep only one or two
+  vaults unlocked at a time.
+
+### Mount point
+
+* **Automatic** (default): `/mnt/cryptomator/<vault name>`, created when unlocking and removed when locking. It is on
+  the NAS's RAM disk, so it holds nothing - the files are in the vault.
+* **Custom folder**: an empty folder inside a share, e.g. `Private/Decrypted`. The decrypted files then appear in
+  that share while the vault is unlocked, without a separate share.
+
+### Network share
+
+When sharing is on, unlocking adds a share (e.g. `\\YN-Cloud-20TB\Family Photos`) for the users you name, and locking
+removes it. It is a marked block at the end of `/etc/samba/smb.conf`:
+
+```
+# --- cryptomator-vaults begin <id> ---
+[Family Photos]
+	path = /mnt/cryptomator/Family Photos
+	valid users = yonevelt
+	...
+# --- cryptomator-vaults end <id> ---
+```
+
+The firmware rewrites `smb.conf` when you change shares in the dashboard. If that happens while a vault is unlocked,
+its page says the share is missing and offers **Add the share again**.
+
+### Locking
+
+**Lock** removes the share, then unmounts. If files are still open (a PC with a file open on the share, an SSH session
+inside the folder) the page asks; **Force lock** then disconnects them. Disabling or removing the app locks every
+vault (`lockall.sh`). After a reboot all vaults are locked - unlocking always needs the password.
+
+
+## Where everything lives
+
+```
+/mnt/HD/HD_a2/Nas_Prog/
+├── cryptomator/                    the app (installed by the dashboard)
+│   ├── bin/cm-run                  root helper (source: helper/cm-run.c)
+│   ├── cryptomator-cli/            Cryptomator CLI with its own Java runtime for ARM
+│   ├── web/                        the page: index.php, api.php, lib.php
+│   └── init.sh start.sh stop.sh clean.sh lockall.sh ...
+└── custom/cryptomator/             kept when the app is updated or removed
+    ├── vaults.json                 the vault list and their settings (no passwords)
+    └── cache/                      Java start-up cache
+/tmp/cryptomator/                   while running: state, log and mount point of each vault
+```
+
+
+## Security
+
+* The page and API have the same protection as My Cloud Upgrade: only logged-in dashboard **administrators**, only
+  from the dashboard's own pages (same origin, a `POST` with a special header).
+* Passwords and recovery keys go from the page to the CLI through pipes. They are never written to disk or logs.
+* Folders are limited to shares on the data volume (`/mnt/HD/HD_?2`, not `Nas_Prog`); names are checked.
+* The CLI never runs as root: `cm-run` switches to the chosen NAS user (uid 1000 or above) before starting it.
+* An unlocked vault can be read by anyone with access to its share or mount point, and by root on the NAS - just as
+  an unlocked vault on a PC can.
+
+
+## Building
+
+```sh
+# 1. the CLI for ARM (in a clone of YoNevelt/cryptomator-cli, with JAVA_HOME = JDK 25 for x86-64)
+./build_linux_armv7.sh                 # -> target/cryptomator-cli-armv7.tar.gz
+
+# 2. the app package
+cd wd-cloud-tools/cryptomator-nas
+CLI_TARBALL=/path/to/cryptomator-cli-armv7.tar.gz ./build.sh   # -> dist/MyCloudEX2Ultra_cryptomator_<version>.bin
+```
+
+`build.sh` needs 64-bit x86 Linux, `curl`, `libxml2`, `openssl` with the legacy provider and the ARM cross compiler
+(`sudo apt install gcc-arm-linux-gnueabihf`). Like the My Cloud Upgrade build, it downloads WD's packaging tool once,
+checks it, builds `cm-run` statically for ARM, adds the CLI and verifies the package's signature.
+
+Other ARM models (EX4100, EX2100, Mirror Gen 2): `./build.sh WDMyCloudEX4100` etc. - untested. Models with an Intel CPU
+(PR2100/PR4100, DL2100/DL4100) would need an x86 build of the CLI and of `cm-run`.
+
+### Tests
+
+```sh
+sudo -u <user> ./test/test_fs.sh <unlocked mount point>   # file operations on any unlocked vault
+sudo PW_DIR=<folder with playwright + jquery> ./test/test_nas.sh dist/<package>.bin
+```
+
+`test_nas.sh` turns a **throw-away Linux VM** into a fake My Cloud (users, `/mnt/HD/HD_a2`, Samba, qemu for the ARM
+programs), installs the package like the App Server does and tests the API and the page end to end: create, wrong
+password, unlock, FUSE file operations, Samba access, busy and forced lock, password change, recovery key, recover,
+custom mount point, `stop.sh`, remove and open existing. With `PW_DIR` it also runs `ui.test.js` in Chromium.
+
+### Releasing a new version
+
+1. Change `src/cryptomator/`, raise `Version:` in `apkg.rc` and `CV_VERSION` in `web/lib.php`.
+2. Build, run the tests, commit `src/` and the new `.bin` in `dist/`.
