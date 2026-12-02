@@ -1,14 +1,15 @@
 #!/bin/sh
-# Boot Restore - puts back files that the WD My Cloud's RAM-disk root filesystem loses at
-# every reboot, then runs your own boot scripts.
+# Boot Restore - keeps custom settings alive on a WD My Cloud OS 5 NAS, whose system disk is a
+# RAM disk rebuilt at every boot. Everything it uses lives in fixed places under Nas_Prog:
 #
-#   <Nas_Prog>/custom/persist/         mirror of "/": each file here is copied to the same path
-#                                      (persist/home/root/.profile -> /home/root/.profile)
-#   <Nas_Prog>/custom/boot.d/*.sh      run in name order, in the background, after the restore
-#   <Nas_Prog>/custom/bootrestore.log  what was done
+#   custom/persist/settings/profile          -> linked to   /home/root/.profile
+#   custom/persist/settings/authorized_keys  -> copied to   /home/root/.ssh/authorized_keys
+#   custom/persist/sbin/   (changeable)      -> commands linked into the target folder
+#   custom/persist.d/*.sh                    -> run after the restore, in alphabetical order
+#   custom/bootrestore.conf                  -> which of the above is on (settings page)
+#   custom/bootrestore.log                   -> what was done
 #
-# Paths under /mnt, /proc, /sys, /dev and /shares are never written.
-# Runs once per boot; "bootrestore.sh --force" runs it again (e.g. after adding files).
+# Runs once per boot; "bootrestore.sh --force" runs it again (e.g. after changing something).
 
 APP_DIR=$(cd "$(dirname "$0")" && pwd)
 NAS_PROG=$(dirname "$APP_DIR")
@@ -16,77 +17,214 @@ CUSTOM="${BOOTRESTORE_CUSTOM:-$NAS_PROG/custom}"
 ROOT="${BOOTRESTORE_ROOT:-}"                       # only set for testing; empty means "/"
 MARKER="${BOOTRESTORE_MARKER:-/tmp/bootrestore.done}"
 PERSIST="$CUSTOM/persist"
-BOOTD="$CUSTOM/boot.d"
+SETTINGS="$PERSIST/settings"
+PERSISTD="$CUSTOM/persist.d"
+CONF="$CUSTOM/bootrestore.conf"
 LOG="$CUSTOM/bootrestore.log"
+HOME_DIR="$ROOT/home/root"
+
+TARGETS="/usr/local/bin /usr/local/sbin /usr/sbin /sbin"   # allowed command targets
+DEFAULT_SOURCE="custom/persist/sbin"
+DEFAULT_TARGET="/usr/local/bin"
 
 log() {
     echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG"
 }
 
+# value of a setting from bootrestore.conf, or the default
+conf_get() {
+    v=""
+    [ -f "$CONF" ] && v=$(sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$CONF" | tail -n 1 | tr -d '\r' | sed 's/[[:space:]]*$//')
+    if [ -n "$v" ]; then echo "$v"; else echo "$2"; fi
+}
+
+is_on() {
+    case "$1" in yes|on|1|true) return 0 ;; esac
+    return 1
+}
+
+# a path below Nas_Prog: letters, digits, . _ - separated by single slashes, no . or .. parts
+valid_source() {
+    echo "$1" | grep -Eq '^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$' || return 1
+    case "/$1/" in */./*|*/../*) return 1 ;; esac
+    return 0
+}
+
+valid_target() {
+    for t in $TARGETS; do [ "$1" = "$t" ] && return 0; done
+    return 1
+}
+
+# Moves the layout of version 1 (persist/ as a mirror of "/", boot.d/) into the fixed slots.
+migrate_v1() {
+    old="$PERSIST/home/root"
+    if [ ! -e "$SETTINGS/profile" ] && { [ -e "$old/.profile" ] || [ -L "$old/.profile" ]; }; then
+        if [ -L "$old/.profile" ]; then
+            real=$(readlink "$old/.profile")
+            case "$real" in /*) ;; *) real="$old/$real" ;; esac
+            if [ -f "$real" ] && [ ! -L "$real" ]; then
+                mv "$real" "$SETTINGS/profile" && ln -s "$SETTINGS/profile" "$real" \
+                    && log "  moved $real to persist/settings/profile (old path kept as a link to it)"
+            fi
+            rm -f "$old/.profile"
+        elif [ -f "$old/.profile" ]; then
+            mv "$old/.profile" "$SETTINGS/profile" && log "  moved persist/home/root/.profile to persist/settings/profile"
+        fi
+    fi
+    if [ ! -e "$SETTINGS/authorized_keys" ] && [ -f "$old/.ssh/authorized_keys" ]; then
+        mv "$old/.ssh/authorized_keys" "$SETTINGS/authorized_keys" && chmod 600 "$SETTINGS/authorized_keys" \
+            && log "  moved persist/home/root/.ssh/authorized_keys to persist/settings/authorized_keys"
+    fi
+    rmdir "$old/.ssh" "$old" "$PERSIST/home" 2>/dev/null
+    if [ -d "$CUSTOM/boot.d" ]; then
+        rmdir "$PERSISTD" 2>/dev/null     # only succeeds when persist.d is empty
+        if [ ! -e "$PERSISTD" ]; then
+            mv "$CUSTOM/boot.d" "$PERSISTD" && log "  renamed boot.d to persist.d"
+        else
+            log "  note: both boot.d and persist.d exist - only persist.d is run"
+        fi
+    fi
+    for d in "$PERSIST"/*; do
+        [ -e "$d" ] || continue
+        case "$(basename "$d")" in settings|sbin) continue ;; esac
+        [ "$d" = "$NAS_PROG/$SOURCE_REL" ] && continue
+        log "  note: persist/$(basename "$d") is not restored any more - use a persist.d script for it"
+    done
+}
+
+restore_profile() {
+    if [ ! -f "$SETTINGS/profile" ]; then
+        log "  profile: nothing saved yet (persist/settings/profile)"
+        return
+    fi
+    if [ -d "$HOME_DIR/.profile" ] && [ ! -L "$HOME_DIR/.profile" ]; then
+        log "  FAILED profile: /home/root/.profile is a folder"
+        return
+    fi
+    mkdir -p "$HOME_DIR"
+    rm -f "$HOME_DIR/.profile"
+    if ln -s "$SETTINGS/profile" "$HOME_DIR/.profile"; then
+        log "  link  /home/root/.profile -> persist/settings/profile"
+    else
+        log "  FAILED profile link"
+    fi
+}
+
+restore_ssh_keys() {
+    if [ ! -f "$SETTINGS/authorized_keys" ]; then
+        log "  ssh keys: nothing saved yet (persist/settings/authorized_keys)"
+        return
+    fi
+    mkdir -p "$HOME_DIR/.ssh"
+    chown 0:0 "$HOME_DIR/.ssh" 2>/dev/null
+    chmod 700 "$HOME_DIR/.ssh"
+    # sshd refuses key files below folders others can write to, so this is a copy, not a link
+    if cp "$SETTINGS/authorized_keys" "$HOME_DIR/.ssh/authorized_keys.new" \
+        && chmod 600 "$HOME_DIR/.ssh/authorized_keys.new" \
+        && mv "$HOME_DIR/.ssh/authorized_keys.new" "$HOME_DIR/.ssh/authorized_keys"; then
+        chown 0:0 "$HOME_DIR/.ssh/authorized_keys" 2>/dev/null
+        log "  file  /home/root/.ssh/authorized_keys ($(grep -c '^[a-z]' "$SETTINGS/authorized_keys") key(s))"
+    else
+        rm -f "$HOME_DIR/.ssh/authorized_keys.new"
+        log "  FAILED /home/root/.ssh/authorized_keys"
+    fi
+}
+
+# Prints "name<TAB>program" for an entry of the source folder that can be linked as a command:
+# an executable file (or link to one), or an app folder with a program of the same name in
+# the folder itself or in its bin/ (e.g. nano/bin/nano, cryptomator-cli/cryptomator-cli).
+find_command() {
+    e=$1
+    n=$(basename "$e")
+    case "$n" in .*) return 1 ;; esac
+    if [ -d "$e" ]; then
+        for c in "$e/$n" "$e/bin/$n"; do
+            if [ -f "$c" ] && [ -x "$c" ]; then printf '%s\t%s\n' "$n" "$c"; return 0; fi
+        done
+        return 1
+    fi
+    if [ -f "$e" ] && [ -x "$e" ]; then printf '%s\t%s\n' "$n" "$e"; return 0; fi
+    return 1
+}
+
+link_commands() {
+    src="$NAS_PROG/$SOURCE_REL"
+    dst="$ROOT$TARGET"
+    if [ ! -d "$src" ]; then
+        log "  commands: source folder Nas_Prog/$SOURCE_REL does not exist"
+        return
+    fi
+    if [ ! -d "$dst" ] && ! mkdir -p "$dst"; then
+        log "  FAILED commands: cannot create $TARGET"
+        return
+    fi
+    # remove links of ours whose program is gone
+    for l in "$dst"/*; do
+        [ -L "$l" ] || continue
+        case "$(readlink "$l")" in
+            "$NAS_PROG"/*) [ -e "$l" ] || { rm -f "$l"; log "  removed stale link $TARGET/$(basename "$l")"; } ;;
+        esac
+    done
+    for e in "$src"/*; do
+        [ -e "$e" ] || continue
+        line=$(find_command "$e") || {
+            [ -f "$e" ] && [ ! -x "$e" ] && log "  skipped $(basename "$e") (not executable - chmod +x it)"
+            continue
+        }
+        name=$(printf '%s' "$line" | cut -f1)
+        prog=$(printf '%s' "$line" | cut -f2-)
+        if [ -L "$dst/$name" ]; then
+            ln -sfn "$prog" "$dst/$name" && log "  link  $TARGET/$name -> ${prog#"$NAS_PROG"/}"
+        elif [ -e "$dst/$name" ]; then
+            log "  skipped $name ($TARGET/$name already exists - a firmware file is never replaced)"
+        else
+            ln -s "$prog" "$dst/$name" && log "  link  $TARGET/$name -> ${prog#"$NAS_PROG"/}"
+        fi
+    done
+}
+
+# --- main ---------------------------------------------------------------------------------
 if [ "$1" != "--force" ] && [ -e "$MARKER" ]; then
     exit 0
 fi
 : > "$MARKER"
 
-mkdir -p "$PERSIST" "$BOOTD"
+mkdir -p "$SETTINGS"
+[ -d "$NAS_PROG/$DEFAULT_SOURCE" ] || mkdir -p "$NAS_PROG/$DEFAULT_SOURCE"
 
-# keep the log small
 if [ -f "$LOG" ] && [ "$(wc -c < "$LOG")" -gt 200000 ]; then
     tail -n 500 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
 fi
 
 log "restore started"
 
-skipped() {
-    case "/$1/" in
-        /mnt/*|/proc/*|/sys/*|/dev/*|/shares/*) return 0 ;;
-    esac
-    return 1
-}
+SOURCE_REL=$(conf_get commands_source "$DEFAULT_SOURCE")
+TARGET=$(conf_get commands_target "$DEFAULT_TARGET")
+if ! valid_source "$SOURCE_REL"; then
+    log "  invalid commands_source '$SOURCE_REL' - using $DEFAULT_SOURCE"
+    SOURCE_REL=$DEFAULT_SOURCE
+fi
+if ! valid_target "$TARGET"; then
+    log "  invalid commands_target '$TARGET' - using $DEFAULT_TARGET"
+    TARGET=$DEFAULT_TARGET
+fi
 
-cd "$PERSIST" || { log "cannot enter $PERSIST"; exit 1; }
+migrate_v1
+mkdir -p "$PERSISTD"
 
-# 1. directories missing at the destination: create them with persist/'s owner and mode
-find . -type d | sort | while IFS= read -r d; do
-    [ "$d" = "." ] && continue
-    rel=${d#./}
-    skipped "$rel" && { log "  skipped /$rel (protected path)"; continue; }
-    dest="$ROOT/$rel"
-    if [ ! -d "$dest" ]; then
-        if mkdir "$dest" && chown "$(stat -c %u:%g "$d")" "$dest" && chmod "$(stat -c %a "$d")" "$dest"; then
-            log "  dir   /$rel"
-        else
-            log "  FAILED dir /$rel"
-        fi
-    fi
-done
-
-# 2. files and symlinks: replace whatever is there (existing folders are left alone)
-find . ! -type d | sort | while IFS= read -r f; do
-    rel=${f#./}
-    skipped "$rel" && continue
-    dest="$ROOT/$rel"
-    if [ -d "$dest" ] && [ ! -L "$dest" ]; then
-        log "  FAILED /$rel (a folder of that name exists)"
-        continue
-    fi
-    rm -f "$dest"
-    if cp -a "$f" "$dest"; then
-        log "  file  /$rel"
-    else
-        log "  FAILED /$rel"
-    fi
-done
+if is_on "$(conf_get restore_profile yes)"; then restore_profile; else log "  profile: switched off"; fi
+if is_on "$(conf_get restore_ssh_keys yes)"; then restore_ssh_keys; else log "  ssh keys: switched off"; fi
+if is_on "$(conf_get link_commands yes)"; then link_commands; else log "  commands: switched off"; fi
 
 log "restore finished"
 
-# 3. own boot scripts, in the background so the NAS's app start-up is never held up
+# own scripts, in alphabetical order, in the background so the NAS's start-up is never held up
 (
-    for s in "$BOOTD"/*.sh; do
+    for s in "$PERSISTD"/*.sh; do
         [ -f "$s" ] || continue
-        log "run boot.d/$(basename "$s")"
+        log "run persist.d/$(basename "$s")"
         sh "$s" >> "$LOG" 2>&1
-        log "  boot.d/$(basename "$s") exit code $?"
+        log "  persist.d/$(basename "$s") exit code $?"
     done
 ) < /dev/null > /dev/null 2>&1 &
 

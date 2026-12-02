@@ -1,169 +1,215 @@
 # Boot Restore
 
-A tiny app for **WD My Cloud OS 5** NAS devices that keeps your custom settings alive across reboots.
+A small app for **WD My Cloud OS 5** NAS devices that keeps your custom settings and commands alive
+across reboots - with a settings page in the dashboard.
 
 On these devices the system disk (`/`) is a RAM disk that the firmware rebuilds at every boot. Anything
-you change there over SSH - root's `.profile`, the SSH keys allowed to log in, links in `/usr/bin` - is
+you change there over SSH - root's `.profile`, the SSH keys allowed to log in, commands you added - is
 gone after a restart. Only the data volume (`/mnt/HD/...`) keeps its contents.
 
-Boot Restore keeps your settings in **fixed folders in `Nas_Prog` on the data volume** and copies them
-back into place at every boot. It can also run your own commands at boot.
+Boot Restore keeps your settings in **fixed folders in `Nas_Prog` on the data volume** and puts them
+back into place at every boot:
+
+| Setting | Stored in (under `/mnt/HD/HD_a2/Nas_Prog/`) | Restored at boot as |
+|---|---|---|
+| **SSH authentication keys** | `custom/persist/settings/authorized_keys` | copy: `/home/root/.ssh/authorized_keys` |
+| **Custom profile settings** | `custom/persist/settings/profile` | link: `/home/root/.profile` |
+| **Commands** (programs, scripts, app folders) | `custom/persist/sbin/` (changeable) | links in `/usr/local/bin` (changeable) |
+| **Scripts to run after the restore** | `custom/persist.d/*.sh` | run in alphabetical order |
 
 > Tested on a **My Cloud EX2 Ultra** (OS 5). Other OS 5 models should work the same way (see
 > [Building for another model](#building-for-another-model)), but have not been tested.
 > Use at your own risk - WD does not support custom apps or SSH changes.
 
 
-## Where everything lives
+## Install
 
-Boot Restore only reads from these fixed paths. Nothing is configurable, and it never touches your
-shares.
+1. Download the package for your model from the [Releases](../../releases) page
+   (or `dist/` in this repository), e.g. `MyCloudEX2Ultra_bootrestore_2.00.bin`.
+2. In the NAS dashboard: **Apps → Install an app manually** → choose the `.bin` file.
+3. Make sure the app is enabled. It runs once right away and creates its folders.
+4. Click **Configure** to open the settings page.
 
-```
-/mnt/HD/HD_a2/Nas_Prog/
-├── bootrestore/              the app itself (installed by the dashboard - don't put files here)
-└── custom/                   YOUR files - kept when the app is updated or removed
-    ├── persist/              mirror of "/" : restored to the same path at every boot
-    │   └── home/root/
-    │       ├── .profile               -> becomes /home/root/.profile
-    │       └── .ssh/authorized_keys   -> becomes /home/root/.ssh/authorized_keys
-    ├── boot.d/               your scripts (*.sh), run at every boot after the restore
-    ├── bootrestore.log       what was restored or skipped, plus your scripts' output
-    ├── profile               (recommended) your login settings - linked from persist/
-    └── bin/                  (recommended) your own programs and scripts
-```
+Updating from version 1.x: install the new `.bin` over the old one. Your files are moved into the new
+layout automatically on the first run (see [Updating from 1.x](#updating-from-1x)).
 
-`persist/`, `boot.d/` and `bootrestore.log` are created on first run. `Nas_Prog` is hidden from SMB on
-OS 5 (Samba's `veto files`), so all of this is only reachable over SSH - nobody on the network can
-change what runs at boot.
+
+## The settings page
+
+**Apps → BootRestore → Configure** opens the page inside the dashboard. Only dashboard
+**administrators** can use it (see [Security](#security)).
+
+**Settings to preserve**
+
+* **SSH authentication keys** - on: the saved keys are copied to `/home/root/.ssh/authorized_keys` at
+  boot. The page shows how many keys are saved and whether they match the keys in use.
+  **Save current keys** copies the keys in use into the store.
+* **Custom profile settings** - on: `/home/root/.profile` is linked to the saved profile at boot.
+  **Save current .profile** appears when `/home/root/.profile` is a separate file and copies it into
+  the store.
+
+**Commands to preserve**
+
+* **Link commands at boot** - on: every command found in the source folder is linked into the target
+  folder at boot, so you can run it by name in any SSH session.
+* **Source folder** - always below `/mnt/HD/HD_a2/Nas_Prog/`; only the rest of the path can be changed
+  (default `custom/persist/sbin`).
+  * **Test** checks the folder. If it doesn't exist, **Create folder** creates it.
+  * **List contents** shows each entry with its type (script, ARM program, app folder, ...), the command
+    name it gets, and whether it is already linked. Click a column header to sort.
+* **Target folder** - one of `/usr/local/bin` (default), `/usr/local/sbin`, `/usr/sbin`, `/sbin`.
+  The page says whether it is on root's PATH (on OS 5 `/usr/local/sbin` is not).
+
+**Save settings** stores your choices in `custom/bootrestore.conf`; they apply at the next boot.
+**Run restore now** applies them straight away. The **Log** at the bottom shows what was done.
+
+Turning a setting off only stops it being restored - the saved copy stays, so turning it on again
+brings it back unchanged.
 
 
 ## What to put where
 
 | You want to keep ... | Put it here | Notes |
 |---|---|---|
-| **Login settings** for root (PATH, aliases, EDITOR) | `custom/profile`, linked as `persist/home/root/.profile` | [Recipe 1](#recipe-1-login-settings-profile) |
-| **SSH key login** for root | `persist/home/root/.ssh/authorized_keys` | [Recipe 2](#recipe-2-ssh-key-login-authorized_keys) |
-| Your own programs / scripts | `custom/bin/` | Already permanent - add it to the PATH in `custom/profile`; nothing to restore |
-| Another file on the system disk | `persist/<same path>` | e.g. `persist/etc/motd` -> `/etc/motd` |
-| A command that must run at boot | `boot.d/NN-name.sh` | [Boot scripts](#boot-scripts) |
+| SSH key login for root | `custom/persist/settings/authorized_keys` | or **Save current keys** on the page |
+| Login settings (aliases, EDITOR, ...) | `custom/persist/settings/profile` | or **Save current .profile**; edit the saved file afterwards |
+| A program or script you run by name | `custom/persist/sbin/<name>` | must be executable (`chmod +x`) |
+| A program that comes with its own folder | `custom/persist/sbin/<name>/` | linked when it holds `<name>/<name>` or `<name>/bin/<name>` |
+| Anything else that must happen at boot | `custom/persist.d/NN-name.sh` | e.g. writing a file into `/etc` |
 
-**Don't** put these in `persist/`:
+How commands are found in the source folder:
 
-* Files under `/mnt`, `/proc`, `/sys`, `/dev` or `/shares` - they are always skipped, so a mistake can't
-  overwrite your data.
-* Private SSH keys (`id_rsa`, `id_ed25519`, ...). The NAS only needs `authorized_keys` (the *public*
-  keys allowed to log in).
-* Files the firmware manages itself, such as Samba or network settings - change those in the
-  dashboard, otherwise the firmware and Boot Restore keep overwriting each other.
+* An **executable file** (or a link to one) becomes a command of the same name -
+  `persist/sbin/cmcli` → `/usr/local/bin/cmcli`.
+* A **folder** is an app when it contains a program of the same name, directly or in `bin/` -
+  `persist/sbin/nano/bin/nano` → `/usr/local/bin/nano`,
+  `persist/sbin/cryptomator-cli/cryptomator-cli` → `/usr/local/bin/cryptomator-cli`.
+* Hidden entries (`.name`), non-executable files and folders without such a program are ignored.
+
+Commands are **linked, not copied**: the RAM disk is small (about 50 MB), and a link means a changed
+program is used right away. A file that already exists in the target folder - which after a reboot can
+only be the firmware's own - is **never replaced**; it is listed as "name taken by firmware". Links to
+programs that you removed from the source folder are cleaned up.
+
+The SSH keys are **copied, not linked**, because sshd refuses key files below folders that others can
+write to, and `Nas_Prog` is writable by everyone.
+
+**Don't** put these in the store:
+
+* Private SSH keys (`id_rsa`, `id_ed25519`, ...). The NAS only needs `authorized_keys` - the *public*
+  keys that may log in.
+* Files the firmware manages itself, such as Samba or network settings - change those in the dashboard.
 
 
-## Install
+## Scripts after the restore (`persist.d`)
 
-1. Download the package for your model from the [Releases](../../releases) page
-   (or `dist/` in this repository), e.g. `MyCloudEX2Ultra_bootrestore_1.00.bin`.
-2. In the NAS dashboard: **Apps → Install an app manually** → choose the `.bin` file.
-3. Make sure the app is enabled. It runs once right away and creates the `custom/` folders.
-4. Set up the recipes below over SSH.
+For anything that isn't covered above, put a shell script into `custom/persist.d/` (see
+`examples/persist.d/`):
 
-`examples/setup-persist.sh` does recipes 1 and 2 in one go: copy `setup-persist.sh` and `profile` from
-`examples/` to the NAS (into the same folder) and run `sh setup-persist.sh` as root.
+* Only `*.sh` files run, with `sh`, in alphabetical order (`10-...`, `20-...`) - they don't need to be
+  executable. Other files are ignored.
+* They run **in the background** after the restore, so a slow or stuck script never holds up the NAS's
+  start-up.
+* Their output, errors and exit codes go to `bootrestore.log`.
+* They run as root - only put scripts there that you have read. The page lists them, but scripts can
+  only be added over SSH.
 
 
-## Recipe 1: login settings (`.profile`)
+## Where everything lives
 
-Keep one editable file on the data volume and let Boot Restore link it into place:
-
-```sh
-C=/mnt/HD/HD_a2/Nas_Prog/custom
-mkdir -p $C/bin $C/persist/home/root
-nano $C/profile          # or vi; see examples/profile for a starting point
-ln -s $C/profile $C/persist/home/root/.profile
+```
+/mnt/HD/HD_a2/Nas_Prog/
+├── bootrestore/                 the app (installed by the dashboard - don't put files here)
+│   └── web/                     the settings page, served as /apps/bootrestore/
+└── custom/                      YOUR files - kept when the app is updated or removed
+    ├── persist/
+    │   ├── settings/
+    │   │   ├── authorized_keys
+    │   │   └── profile
+    │   └── sbin/                default source folder for commands
+    ├── persist.d/               scripts run after the restore
+    ├── bootrestore.conf         settings (written by the page; can be edited by hand)
+    └── bootrestore.log
 ```
 
-From then on, edit `custom/profile` - changes apply at your next login, no restore needed.
-A typical `custom/profile`:
+`Nas_Prog` is hidden from SMB on OS 5 (Samba's `veto files`), so all of this is only reachable over SSH
+and through the settings page.
 
-```sh
-export PATH="/mnt/HD/HD_a2/Nas_Prog/custom/bin:$PATH"
-export EDITOR=nano VISUAL=nano
+`bootrestore.conf`, if you prefer to edit it by hand:
+
+```
+restore_ssh_keys=yes
+restore_profile=yes
+link_commands=yes
+commands_source=custom/persist/sbin
+commands_target=/usr/local/bin
 ```
 
-
-## Recipe 2: SSH key login (`authorized_keys`)
-
-Set up key login as usual first, so `/home/root/.ssh/authorized_keys` contains your public key(s). Then
-keep a copy - sshd only accepts it with these permissions:
-
-```sh
-P=/mnt/HD/HD_a2/Nas_Prog/custom/persist
-mkdir -p $P/home/root/.ssh
-chmod 700 $P/home/root/.ssh
-cp /home/root/.ssh/authorized_keys $P/home/root/.ssh/
-chmod 600 $P/home/root/.ssh/authorized_keys
-```
-
-To add or remove a key later, edit `persist/home/root/.ssh/authorized_keys` and apply it with
-`bootrestore.sh --force` (below).
-
-Keep password login working until a reboot has shown that key login survives.
+Invalid values (a source path with `..`, a target that isn't one of the four folders) are ignored and
+the default is used; the log says so.
 
 
-## Applying changes and checking
+## Without the settings page
 
-Boot Restore runs once per boot. After adding or changing files in `persist/` or `boot.d/`, apply them
-right away:
+Everything also works over SSH:
 
 ```sh
+# save the current profile and keys (same as the "Save current" buttons)
+sh examples/setup-persist.sh
+
+# apply changes right away (same as "Run restore now")
 /mnt/HD/HD_a2/Nas_Prog/bootrestore/bootrestore.sh --force
-```
 
-See what was done:
-
-```sh
+# see what happened
 cat /mnt/HD/HD_a2/Nas_Prog/custom/bootrestore.log
 ```
 
+Example log:
+
 ```
-2026-12-02 15:09:41 restore started
-2026-12-02 15:09:41   dir   /home/root/.ssh
-2026-12-02 15:09:41   file  /home/root/.profile
-2026-12-02 15:09:41   file  /home/root/.ssh/authorized_keys
-2026-12-02 15:09:41 restore finished
+2026-12-02 16:20:11 restore started
+2026-12-02 16:20:11   link  /home/root/.profile -> persist/settings/profile
+2026-12-02 16:20:11   file  /home/root/.ssh/authorized_keys (1 key(s))
+2026-12-02 16:20:11   link  /usr/local/bin/cmcli -> custom/persist/sbin/cmcli
+2026-12-02 16:20:11   link  /usr/local/bin/nano -> custom/persist/sbin/nano/bin/nano
+2026-12-02 16:20:11 restore finished
 ```
 
-The log is trimmed automatically when it grows past about 200 KB.
+
+## Security
+
+The dashboard's web server does **not** check the login for app pages, so the page checks it itself:
+
+* Every request must carry the dashboard's login session. The page reads that session on the NAS
+  (it cannot be faked in the browser) and only accepts users in the NAS's `administrators` group.
+  Anyone else gets an explanation instead of the controls.
+* Every change must come from the page itself: a `POST` with a special header from the same origin.
+  Requests sent from other web sites while you are logged in are refused.
+* Folder paths are restricted to letters, digits, `.`, `_`, `-` and `/`, below `Nas_Prog`, without `..`.
+  Target folders come from a fixed list.
+* The page cannot add or edit scripts in `persist.d` - only list them.
+
+The app is also marked admin-only in the dashboard (`UserControl: 1`).
 
 
-## How files are restored
+## Updating from 1.x
 
-* **Files** replace whatever is at the destination. Owner, group, permissions and timestamps are kept
-  (`cp -a`), so set the permissions in `persist/` the way the system needs them.
-* **Symlinks** are restored as symlinks - link to a file on the data volume to have a single copy to
-  edit (as in recipe 1).
-* **Folders** missing at the destination are created with the owner and permissions of the folder in
-  `persist/` (that is how `.ssh` gets its `700`). Existing folders are left unchanged.
-* **Protected paths** (`/mnt`, `/proc`, `/sys`, `/dev`, `/shares`) are never written; they are listed
-  as "skipped" in the log.
+Version 1 restored everything in `custom/persist/` as a mirror of `/` and ran scripts from
+`custom/boot.d/`. On the first run, version 2:
 
-
-## Boot scripts
-
-For anything that isn't a file - e.g. linking your programs into `/usr/bin` for all users - put a shell
-script into `custom/boot.d/` (see `examples/boot.d/20-usr-bin-links.sh`):
-
-* Scripts run with `sh` in name order (`10-...`, `20-...`), so they don't need to be executable.
-* They run **in the background** after the files are restored, so a slow or stuck script never holds
-  up the NAS's start-up.
-* Their output, errors and exit codes are written to `bootrestore.log`.
-* They run as root - only put scripts there that you have read.
+* moves `persist/home/root/.profile` to `persist/settings/profile` (if it was a link to another file,
+  that file is moved and its old path becomes a link, so nothing that points at it breaks),
+* moves `persist/home/root/.ssh/authorized_keys` to `persist/settings/authorized_keys`,
+* renames `boot.d/` to `persist.d/`,
+* logs a note for anything else left in `persist/`, which is no longer restored - use a `persist.d`
+  script for it.
 
 
 ## Uninstall
 
-Remove the app in the dashboard (**Apps → Boot Restore → Remove**). This deletes only
-`Nas_Prog/bootrestore`; your `Nas_Prog/custom` folder stays. Files that were already restored stay until
-the next reboot.
+Remove the app in the dashboard (**Apps → BootRestore → Uninstall**). This deletes only
+`Nas_Prog/bootrestore`; your `Nas_Prog/custom` folder stays. Restored files and links stay until the
+next reboot.
 
 
 ## How it works
@@ -173,19 +219,24 @@ WD's App Server calls the app's scripts at fixed points (WD My Cloud OS 5 App SD
 | Script | Called when | What it does here |
 |---|---|---|
 | `install.sh` | app is installed | moves the app into `Nas_Prog/bootrestore` |
-| `init.sh` | after install and when the App Server starts (at boot) | runs `bootrestore.sh` |
-| `start.sh` | app is enabled (also at boot) | runs `bootrestore.sh` |
+| `init.sh` | after install and when the App Server starts (at boot) | links the page into `/var/www/apps`, runs `bootrestore.sh` |
+| `start.sh` | app is enabled (also at boot) | same as `init.sh` |
 | `stop.sh` | app is disabled | nothing (no daemon) |
-| `clean.sh` | before removal | deletes the once-per-boot marker |
+| `clean.sh` | before removal | removes the page link and the once-per-boot marker |
 | `preinst.sh` | before a reinstall | nothing (your files live outside the app folder) |
 | `remove.sh` | app is removed | deletes `Nas_Prog/bootrestore` - and only that folder |
 
-`bootrestore.sh` is called from both `init.sh` and `start.sh`, whichever comes first at boot. A marker
-file in `/tmp` (cleared at every reboot) makes sure it only runs once per boot. The `custom/` folder is
-found next to the app's own folder, in the same `Nas_Prog`.
+`bootrestore.sh` runs once per boot (a marker file in `/tmp`, which is cleared at every reboot), or
+again with `--force`.
 
-The environment variables `BOOTRESTORE_ROOT`, `BOOTRESTORE_CUSTOM` and `BOOTRESTORE_MARKER` exist only
-for the test script; they are never set on the NAS.
+The settings page (`CenterType: 1`, `AddonIndexPage: index.php`) is loaded by the dashboard from
+`/apps/bootrestore/index.php` - i.e. `/var/www/apps/bootrestore/`, which `init.sh` links to the app's
+`web/` folder - and inserted into the dashboard's app pane. The dashboard then calls the page's
+`page_load()` function. The icon is loaded from `/apps/bootrestore/bootrestore.png`.
+
+The environment variables `BOOTRESTORE_ROOT`, `BOOTRESTORE_CUSTOM`, `BOOTRESTORE_MARKER` and the
+`BOOTRESTORE_*` test hooks in `web/lib.php` exist only for the tests; the PHP hooks are ignored unless
+PHP runs on the command line.
 
 
 ## Building
@@ -249,16 +300,20 @@ Only `MyCloudEX2Ultra` has been tested on real hardware.
 ### Testing
 
 ```sh
-./test/test.sh
+./test/test.sh               # restore script and lifecycle scripts, against a fake root folder
+php test/test_web.php        # settings page functions, against a fake NAS folder
+./test/test_web_server.sh    # settings page protection, with PHP's web server and real sessions
 ```
 
-Runs `bootrestore.sh` against a fake root folder in a temporary directory - nothing on the machine is
-changed. It uses BusyBox's `sh` when installed (`sudo apt install busybox`), like the NAS does.
+Nothing on the machine is changed outside temporary folders. `test.sh` uses BusyBox's `sh` when
+installed (`sudo apt install busybox`), like the NAS does. `test_web_server.sh` needs two local test
+accounts - see the top of that file.
 
 ### Releasing a new version
 
-1. Change the code in `src/bootrestore/`, then raise `Version:` in `src/bootrestore/apkg.rc`.
-2. `./test/test.sh && ./build.sh`
+1. Change the code in `src/bootrestore/`, then raise `Version:` in `src/bootrestore/apkg.rc` and
+   `BR_VERSION` in `src/bootrestore/web/lib.php`.
+2. Run the three tests, then `./build.sh`.
 3. Commit `src/` and the new file in `dist/`, and attach the `.bin` to a GitHub release.
 
 
@@ -270,10 +325,11 @@ bootrestore/
 │   ├── apkg.rc            app description read by the packaging tool
 │   ├── bootrestore.sh     the restore logic
 │   ├── init.sh start.sh stop.sh clean.sh install.sh preinst.sh remove.sh
-│   └── bootrestore.png    icon shown in the dashboard
+│   ├── bootrestore.png    icon
+│   └── web/               settings page: index.php (page), api.php (actions), lib.php, icon
 ├── build.sh               builds dist/<model>_bootrestore_<version>.bin
-├── test/test.sh           tests against a fake root folder
-├── examples/              profile, setup-persist.sh, boot.d/20-usr-bin-links.sh
+├── test/                  test.sh, test_web.php, test_web_server.sh
+├── examples/              profile, setup-persist.sh, persist.d/50-example.sh
 └── dist/                  ready-built packages
 ```
 
@@ -283,3 +339,5 @@ bootrestore/
 * App lifecycle and package format: *WD My Cloud OS 5 App SDK* (Add-On SDK v2.0.18), as published in
   [goldstar611/WesternDigital-MyCloud-Apps](https://github.com/goldstar611/WesternDigital-MyCloud-Apps),
   which also provides the packaging tool.
+* Settings-page integration (`/var/www/apps`, `page_load()`, `CenterType`) as found in the OS 5
+  dashboard.

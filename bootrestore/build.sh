@@ -73,9 +73,11 @@ echo test | openssl bf-cbc -md sha256 -k test -out "$WORK/bf.test" 2>/dev/null &
 [ -f "$SRC/apkg.rc" ] || die "missing $SRC/apkg.rc"
 VERSION=$(sed -n 's/^Version:[[:space:]]*//p' "$SRC/apkg.rc" | tr -d '[:space:]')
 [ -n "$VERSION" ] || die "no Version in apkg.rc"
-if grep -l $'\r' "$SRC"/*.sh "$SRC/apkg.rc" >/dev/null 2>&1; then
-    die "Windows line endings (CRLF) found in: $(grep -l $'\r' "$SRC"/*.sh "$SRC/apkg.rc" | tr '\n' ' ')- the scripts would fail on the NAS"
-fi
+CRLF=$(grep -l $'\r' "$SRC"/*.sh "$SRC/apkg.rc" "$SRC"/web/*.php 2>/dev/null || true)
+[ -z "$CRLF" ] || die "Windows line endings (CRLF) found in: $(echo "$CRLF" | tr '\n' ' ')- they would break on the NAS"
+for f in "$SRC"/web/*.php; do
+    if command -v php >/dev/null 2>&1; then php -l "$f" >/dev/null || die "PHP syntax error in $f"; fi
+done
 for s in "$SRC"/*.sh; do sh -n "$s" || die "syntax error in $s"; done
 
 # --- build in a scratch copy, so the source folder stays clean --------------------------

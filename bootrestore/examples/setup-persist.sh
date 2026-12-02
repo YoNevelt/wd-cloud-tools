@@ -1,30 +1,27 @@
 #!/bin/sh
-# Keeps root's login settings (.profile) and SSH key login (.ssh/authorized_keys) across reboots
-# with Boot Restore. Run once over SSH as root; run again after changing your authorized keys.
-# Adjust NAS_PROG if the app is installed on a volume other than HD_a2.
+# Saves root's current login settings (.profile) and SSH keys (authorized_keys) into Boot Restore's
+# fixed folder, the same as the "Save current" buttons on its settings page, then applies them.
+# Run over SSH as root. Adjust NAS_PROG if the app is installed on a volume other than HD_a2.
 set -e
 NAS_PROG=/mnt/HD/HD_a2/Nas_Prog
-CUSTOM=$NAS_PROG/custom
-PERSIST=$CUSTOM/persist
+SETTINGS=$NAS_PROG/custom/persist/settings
+mkdir -p "$SETTINGS"
 
-mkdir -p "$CUSTOM/bin" "$PERSIST/home/root"
-
-# 1. Login settings: one editable file on the data volume (custom/profile),
-#    linked to /home/root/.profile at every boot.
-[ -f "$CUSTOM/profile" ] || cp "$(dirname "$0")/profile" "$CUSTOM/profile"
-ln -sfn "$CUSTOM/profile" "$PERSIST/home/root/.profile"
-
-# 2. SSH key login: only authorized_keys (the public keys allowed to log in) is kept.
-#    sshd needs the folder at 700 and the file at 600.
-if [ -f /home/root/.ssh/authorized_keys ]; then
-    mkdir -p "$PERSIST/home/root/.ssh"
-    chmod 700 "$PERSIST/home/root/.ssh"
-    cp /home/root/.ssh/authorized_keys "$PERSIST/home/root/.ssh/authorized_keys"
-    chmod 600 "$PERSIST/home/root/.ssh/authorized_keys"
-else
-    echo "No /home/root/.ssh/authorized_keys yet - set up key login first, then run this again."
+if [ -f /home/root/.profile ] && [ ! -L /home/root/.profile ]; then
+    cp /home/root/.profile "$SETTINGS/profile"
+    echo "saved /home/root/.profile"
+elif [ ! -f "$SETTINGS/profile" ]; then
+    cp "$(dirname "$0")/profile" "$SETTINGS/profile"
+    echo "no .profile yet - saved the example profile"
 fi
 
-# 3. Apply now instead of waiting for the next reboot, and show what was done.
+if [ -f /home/root/.ssh/authorized_keys ]; then
+    cp /home/root/.ssh/authorized_keys "$SETTINGS/authorized_keys"
+    chmod 600 "$SETTINGS/authorized_keys"
+    echo "saved /home/root/.ssh/authorized_keys"
+else
+    echo "no /home/root/.ssh/authorized_keys - set up key login first, then run this again"
+fi
+
 "$NAS_PROG/bootrestore/bootrestore.sh" --force
-tail -n 20 "$CUSTOM/bootrestore.log"
+tail -n 20 "$NAS_PROG/custom/bootrestore.log"
