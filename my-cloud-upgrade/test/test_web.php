@@ -223,6 +223,43 @@ check('non-executable files offer Make executable', $rows['notes.txt']['action']
 check('made executable', br_make_executable($src, 'notes.txt', $err) && is_executable("$s/notes.txt"));
 check('folders cannot be made executable', !br_make_executable($src, 'app', $err));
 
+echo "deleting:\n";
+put("$s/gone.txt", "x");
+mkdir("$s/oldapp/bin", 0755, true);
+put("$s/oldapp/bin/oldapp", "#!/bin/sh\n", 0755);
+symlink("$s/oldapp/bin/oldapp", "$root/usr/local/bin/oldapp");
+symlink("$s/gone.txt", "$root/usr/local/bin/gone");
+put("$t/outside/keep.txt", "keep");
+symlink("$t/outside", "$s/outlink");
+$del = array();
+check('file, app folder and link deleted', br_delete($src, array('gone.txt', 'oldapp', 'outlink'), $del, $err)
+    && $del === array('gone.txt', 'oldapp', 'outlink') && !file_exists("$s/gone.txt") && !file_exists("$s/oldapp") && !is_link("$s/outlink"));
+check('... their command links removed', !is_link("$root/usr/local/bin/oldapp") && !is_link("$root/usr/local/bin/gone"));
+check('... a link is removed, not followed', is_file("$t/outside/keep.txt"));
+check('nothing selected refused', !br_delete($src, array(), $del, $err));
+foreach (array('..', '.', '../x', 'a/b', '') as $bad) {
+    check('bad name refused: ' . json_encode($bad), !br_delete($src, array($bad), $del, $err));
+}
+check('missing entry reported', !br_delete($src, array('nothere'), $del, $err) && strpos($err, 'not found') !== false);
+check('partial result reported', !br_delete($src, array('notes.txt', 'nothere'), $del, $err) && $del === array('notes.txt')
+    && strpos($err, 'Deleted 1') === 0);
+check('stored settings protected', !br_delete('custom/persist', array('settings'), $del, $err) && is_dir("$np/custom/persist/settings"));
+check('persist.d protected', !br_delete('custom', array('persist.d'), $del, $err));
+check('inside settings refused', !br_delete('custom/persist/settings', array('authorized_keys'), $del, $err));
+check('the app folder refused', !br_delete('bootrestore', array('web'), $del, $err) && is_dir("$np/bootrestore"));
+check('bad folder refused', !br_delete('../etc', array('passwd'), $del, $err));
+put("$np/custom/persist.d/old.sh", "echo old\n");
+check('script deleted from persist.d', br_delete('custom/persist.d', array('old.sh'), $del, $err) && !file_exists("$np/custom/persist.d/old.sh"));
+check('upload into persist.d', br_upload_chunk('custom/persist.d', '60-new.sh', 0, 3, "ls\n", false, $done, $err) && $done
+    && is_file("$np/custom/persist.d/60-new.sh"));
+
+echo "downloads:\n";
+$d = br_download_file('keys');
+check('key file offered as authorized_keys', $d !== null && $d['name'] === 'authorized_keys' && $d['text'] === file_get_contents("$np/custom/persist/settings/authorized_keys"));
+$d = br_download_file('profile');
+check('profile offered', $d !== null && $d['name'] === 'profile');
+check('anything else refused', br_download_file('../../etc/passwd') === null && br_download_file('') === null);
+
 echo "status:\n";
 $st = br_status();
 check('status has ssh, keys and profile', isset($st['ssh']['running'], $st['keys']['text'], $st['profile']['text']) && $st['name'] === 'My Cloud Upgrade');

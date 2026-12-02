@@ -112,6 +112,11 @@ switch ($in['action']) {
         br_result($ok, 'Installed: ' . (count($installed) ? implode(', ', $installed) : 'nothing new')
             . '. Use "Run restore now" to link the new commands.', $error);
 
+    case 'delete':
+        $deleted = array();
+        $ok = br_delete($path, isset($in['names']) ? $in['names'] : null, $deleted, $error);
+        br_result($ok, 'Deleted: ' . implode(', ', $deleted) . '.', $error);
+
     case 'chmod':
         $ok = br_make_executable($path, isset($in['name']) ? (string)$in['name'] : '', $error);
         br_result($ok, 'Made executable.', $error);

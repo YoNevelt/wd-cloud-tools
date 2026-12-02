@@ -1,0 +1,136 @@
+// Click-through test of the settings page in jsdom, against a PHP web server. Run it with test/test_page.sh.
+const { JSDOM } = require('jsdom');
+const fs = require('fs');
+const base = process.argv[2], keydir = process.argv[3];
+const jq = fs.readFileSync(require.resolve('jquery/dist/jquery.js'), 'utf8');
+const wait = ms => new Promise(r => setTimeout(r, ms));
+let fails = 0;
+const check = (name, ok) => { console.log((ok ? '  ok    ' : '  FAIL  ') + name); if (!ok) fails++; };
+(async () => {
+  const dom = new JSDOM('<!doctype html><html><body><div id="mainbody"></div></body></html>', { url: base + '/', runScripts: 'dangerously', pretendToBeVisual: true });
+  const w = dom.window, errors = [];
+  w.document.cookie = 'PHPSESSID=adminsession1; path=/';
+  w.eval(jq);
+  w.init_switch = () => {};
+  let confirms = 0; w.confirm = () => { confirms++; return true; };
+  let restarts = 0; w.restart_web_timeout = () => { restarts++; };
+  let clicked = []; w.HTMLAnchorElement.prototype.click = function () { clicked.push(this.getAttribute('href')); };
+  w.addEventListener('error', e => errors.push(e.message));
+  const html = await new Promise((res, rej) => w.$.ajax({ url: base + '/apps/bootrestore/index.php?r=1', dataType: 'html', success: res, error: x => rej(x.status) }));
+  w.$('#mainbody').html(html); w.page_load(); await wait(1500);
+  const $ = w.$, M = w.MCU;
+
+  console.log('page:');
+  check('no Store button any more', $('#mcu_keys_store').length === 0 && $('#mcu_profile_store').length === 0);
+  check('profile has Save, Upload, Download', $('#mcu_profile_save').text() === 'Save' && $('#mcu_profile_upload').length && $('#mcu_profile_download').length);
+  check('Refresh content sits in the target row', $('#mcu_refresh_list').closest('.mcu_row').find('#mcu_target').length === 1);
+  check('target row comes before the listing', $('#mcu_target').closest('.mcu_row').index() < $('#mcu_listbox').index());
+  check('frame colour #c8c8c8', /#c8c8c8/.test($('#mcu').prevAll('style').first().text() || $('style').text()));
+  check('folder listed straight away', $('#mcu_listbox').css('display') !== 'none' && $('#mcu_refresh_list').css('display') !== 'none');
+  check('Delete selected greyed out', $('#mcu_listing_delete').prop('disabled') === true);
+
+  console.log('keys from files:');
+  const rd = f => fs.readFileSync(keydir + '/' + f, 'utf8');
+  const one = (f, type) => { const r = M.parseKeys(rd(f)); return r.keys.length === 1 && r.keys[0].split(' ')[0] === type ? r.keys[0] : null; };
+  check('OpenSSH ed25519 .pub', one('ed.pub', 'ssh-ed25519') === rd('ed.pub').trim());
+  check('OpenSSH rsa .pub', one('rsa.pub', 'ssh-rsa') === rd('rsa.pub').trim());
+  check('OpenSSH ecdsa .pub', one('ec.pub', 'ecdsa-sha2-nistp256') === rd('ec.pub').trim());
+  check('PuTTY .ppk v3 gives the same key', one('ed.ppk', 'ssh-ed25519') === rd('ed.pub').trim());
+  check('PuTTY .ppk v2 gives the same key', (one('rsa2.ppk', 'ssh-rsa') || '').split(' ')[1] === rd('rsa.pub').split(' ')[1]);
+  check('RFC 4716 export gives the same key', (one('rsa.rfc', 'ssh-rsa') || '').split(' ')[1] === rd('rsa.pub').split(' ')[1]);
+  const priv = M.parseKeys(rd('ed'));
+  check('private key: nothing taken, flagged', priv.keys.length === 0 && priv.isPrivate);
+  check('.ppk private part never copied', !/Private-Lines|PrivateKey/.test(M.parseKeys(rd('ed.ppk')).keys.join('')));
+  const ak = 'from="10.0.0.*" ' + rd('ed.pub').trim() + '\n# comment\n' + rd('rsa.pub') + rd('ed.pub');
+  const akr = M.parseKeys(ak);
+  check('authorized_keys: options kept, duplicates dropped', akr.keys.length === 2 && akr.keys[0].indexOf('from="10.0.0.*" ssh-ed25519') === 0);
+  check('garbage gives nothing', M.parseKeys('hello\nssh-rsa notbase64!!\n').keys.length === 0);
+  check('wrong type for the blob refused', M.parseKeys('ssh-rsa ' + rd('ed.pub').split(' ')[1]).keys.length === 0);
+  $('#mcu_keys').prop('disabled', false).val(rd('ed.pub'));
+  M.addKeysFrom(rd('ed.ppk') , 'ed.ppk');
+  check('same key again: not added twice', $('#mcu_keys').val().trim() === rd('ed.pub').trim() && /already/.test($('#mcu_msg').text()));
+  M.addKeysFrom(rd('rsa2.ppk'), 'rsa2.ppk');
+  check('new key appended', M.parseKeys($('#mcu_keys').val()).keys.length === 2 && /Added 1 key/.test($('#mcu_msg').text()));
+  M.addKeysFrom(rd('ed'), 'id_ed25519');
+  check('private key explained', /private key/.test($('#mcu_msg').text()));
+
+  console.log('selection and delete:');
+  M.chunk = 4;
+  await new Promise(r => M.upload_files('custom/apps', [new w.File(['a\n'], 'a.txt'), new w.File(['bb\n'], 'b.txt'), new w.File(['ccc\n'], 'c.txt')],
+    { bar: '#mcu_progress', text: '#mcu_upload_status' }, () => { M.list(); setTimeout(r, 800); }));
+  const row = n => $('#mcu_listing tbody tr').filter((i, tr) => $(tr).attr('data-name') === n);
+  check('uploaded files listed', row('a.txt').length && row('b.txt').length && row('c.txt').length);
+  row('a.txt').find('td').eq(1).trigger('click');
+  check('click selects the row', row('a.txt').hasClass('mcu_selrow') && row('a.txt').find('input.mcu_pick').prop('checked'));
+  check('Delete selected enabled', $('#mcu_listing_delete').prop('disabled') === false && /\(1\)/.test($('#mcu_listing_delete').text()));
+  const ev = $.Event('keydown', { key: ' ', keyCode: 32 }); ev.target = row('c.txt')[0];
+  row('c.txt').trigger(ev);
+  check('Space selects the focused row', row('c.txt').hasClass('mcu_selrow'));
+  row('a.txt').find('td').eq(2).trigger('click');
+  check('click again unselects', !row('a.txt').hasClass('mcu_selrow'));
+  row('b.txt').find('input.mcu_pick').prop('checked', true).trigger('change');
+  check('tick box selects', row('b.txt').hasClass('mcu_selrow'));
+  $('#mcu_listing th[data-key=_sel]').trigger('click'); $('#mcu_listing th[data-key=_sel]').trigger('click');
+  const order = $('#mcu_listing tbody tr').map((i, tr) => $(tr).attr('data-name')).get();
+  check('sorted by selection keeps the ticks', order.indexOf('b.txt') < order.indexOf('a.txt') && order.indexOf('c.txt') < order.indexOf('a.txt')
+    && row('b.txt').find('input.mcu_pick').prop('checked'));
+  confirms = 0;
+  $('#mcu_listing_delete').trigger('click'); await wait(1500);
+  check('asked before deleting', confirms === 1);
+  check('selected rows deleted, others kept', !row('b.txt').length && !row('c.txt').length && row('a.txt').length);
+  check('Delete selected greyed out again', $('#mcu_listing_delete').prop('disabled') === true);
+
+  console.log('scripts:');
+  await new Promise(r => M.upload_files('custom/persist.d', [new w.File(['echo hi\n'], '70-test.sh')],
+    { bar: '#mcu_sprogress', text: '#mcu_supload_status' }, () => { M.reload(false); setTimeout(r, 800); }));
+  const srow = n => $('#mcu_scripts tbody tr').filter((i, tr) => $(tr).attr('data-name') === n);
+  check('uploaded script listed', srow('70-test.sh').length === 1 && $('#mcu_scriptbox').css('display') !== 'none');
+  srow('70-test.sh').find('td').eq(1).trigger('click');
+  check('script selectable', !$('#mcu_scripts_delete').prop('disabled'));
+  $('#mcu_scripts_delete').trigger('click'); await wait(1500);
+  check('script deleted', srow('70-test.sh').length === 0 && $('#mcu_noscripts').css('display') !== 'none');
+
+  console.log('download and session:');
+  M.status.keys.from = 'saved'; clicked = [];
+  $('#mcu_keys_download').trigger('click');
+  check('download goes to download.php', clicked.length === 1 && /^\/apps\/bootrestore\/download\.php\?what=keys/.test(clicked[0]));
+  M.status.profile.from = 'none'; clicked = [];
+  $('#mcu_profile_download').trigger('click');
+  check('nothing to download explained', clicked.length === 0 && /nothing to download/.test($('#mcu_msg').text()));
+  restarts = 0; M.lastTouch = 0;
+  $('#mcu_profile').trigger('input'); $('#mcu_profile').trigger('keydown');
+  check('typing restarts the dashboard idle timer (throttled)', restarts === 1);
+  w.disable_click_event = true; M.lastTouch = 0; $('#mcu_profile').trigger('input');
+  check('not while the dashboard holds the timer', restarts === 1);
+  w.disable_click_event = false;
+
+  console.log('Apply (SSH):');
+  const calls = []; const realCall = M.call;
+  M.call = (a, d, done) => { calls.push(a); setTimeout(() => done(a === 'status' ? { ok: true, status: M.status } : { ok: true, message: a + ' done.' }), 1); };
+  const st = M.status; st.ssh = { running: true, password: 'yes' }; st.conf.ssh_login = '';
+  M.loadedKeys = $('#mcu_keys').val();
+  $('input[name=mcu_login]').prop('disabled', false).prop('checked', false); $('input[value=key]').prop('checked', true);
+  confirms = 0; M.apply_ssh(); await wait(50);
+  check('to key only: confirm, keys first, then login method', confirms === 1 && calls.join() === 'save_keys,ssh_mode,status');
+  calls.length = 0; st.ssh.password = 'no'; st.conf.ssh_login = 'key';
+  $('input[value="key+password"]').prop('checked', true);
+  confirms = 0; M.apply_ssh(); await wait(50);
+  check('back to passwords: login method first, no confirm', confirms === 0 && calls.join() === 'ssh_mode,save_keys,status');
+  calls.length = 0; $('input[value=key]').prop('checked', true); M.loadedKeys = $('#mcu_keys').val();
+  confirms = 0; M.apply_ssh(); await wait(50);
+  check('key only, unchanged: only the keys saved, no sshd reload', confirms === 0 && calls.join() === 'save_keys,status');
+  calls.length = 0; $('#mcu_keys').val($('#mcu_keys').val() + '\n');
+  confirms = 0; M.apply_ssh(); await wait(50);
+  check('key only with edited keys: asks first', confirms === 1);
+  M.call = (a, d, done) => { calls.push(a); setTimeout(() => done(a === 'save_keys' ? { ok: false, error: 'No keys.' } : { ok: true, status: M.status }), 1); };
+  calls.length = 0; st.ssh.password = 'yes'; st.conf.ssh_login = '';
+  M.apply_ssh(); await wait(50);
+  check('keys refused: login method not changed', calls.indexOf('ssh_mode') === -1 && /No keys/.test($('#mcu_msg').text()));
+  M.call = realCall;
+
+  check('no JavaScript errors', errors.length === 0);
+  if (errors.length) console.log(errors);
+  console.log(fails ? fails + ' FAILED' : 'All page tests passed.');
+  w.close();
+  process.exit(fails ? 1 : 0);
+})().catch(e => { console.error('FAILED', e); process.exit(1); });

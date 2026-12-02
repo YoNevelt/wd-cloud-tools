@@ -2,7 +2,7 @@
 // My Cloud Upgrade (package "bootrestore") - functions shared by the settings page (index.php)
 // and its API (api.php). Compatible with PHP 7.0+ (OS 5 firmware ships PHP 7.4).
 
-define('BR_VERSION', '3.01');
+define('BR_VERSION', '3.02');
 define('BR_NAME', 'My Cloud Upgrade');
 define('BR_DEFAULT_SOURCE', 'custom/persist/sbin');
 define('BR_DEFAULT_TARGET', '/usr/local/bin');
@@ -663,7 +663,7 @@ function br_upload_chunk($rel, $name, $offset, $total, $data, $overwrite, &$done
     $p = br_paths();
     $dir = $p['nas_prog'] . '/' . $rel;
     if (!is_dir($dir)) {
-        $error = 'The source folder does not exist - create it first.';
+        $error = 'The folder does not exist - create it first.';
         return false;
     }
     $final = $dir . '/' . $name;
@@ -806,6 +806,112 @@ function br_create_source($rel, &$error)
         return false;
     }
     return true;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Deleting from a folder (the commands source folder or custom/persist.d)
+
+// Paths below Nas_Prog that the page never deletes: the app itself and the stored settings.
+function br_protected_paths()
+{
+    return array('bootrestore', 'custom', 'custom/persist', 'custom/persist/settings', 'custom/persist.d',
+        'custom/bootrestore.conf', 'custom/bootrestore.log');
+}
+
+// Removes a file, a link or a whole folder. Links are removed, never followed.
+function br_remove_tree($path)
+{
+    if (is_link($path) || !is_dir($path)) {
+        return @unlink($path);
+    }
+    $names = @scandir($path);
+    if ($names === false) return false;
+    $ok = true;
+    foreach ($names as $n) {
+        if ($n === '.' || $n === '..') continue;
+        $ok = br_remove_tree($path . '/' . $n) && $ok;
+    }
+    return @rmdir($path) && $ok;
+}
+
+// Deletes the named entries of $rel (relative to Nas_Prog). Command links that point at a deleted
+// entry are removed from every target folder as well. $deleted gets the names that are gone.
+function br_delete($rel, $names, &$deleted, &$error)
+{
+    $deleted = array();
+    $first = explode('/', (string)$rel);
+    if (!br_valid_source($rel) || $first[0] === 'bootrestore'
+        || $rel === 'custom/persist/settings' || strpos($rel, 'custom/persist/settings/') === 0) {
+        $error = 'Invalid folder.';
+        return false;
+    }
+    if (!is_array($names) || count($names) === 0 || count($names) > 1000) {
+        $error = 'Nothing selected.';
+        return false;
+    }
+    $p = br_paths();
+    $dir = $p['nas_prog'] . '/' . $rel;
+    if (!is_dir($dir) || is_link($dir)) {
+        $error = 'The folder does not exist.';
+        return false;
+    }
+    $problems = array();
+    foreach ($names as $n) {
+        if (!is_string($n) || $n === '' || $n === '.' || $n === '..' || strpbrk($n, "/\\\0") !== false || strlen($n) > 255) {
+            $problems[] = 'invalid name';
+            continue;
+        }
+        if (in_array($rel . '/' . $n, br_protected_paths(), true)) {
+            $problems[] = $n . ' is protected';
+            continue;
+        }
+        $full = $dir . '/' . $n;
+        if (!file_exists($full) && !is_link($full)) {
+            $problems[] = $n . ' not found';
+            continue;
+        }
+        if (!br_remove_tree($full)) {
+            $problems[] = $n . ' could not be deleted';
+            continue;
+        }
+        $deleted[] = $n;
+        foreach (br_targets() as $t) {
+            $tdir = br_root() . $t;
+            $entries = @scandir($tdir);
+            foreach ($entries ? $entries : array() as $e) {
+                $l = $tdir . '/' . $e;
+                if (!is_link($l)) continue;
+                $to = readlink($l);
+                if ($to === $full || strpos($to, $full . '/') === 0) {
+                    @unlink($l);
+                }
+            }
+        }
+    }
+    clearstatcache();
+    if ($problems) {
+        $error = (count($deleted) ? 'Deleted ' . count($deleted) . ', but: ' : '') . implode('; ', $problems) . '.';
+        return false;
+    }
+    return true;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Downloads (download.php): the key file or the profile, the stored copy or else the one in use
+
+function br_download_file($what)
+{
+    $p = br_paths();
+    if ($what === 'keys') {
+        $f = br_editor_text($p['settings'] . '/authorized_keys', $p['home'] . '/.ssh/authorized_keys');
+        $f['name'] = 'authorized_keys';
+    } elseif ($what === 'profile') {
+        $f = br_editor_text($p['settings'] . '/profile', $p['home'] . '/.profile');
+        $f['name'] = 'profile';
+    } else {
+        return null;
+    }
+    return $f['from'] === 'none' ? null : $f;
 }
 
 // ---------------------------------------------------------------------------------------------

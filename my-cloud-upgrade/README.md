@@ -35,7 +35,7 @@ The app's package name is `bootrestore` (its first name was *Boot Restore*), so 
 ## Install
 
 1. Download the package for your model from the [Releases](../../releases) page
-   (or `dist/` in this repository), e.g. `MyCloudEX2Ultra_bootrestore_3.01.bin`.
+   (or `dist/` in this repository), e.g. `MyCloudEX2Ultra_bootrestore_3.02.bin`.
 2. In the NAS dashboard: **Apps → Install an app manually** → choose the `.bin` file.
 3. Make sure the app is enabled. It runs once right away and creates its folders.
 4. Click **Configure** to open the settings page.
@@ -54,11 +54,16 @@ Updating: remove the old version (**Apps → Uninstall**), then install the new 
 
 * The switch decides whether the stored keys are put in place at every boot.
 * The text box holds `authorized_keys` - one **public** key per line (e.g. the contents of
-  `id_ed25519.pub`). **Upload...** adds a key file to the box, **Download keyfile** saves the box,
-  **Store** checks every line and stores the keys (and puts them in use right away).
-  Private keys are refused - they belong on your own computer.
-* **Login method**: *Key only* or *Key + password*, then **Apply**. The change is checked with
-  `sshd -t` first and sshd reloads its settings; open SSH sessions stay connected.
+  `id_ed25519.pub`).
+* **Upload...** picks a file on your computer and adds the public keys found in it to the box:
+  OpenSSH `.pub` and `authorized_keys` files, PuTTY / KeeAgent / Pageant `.ppk` files and PuTTYgen's
+  "SSH2 public key" export. For a `.ppk` only the public part is read, in the browser - the private part
+  never leaves your computer. Keys already in the box are not added twice; a private key on its own is
+  refused.
+* **Download keyfile** downloads the stored `authorized_keys` (or the one in use, when nothing is stored).
+* **Login method**: *Key only* or *Key + password*, then **Apply**. Apply does both jobs: it stores the
+  keys in the box (and puts them in use right away) and sets the login method. The change is checked
+  with `sshd -t` first and sshd reloads its settings; open SSH sessions stay connected.
   *Key only* is only accepted when at least one stored key is also in use, and storing an empty key
   list is refused while *key only* is set - so you can't lock yourself out by accident.
 * This box only works while SSH is enabled in the dashboard (**Settings → Network**); otherwise it says
@@ -71,9 +76,9 @@ open the page and press **Apply** (or reboot).
 ### Custom profile settings
 
 * The switch decides whether `/home/root/.profile` is linked to the stored profile at every boot.
-* Edit the profile in the text box; **Upload...** loads a file into it, **Download profile** saves it,
-  **Store** saves it and links it right away. It applies at your next SSH login.
-* When nothing is stored yet, the box shows the `.profile` currently in use, so Store keeps it.
+* Edit the profile in the text box; **Upload...** loads a file into it, **Download profile** downloads
+  the stored profile, **Save** stores it and links it right away. It applies at your next SSH login.
+* When nothing is stored yet, the box shows the `.profile` currently in use, so Save keeps it.
 
 ### Commands and apps
 
@@ -82,22 +87,31 @@ open the page and press **Apply** (or reboot).
   (default `custom/persist/sbin`). **Test** checks it; if it doesn't exist, **Create folder** creates it.
 * **Upload files...** uploads one or more files into the source folder (in 2 MB pieces, with a progress
   bar; large files such as a 40 MB tool bundle work). An existing file is only replaced after asking.
-* **List contents** shows each entry with its type (script, ARM program, app folder, archive, ...), the
-  command name it gets and whether it is linked. Click a column header to sort. Per entry:
+* **Target folder** - one of `/usr/local/bin` (default), `/usr/local/sbin`, `/usr/sbin`, `/sbin`.
+  The page says whether it is on root's PATH (on OS 5 `/usr/local/sbin` is not).
+* Below it, the folder's content is listed (**Refresh content** reloads it): each entry with its type
+  (script, ARM program, app folder, archive, ...), the command name it gets and whether it is linked in
+  the target folder. Click a column header to sort. Per entry:
   * **Install** (archives) extracts a `.tar.gz`, `.tgz` or `.tar` into the source folder, keeping
     execute permissions. Tick *delete archives after installing* to remove the archive afterwards.
   * **Make executable** (files without execute permission) runs `chmod 755`, e.g. for an uploaded script.
-* **Target folder** - one of `/usr/local/bin` (default), `/usr/local/sbin`, `/usr/sbin`, `/sbin`.
-  The page says whether it is on root's PATH (on OS 5 `/usr/local/sbin` is not).
+* Select rows by clicking them, with Space, or with their tick box (the tick column sorts too), then
+  **Delete selected**. Folders are deleted with everything in them, and command links pointing at a
+  deleted entry are removed. The button stays grey while nothing is selected.
 
 New commands are linked at the next boot, or straight away with **Run restore now**.
 
 ### Scripts, saving and the log
 
-* **Scripts run after the restore** lists the scripts in `custom/persist.d/` (they are added over SSH).
+* **Scripts run after the restore** lists `custom/persist.d/` in the same kind of table:
+  **Refresh content**, **Upload...** and **Delete selected**. Only `*.sh` files are run (with `sh`, as
+  root, at every boot) - upload only scripts you trust.
 * **Save settings** stores the three switches, the source and the target folder in
   `custom/bootrestore.conf`; **Run restore now** applies everything immediately.
 * **Log** shows what was done at the last runs.
+
+Working on the page keeps your dashboard login alive: the dashboard's idle logout otherwise only counts
+clicks on its own links.
 
 Turning a switch off only stops that item being restored - the stored copy stays, so turning it on again
 brings it back unchanged.
@@ -191,7 +205,7 @@ the default is used; the log says so.
 Everything also works over SSH:
 
 ```sh
-# store the current profile and keys (same as Store on the page)
+# store the current profile and keys (same as Save / Apply on the page)
 sh examples/setup-persist.sh
 
 # apply changes right away (same as "Run restore now")
@@ -235,7 +249,11 @@ The settings page is protected twice:
    * Only public SSH keys are accepted; text containing a private key is refused.
    * `sshd_config` changes are checked with `sshd -t` before they are used, and *key only* needs a
      working key.
-   * The page cannot add or edit scripts in `persist.d` - only list them.
+   * Deleting never touches the app's own folder or the stored settings (`custom/persist`,
+     `custom/persist/settings`, `custom/persist.d`, `bootrestore.conf`, `bootrestore.log`), and links
+     are removed, never followed.
+   * **Download** is a plain link (`download.php`), so it is only answered for a logged-in administrator,
+     from the NAS's own pages, and only for the key file or the profile.
 
 The app is also marked admin-only in the dashboard (`UserControl: 1`).
 
@@ -362,17 +380,20 @@ Only `MyCloudEX2Ultra` has been tested on real hardware.
 ./test/test.sh               # restore script and lifecycle scripts, against a fake root folder
 php test/test_web.php        # settings page functions, against a fake NAS folder
 ./test/test_web_server.sh    # settings page protection, with PHP's web server and real sessions
+./test/test_page.sh          # the page itself in a simulated browser (jsdom): buttons, tables, key files
 ```
 
 Nothing on the machine is changed outside temporary folders. `test.sh` uses BusyBox's `sh` when
 installed (`sudo apt install busybox`), like the NAS does. `test_web_server.sh` needs two local test
-accounts - see the top of that file.
+accounts - see the top of that file. `test_page.sh` needs Node.js, `ssh-keygen` and `puttygen`
+(`sudo apt install nodejs npm openssh-client putty-tools`); it installs jsdom and jQuery into a temporary
+folder the first time.
 
 ### Releasing a new version
 
 1. Change the code in `src/bootrestore/`, then raise `Version:` in `src/bootrestore/apkg.rc` and
    `BR_VERSION` in `src/bootrestore/web/lib.php`.
-2. Run the three tests, then `./build.sh`.
+2. Run the tests, then `./build.sh`.
 3. Commit `src/` and the new file in `dist/`, and attach the `.bin` to a GitHub release.
 
 
@@ -385,9 +406,9 @@ my-cloud-upgrade/
 │   ├── bootrestore.sh     the restore logic
 │   ├── init.sh start.sh stop.sh clean.sh install.sh preinst.sh remove.sh
 │   ├── bootrestore.png    icon
-│   └── web/               settings page: index.php (page), api.php (actions), lib.php, icon
+│   └── web/               settings page: index.php (page), api.php (actions), download.php, lib.php, icon
 ├── build.sh               builds dist/<model>_bootrestore_<version>.bin
-├── test/                  test.sh, test_web.php, test_web_server.sh
+├── test/                  test.sh, test_web.php, test_web_server.sh, test_page.sh + page.test.js
 ├── examples/              profile, setup-persist.sh, persist.d/50-example.sh
 └── dist/                  ready-built packages
 ```

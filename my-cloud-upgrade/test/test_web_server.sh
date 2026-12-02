@@ -62,6 +62,16 @@ mkdir -p "$T/Nas_Prog/custom/apps"
 check "upload through the web server" 'printf "hello" > "$T/up.txt" && [ "$(curl -s -o "$T/out" -w "%{http_code}" -b PHPSESSID=adminsession1 -X POST -H "Content-Type: application/octet-stream" "${OK_HEADERS[@]}" --data-binary @"$T/up.txt" "$URL/api.php?action=upload&path=custom/apps&name=up.txt&offset=0&total=5")" = 200 ] && grep -q "\"done\":true" "$T/out" && [ "$(cat "$T/Nas_Prog/custom/apps/up.txt")" = hello ]'
 check "upload refused without login" '[ "$(curl -s -o /dev/null -w "%{http_code}" -X POST "${OK_HEADERS[@]}" --data-binary @"$T/up.txt" "$URL/api.php?action=upload&path=custom/apps&name=x.txt&offset=0&total=5")" = 403 ] && [ ! -e "$T/Nas_Prog/custom/apps/x.txt" ]'
 check "upload refused from another site" '[ "$(curl -s -o /dev/null -w "%{http_code}" -b PHPSESSID=adminsession1 -X POST -H "X-Bootrestore: 1" -H "Origin: https://evil.example" --data-binary @"$T/up.txt" "$URL/api.php?action=upload&path=custom/apps&name=y.txt&offset=0&total=5")" = 403 ] && [ ! -e "$T/Nas_Prog/custom/apps/y.txt" ]'
+check "delete through the web server" '[ "$(api adminsession1 "{\"action\":\"delete\",\"path\":\"custom/apps\",\"names\":[\"up.txt\"]}" "${OK_HEADERS[@]}")" = 200 ] && grep -q "\"ok\":true" "$T/out" && [ ! -e "$T/Nas_Prog/custom/apps/up.txt" ]'
+check "delete refused from another site" 'printf x > "$T/Nas_Prog/custom/apps/k.txt" && [ "$(api adminsession1 "{\"action\":\"delete\",\"path\":\"custom/apps\",\"names\":[\"k.txt\"]}" -H "X-Bootrestore: 1" -H "Origin: https://evil.example")" = 403 ] && [ -e "$T/Nas_Prog/custom/apps/k.txt" ]'
+dl() { curl -s -D "$T/hdr" -o "$T/dl" -w '%{http_code}' "$@"; }
+check "download: no file yet (404)" '[ "$(dl -b PHPSESSID=adminsession1 -H "Sec-Fetch-Site: same-origin" "$URL/download.php?what=keys")" = 404 ]'
+check "download: profile as an attachment" 'mkdir -p "$T/Nas_Prog/custom/persist/settings" && printf "export A=1\n" > "$T/Nas_Prog/custom/persist/settings/profile" && [ "$(dl -b PHPSESSID=adminsession1 -H "Sec-Fetch-Site: same-origin" "$URL/download.php?what=profile")" = 200 ] && grep -qi "content-disposition: attachment; filename=\"profile\"" "$T/hdr" && [ "$(cat "$T/dl")" = "export A=1" ]'
+check "download: refused without login" '[ "$(dl -H "Sec-Fetch-Site: same-origin" "$URL/download.php?what=profile")" = 403 ] && ! grep -q "export" "$T/dl"'
+check "download: refused for non-admins" '[ "$(dl -b PHPSESSID=usersession1 "$URL/download.php?what=profile")" = 403 ]'
+check "download: refused from another site" '[ "$(dl -b PHPSESSID=adminsession1 -H "Sec-Fetch-Site: cross-site" "$URL/download.php?what=profile")" = 403 ]'
+check "download: only GET" '[ "$(dl -X POST -b PHPSESSID=adminsession1 -H "Sec-Fetch-Site: same-origin" "$URL/download.php?what=profile")" = 403 ]'
+check "download: other files refused" '[ "$(dl -b PHPSESSID=adminsession1 -H "Sec-Fetch-Site: same-origin" "$URL/download.php?what=../../../etc/passwd")" = 404 ]'
 check "folder test works" 'api adminsession1 "{\"action\":\"test_path\",\"path\":\"custom/nothere\"}" "${OK_HEADERS[@]}" >/dev/null && grep -q "\"exists\":false" "$T/out"'
 
 echo "administrator, but forged from another site:"
