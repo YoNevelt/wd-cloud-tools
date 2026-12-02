@@ -1,0 +1,6 @@
+# Scripts run on the NAS: they must keep Unix line endings, even when checked out on Windows
+*.sh        text eol=lf
+apkg.rc     text eol=lf
+bootrestore/examples/** text eol=lf
+*.bin       binary
+*.png       binary

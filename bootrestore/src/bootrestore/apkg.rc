@@ -1,0 +1,20 @@
+Package:  bootrestore
+Section:  Apps
+Version:  1.00
+Packager:  YoNevelt
+Email:  none@example.invalid
+Homepage:  https://github.com/YoNevelt/wd-cloud-tools
+Description:  Restores files from Nas_Prog/custom/persist to the system at every boot and runs scripts from Nas_Prog/custom/boot.d. Log: Nas_Prog/custom/bootrestore.log
+Icon:  bootrestore.png
+AddonShowName:  BootRestore
+AddonIndexPage:
+AddonUsedPort:
+InstDepend:
+InstConflict:
+StartDepend:
+StartConflict:
+CenterType:
+UserControl:
+MinFWVer:  5.00.194
+MaxFWVer:
+IndividualFlag:

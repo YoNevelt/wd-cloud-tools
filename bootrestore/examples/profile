@@ -1,0 +1,9 @@
+# Example login settings for root on a WD My Cloud OS 5 NAS.
+# Keep this file on the data volume (e.g. Nas_Prog/custom/profile) and link it from
+# Nas_Prog/custom/persist/home/root/.profile - see setup-persist.sh.
+
+# your own tools on the data volume (they survive reboots there)
+export PATH="/mnt/HD/HD_a2/Nas_Prog/custom/bin:$PATH"
+
+# editor for programs that open one (needs a nano on the PATH)
+# export EDITOR=nano VISUAL=nano
