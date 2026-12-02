@@ -1,0 +1,20 @@
+Package:  cryptomator
+Section:  Apps
+Version:  1.00
+Packager:  YoNevelt
+Email:  none@example.invalid
+Homepage:  https://github.com/YoNevelt/wd-cloud-tools
+Description:  Cryptomator vaults on the NAS: create, unlock and lock encrypted vaults, mount them as a folder and share them on the network. Unofficial, uses the Cryptomator CLI. Click Configure.
+Icon:  cryptomator.png
+AddonShowName:  Cryptomator Vaults
+AddonIndexPage:  index.php
+AddonUsedPort:
+InstDepend:
+InstConflict:
+StartDepend:
+StartConflict:
+CenterType:  1
+UserControl:  1
+MinFWVer:  5.00.194
+MaxFWVer:
+IndividualFlag:

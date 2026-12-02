@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+# End-to-end test of the whole app on a simulated My Cloud: the built .bin is installed like the App Server does it,
+# the page and API are served by PHP's web server with a real dashboard-style login session, vaults are created,
+# unlocked (real FUSE mounts), shared with Samba, changed and locked.
+#
+# !! Run this only on a throw-away Linux VM, as root: it creates /mnt/HD/HD_a2, users, groups and a test
+#    /etc/samba/smb.conf, registers qemu for ARM programs and mounts FUSE file systems. !!
+#
+# Needs (Debian/Ubuntu): php-cli curl samba smbclient qemu-user binfmt-support libc6-armhf-cross zlib1g:armhf (copy
+# libz.so.1 into /usr/arm-linux-gnueabihf/lib), python3, and node + npm for the browser test (Playwright).
+# Usage: sudo ./test/test_nas.sh dist/MyCloudEX2Ultra_cryptomator_<version>.bin
+set -u
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+BIN=${1:?usage: test_nas.sh <package.bin>}
+[ "$(id -u)" = 0 ] || { echo "run as root (on a throw-away VM)"; exit 2; }
+NP=/mnt/HD/HD_a2/Nas_Prog
+PORT=8099
+FAILS=0
+check() { if eval "$2"; then echo "  ok    $1"; else echo "  FAIL  $1"; FAILS=$((FAILS + 1)); fi; }
+api() {
+    curl -s -m 300 -b "PHPSESSID=${SESS:-adminsession1}" -X POST -H 'Content-Type: application/json' -H 'X-Cryptomator: 1' \
+        -H "Origin: http://127.0.0.1:$PORT" -H 'Sec-Fetch-Site: same-origin' --data "$1" "http://127.0.0.1:$PORT/apps/cryptomator/api.php"
+}
+# test_fs.sh as the vault user: DONE and no FAIL line (those are printed)
+fs_ok() {
+    local o
+    o=$(sudo -u yonevelt bash "$HERE/test/test_fs.sh" "$1" /tmp 2>&1)
+    echo "$o" | grep '^FAIL' >&2
+    echo "$o" | grep -qx DONE && ! echo "$o" | grep -q '^FAIL'
+}
+json() { python3 -c "import json,sys; d=json.load(sys.stdin); print(eval(sys.argv[1]))" "$1"; }
+
+echo "== fake NAS"
+getent group admins >/dev/null || groupadd -g 2002 admins
+getent group administrators >/dev/null || groupadd administrators
+id yonevelt >/dev/null 2>&1 || useradd -u 1001 -g admins -M -s /bin/sh yonevelt
+usermod -aG administrators yonevelt
+id cvguest >/dev/null 2>&1 || useradd -M -s /bin/sh cvguest
+mkdir -p /mnt/HD/HD_a2/Public /mnt/HD/HD_a2/Private "$NP" /tmp/smb/private /tmp/smb/lock /tmp/smb/state /tmp/smb/cache /tmp/smb/pid /tmp/smb/log /run/samba/ncalrpc
+chmod 777 /mnt/HD/HD_a2/Public /mnt/HD/HD_a2/Private
+# ARM programs through qemu with the ARM libraries, like on an ARM NAS
+cat > /usr/local/bin/qemu-arm-nas <<'EOF'
+#!/bin/sh
+QEMU_LD_PREFIX=/usr/arm-linux-gnueabihf QEMU_CPU=cortex-a9 exec /usr/bin/qemu-arm "$@"
+EOF
+chmod 755 /usr/local/bin/qemu-arm-nas
+mount | grep -q binfmt_misc || mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc
+for f in /proc/sys/fs/binfmt_misc/qemu-arm*; do [ -e "$f" ] && [ "$(basename "$f")" != qemu-arm-nas ] && echo -1 > "$f"; done
+[ -e /proc/sys/fs/binfmt_misc/qemu-arm-nas ] || echo ':qemu-arm-nas:M::\x7fELF\x01\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x28\x00:\xff\xff\xff\xff\xff\xff\xff\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:/usr/local/bin/qemu-arm-nas:' > /proc/sys/fs/binfmt_misc/register
+cat > /etc/samba/smb.conf <<'EOF'
+[global]
+        workgroup = TEST
+        security = USER
+        map to guest = Bad User
+        passdb backend = smbpasswd:/tmp/smb/private/smbpasswd
+        private dir = /tmp/smb/private
+        lock directory = /tmp/smb/lock
+        state directory = /tmp/smb/state
+        cache directory = /tmp/smb/cache
+        pid directory = /tmp/smb/pid
+        log file = /tmp/smb/log/%m.log
+        smb ports = 1445
+        create mask = 0777
+        directory mask = 0777
+        force create mode = 0777
+        force directory mode = 0777
+        ea support = No
+        strict allocate = Yes
+        load printers = No
+        disable spoolss = Yes
+
+[Public]
+        guest ok = Yes
+        path = /mnt/HD/HD_a2/Public
+        read only = No
+
+[Private]
+        path = /mnt/HD/HD_a2/Private
+        valid users = yonevelt
+        read only = No
+EOF
+pkill smbd; sleep 1; smbd -D
+(echo smbpass1; echo smbpass1) | smbpasswd -s -a yonevelt >/dev/null
+
+echo "== install $BIN"
+[ -d "$NP/cryptomator" ] && { sh "$NP/cryptomator/clean.sh"; sh "$NP/cryptomator/remove.sh" "$NP/cryptomator"; }
+W=$(mktemp -d)
+tail -c +205 "$BIN" | tar -xz -C "$W"
+sh "$W/cryptomator/install.sh" "$W/cryptomator" "$NP/cryptomator" && sh "$NP/cryptomator/init.sh" "$NP/cryptomator"
+rm -rf "$W"
+S=$(mktemp -d)
+printf 'username|s:8:"yonevelt";' > "$S/sess_adminsession1"
+printf 'username|s:7:"cvguest";' > "$S/sess_usersession1"
+php -d session.save_path="$S" -S "127.0.0.1:$PORT" -t /var/www > /tmp/cv-www.log 2>&1 &
+WWW=$!
+trap 'kill $WWW 2>/dev/null' EXIT
+sleep 1
+
+echo "== access control"
+check "non-admin refused" '[ "$(SESS=usersession1 api "{\"action\":\"status\"}" | json "d[\"ok\"]")" = False ]'
+check "foreign origin refused" '[ "$(curl -s -o /dev/null -w "%{http_code}" -b PHPSESSID=adminsession1 -X POST -H "X-Cryptomator: 1" -H "Origin: https://evil.example" --data "{\"action\":\"status\"}" http://127.0.0.1:$PORT/apps/cryptomator/api.php)" = 403 ]'
+check "status" '[ "$(api "{\"action\":\"status\"}" | json "d[\"status\"][\"app_ok\"]")" = True ]'
+check "browse lists shares" 'api "{\"action\":\"browse\",\"path\":\"\"}" | grep -q "\"Private\""'
+check "Nas_Prog refused" 'api "{\"action\":\"browse\",\"path\":\"/mnt/HD/HD_a2/Nas_Prog\"}" | grep -q "\"ok\":false"'
+
+echo "== create, unlock, share, lock"
+NAME="Test Vault $$"
+R=$(api "{\"action\":\"create\",\"name\":\"$NAME\",\"parent\":\"/mnt/HD/HD_a2/Private\",\"user\":\"yonevelt\",\"password\":\"test password 1\",\"recovery_key\":true,\"mount\":{\"mode\":\"auto\"},\"share\":{\"enabled\":true,\"name\":\"TV$$\",\"users\":\"yonevelt\",\"browseable\":true}}")
+ID=$(echo "$R" | json 'd.get("id","")')
+KEY=$(echo "$R" | json 'd.get("recovery_key","")')
+check "created, owned by yonevelt" '[ -n "$ID" ] && [ "$(stat -c %U "/mnt/HD/HD_a2/Private/$NAME/vault.cryptomator")" = yonevelt ]'
+check "recovery key has 44 words" '[ "$(echo $KEY | wc -w)" = 44 ]'
+check "wrong password refused" 'api "{\"action\":\"unlock\",\"id\":\"$ID\",\"password\":\"nope nope\"}" | grep -q "Wrong password"'
+check "nothing left mounted" '! grep -q "/mnt/cryptomator/" /proc/mounts'
+check "unlock" '[ "$(api "{\"action\":\"unlock\",\"id\":\"$ID\",\"password\":\"test password 1\"}" | json "d[\"state\"][\"state\"]")" = unlocked ]'
+MP="/mnt/cryptomator/$NAME"
+check "mounted as fuse.cryptomator" 'grep -q "fuse.cryptomator" /proc/mounts'
+check "share in smb.conf" 'grep -q "^\[TV$$\]" /etc/samba/smb.conf'
+check "file operations (test_fs.sh)" 'fs_ok "$MP"'
+check "Samba upload into the share" 'echo hello > /tmp/cv-smb.txt && smbclient -p 1445 "//127.0.0.1/TV$$" -U yonevelt%smbpass1 -c "put /tmp/cv-smb.txt smb.txt" >/dev/null 2>&1 && [ "$(cat "$MP/smb.txt")" = hello ]'
+check "test access" 'api "{\"action\":\"test\",\"id\":\"$ID\"}" | grep -q "\"ok\":true"'
+(cd "$MP" && sleep 6) &
+BUSY=$!
+sleep 1
+check "busy lock refused, share kept" 'api "{\"action\":\"lock\",\"id\":\"$ID\"}" | grep -q "\"busy\":true" && grep -q "^\[TV$$\]" /etc/samba/smb.conf'
+wait "$BUSY"   # not a plain "wait": that would also wait for the web server
+check "lock" 'api "{\"action\":\"lock\",\"id\":\"$ID\"}" | grep -q "\"ok\":true" && ! grep -q "TV$$" /etc/samba/smb.conf && [ ! -e "$MP" ]'
+
+echo "== password, recovery key, settings"
+check "change password" 'api "{\"action\":\"change_password\",\"id\":\"$ID\",\"old\":\"test password 1\",\"new\":\"test password 2\"}" | grep -q "\"ok\":true"'
+check "same recovery key" '[ "$(api "{\"action\":\"recovery_key\",\"id\":\"$ID\",\"password\":\"test password 2\"}" | json "d[\"recovery_key\"]")" = "$KEY" ]'
+check "recover with the key" 'api "{\"action\":\"recover\",\"id\":\"$ID\",\"recovery_key\":\"$KEY\",\"new\":\"test password 3\"}" | grep -q "\"ok\":true"'
+mkdir -p "/mnt/HD/HD_a2/Private/Plain$$" && chmod 777 "/mnt/HD/HD_a2/Private/Plain$$"
+check "custom mount point" 'api "{\"action\":\"save\",\"id\":\"$ID\",\"mount\":{\"mode\":\"custom\",\"path\":\"/mnt/HD/HD_a2/Private/Plain$$\"}}" | grep -q "\"ok\":true"'
+check "unlock there, data still there" 'api "{\"action\":\"unlock\",\"id\":\"$ID\",\"password\":\"test password 3\"}" | grep -q unlocked && [ "$(cat "/mnt/HD/HD_a2/Private/Plain$$/smb.txt")" = hello ]'
+check "stop.sh locks everything" 'sh "$NP/cryptomator/stop.sh" && sleep 2 && ! grep -q "Plain$$" /proc/mounts && ! grep -q "cryptomator-vaults" /etc/samba/smb.conf'
+check "remove from list keeps files" 'api "{\"action\":\"remove\",\"ids\":[\"$ID\"]}" | grep -q "\"ok\":true" && [ -f "/mnt/HD/HD_a2/Private/$NAME/vault.cryptomator" ]'
+check "open existing" 'api "{\"action\":\"add_existing\",\"path\":\"/mnt/HD/HD_a2/Private/$NAME\",\"user\":\"yonevelt\"}" | grep -q "\"ok\":true"'
+check "no PHP errors" '! grep -qiE "PHP (Warning|Notice|Fatal|Deprecated)" /tmp/cv-www.log'
+
+if command -v node >/dev/null && [ -d "${PW_DIR:-/nonexistent}/node_modules/playwright" ]; then
+    echo "== page in a browser (Playwright)"
+    cp "$PW_DIR/node_modules/jquery/dist/jquery.min.js" /var/www/jquery.js
+    cp "$HERE/test/dash.html" /var/www/dash.html
+    check "create wizard + options in the browser" 'NODE_PATH="$PW_DIR/node_modules" node "$HERE/test/ui.test.js" "http://127.0.0.1:$PORT" > /tmp/cv-ui.log 2>&1; tail -1 /tmp/cv-ui.log | grep -q "UI OK"'
+else
+    echo "(browser test skipped: set PW_DIR to a folder with npm packages playwright and jquery@3.5.1)"
+fi
+
+echo
+if [ "$FAILS" -eq 0 ]; then echo "All NAS tests passed."; else echo "$FAILS NAS test(s) failed."; exit 1; fi
