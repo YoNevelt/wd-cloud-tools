@@ -1,28 +1,29 @@
 <?php
-// My Cloud Upgrade (package "bootrestore") - functions shared by the settings page (index.php)
+// My Cloud Upgrade (package "mycloudupgrade") - functions shared by the settings page (index.php)
 // and its API (api.php). Compatible with PHP 7.0+ (OS 5 firmware ships PHP 7.4).
 
-define('BR_VERSION', '3.02');
-define('BR_NAME', 'My Cloud Upgrade');
-define('BR_DEFAULT_SOURCE', 'custom/persist/sbin');
-define('BR_DEFAULT_TARGET', '/usr/local/bin');
-define('BR_ADMIN_GROUP', 'administrators');
-define('BR_MAX_TEXT', 65536);             // largest authorized_keys / profile accepted from the page
+define('MCU_VERSION', '4.00');
+define('MCU_NAME', 'My Cloud Upgrade');
+define('MCU_OLD_NAME', 'bootrestore');    // package name up to version 3.x
+define('MCU_DEFAULT_SOURCE', 'custom/persist/sbin');
+define('MCU_DEFAULT_TARGET', '/usr/local/bin');
+define('MCU_ADMIN_GROUP', 'administrators');
+define('MCU_MAX_TEXT', 65536);             // largest authorized_keys / profile accepted from the page
 
-function br_targets()
+function mcu_targets()
 {
     return array('/usr/local/bin', '/usr/local/sbin', '/usr/sbin', '/sbin');
 }
 
 // lines of a file without line endings; empty when the file is missing
-function br_lines($file)
+function mcu_lines($file)
 {
     $l = @file($file, FILE_IGNORE_NEW_LINES);
     return $l === false ? array() : $l;
 }
 
 // Test hooks: only honoured on the command line (the test scripts), never in the web server.
-function br_test_env($name)
+function mcu_test_env($name)
 {
     if (PHP_SAPI !== 'cli') {
         return false;
@@ -31,40 +32,47 @@ function br_test_env($name)
     return ($v === false || $v === '') ? false : $v;
 }
 
-// /mnt/HD/HD_a2/Nas_Prog - the folder that holds the app (bootrestore/web/lib.php -> 2 levels up)
-function br_nas_prog()
+// /mnt/HD/HD_a2/Nas_Prog - the folder that holds the app (mycloudupgrade/web/lib.php -> 2 levels up)
+function mcu_nas_prog()
 {
-    $t = br_test_env('BOOTRESTORE_NAS_PROG');
+    $t = mcu_test_env('MCU_NAS_PROG');
     return $t !== false ? rtrim($t, '/') : dirname(dirname(__DIR__));
 }
 
-function br_root()
+function mcu_root()
 {
-    $t = br_test_env('BOOTRESTORE_ROOT');
+    $t = mcu_test_env('MCU_ROOT');
     return $t !== false ? rtrim($t, '/') : '';
 }
 
-function br_paths()
+function mcu_paths()
 {
-    $np = br_nas_prog();
+    $np = mcu_nas_prog();
     $c = $np . '/custom';
-    $sshd = br_test_env('BOOTRESTORE_SSHD');
-    $proc = br_test_env('BOOTRESTORE_PROC');
+    $sshd = mcu_test_env('MCU_SSHD');
+    $proc = mcu_test_env('MCU_PROC');
+    // up to version 3.x the app was called "bootrestore": take over its settings file and log (once)
+    foreach (array('conf', 'log') as $ext) {
+        if (!file_exists("$c/mycloudupgrade.$ext") && is_file("$c/" . MCU_OLD_NAME . ".$ext")) {
+            @rename("$c/" . MCU_OLD_NAME . ".$ext", "$c/mycloudupgrade.$ext");
+        }
+    }
     return array(
         'nas_prog' => $np,
-        'app'      => $np . '/bootrestore',
+        'app'      => $np . '/mycloudupgrade',
+        'old_app'  => $np . '/' . MCU_OLD_NAME,
         'custom'   => $c,
         'settings' => $c . '/persist/settings',
         'persistd' => $c . '/persist.d',
-        'conf'     => $c . '/bootrestore.conf',
-        'log'      => $c . '/bootrestore.log',
-        'home'     => br_root() . '/home/root',
+        'conf'     => $c . '/mycloudupgrade.conf',
+        'log'      => $c . '/mycloudupgrade.log',
+        'home'     => mcu_root() . '/home/root',
         'sshd'     => $sshd !== false ? $sshd : '/usr/sbin/sshd',
         'proc'     => $proc !== false ? $proc : '/proc',
     );
 }
 
-function br_write_file($path, $text, $mode)
+function mcu_write_file($path, $text, $mode)
 {
     if (!is_dir(dirname($path))) @mkdir(dirname($path), 0755, true);
     $tmp = $path . '.tmp' . getmypid();
@@ -77,7 +85,7 @@ function br_write_file($path, $text, $mode)
     return true;
 }
 
-function br_can_exec()
+function mcu_can_exec()
 {
     if (!function_exists('exec')) return false;
     $disabled = array_map('trim', explode(',', (string)ini_get('disable_functions')));
@@ -86,11 +94,11 @@ function br_can_exec()
 
 // runs a command (arguments already escaped); returns the exit code, standard output and error
 // output separately
-function br_exec_split($cmd, &$stdout, &$stderr)
+function mcu_exec_split($cmd, &$stdout, &$stderr)
 {
     $stdout = array();
     $stderr = '';
-    if (!br_can_exec() || !function_exists('proc_open')) {
+    if (!mcu_can_exec() || !function_exists('proc_open')) {
         $stderr = 'this PHP cannot run commands';
         return 127;
     }
@@ -109,11 +117,11 @@ function br_exec_split($cmd, &$stdout, &$stderr)
 }
 
 // runs a command (arguments already escaped); returns the exit code, output lines in $out
-function br_exec($cmd, &$out)
+function mcu_exec($cmd, &$out)
 {
     $out = array();
     $rc = 1;
-    if (!br_can_exec()) {
+    if (!mcu_can_exec()) {
         $out = array('this PHP cannot run commands');
         return 127;
     }
@@ -126,10 +134,10 @@ function br_exec($cmd, &$out)
 
 // Empty string when the logged-in dashboard user is an administrator, otherwise the reason.
 // The dashboard keeps its login in a server-side PHP session; only its id is in the browser.
-function br_check_admin(&$user)
+function mcu_check_admin(&$user)
 {
     $user = '';
-    $t = br_test_env('BOOTRESTORE_TEST_USER');
+    $t = mcu_test_env('MCU_TEST_USER');
     if ($t !== false) {
         $user = $t;
     } else {
@@ -145,33 +153,33 @@ function br_check_admin(&$user)
             return 'Your dashboard login has expired. Please log in again, then reload this page.';
         }
     }
-    if (!br_user_is_admin($user)) {
-        return 'You are logged in as "' . $user . '", who is not in the "' . BR_ADMIN_GROUP
-            . '" group. Only administrators can use ' . BR_NAME . '.';
+    if (!mcu_user_is_admin($user)) {
+        return 'You are logged in as "' . $user . '", who is not in the "' . MCU_ADMIN_GROUP
+            . '" group. Only administrators can use ' . MCU_NAME . '.';
     }
     return '';
 }
 
-function br_user_is_admin($user, $passwd = '/etc/passwd', $group = '/etc/group')
+function mcu_user_is_admin($user, $passwd = '/etc/passwd', $group = '/etc/group')
 {
-    $tp = br_test_env('BOOTRESTORE_PASSWD');
-    $tg = br_test_env('BOOTRESTORE_GROUP');
+    $tp = mcu_test_env('MCU_PASSWD');
+    $tg = mcu_test_env('MCU_GROUP');
     if ($tp !== false) $passwd = $tp;
     if ($tg !== false) $group = $tg;
     if (!preg_match('/^[A-Za-z0-9._-]{1,64}$/', $user)) {
         return false;
     }
     $admin_gid = null;
-    foreach (br_lines($group) as $line) {
+    foreach (mcu_lines($group) as $line) {
         $f = explode(':', $line);
-        if (count($f) >= 4 && $f[0] === BR_ADMIN_GROUP) {
+        if (count($f) >= 4 && $f[0] === MCU_ADMIN_GROUP) {
             $admin_gid = $f[2];
             if (in_array($user, explode(',', $f[3]), true)) {
                 return true;
             }
         }
     }
-    foreach (br_lines($passwd) as $line) {
+    foreach (mcu_lines($passwd) as $line) {
         $f = explode(':', $line);
         if (count($f) >= 4 && $f[0] === $user) {
             return $f[2] === '0' || ($admin_gid !== null && $f[3] === $admin_gid);
@@ -181,7 +189,7 @@ function br_user_is_admin($user, $passwd = '/etc/passwd', $group = '/etc/group')
 }
 
 // Blocks requests sent from other web sites while you are logged in (cross-site request forgery).
-function br_same_origin()
+function mcu_same_origin()
 {
     if (isset($_SERVER['HTTP_SEC_FETCH_SITE']) && $_SERVER['HTTP_SEC_FETCH_SITE'] !== 'same-origin') {
         return false;
@@ -197,9 +205,9 @@ function br_same_origin()
 }
 
 // ---------------------------------------------------------------------------------------------
-// Settings file (custom/bootrestore.conf)
+// Settings file (custom/mycloudupgrade.conf)
 
-function br_valid_source($rel)
+function mcu_valid_source($rel)
 {
     if (!is_string($rel) || !preg_match('#^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$#', $rel)) {
         return false;
@@ -210,43 +218,43 @@ function br_valid_source($rel)
     return true;
 }
 
-function br_valid_target($t)
+function mcu_valid_target($t)
 {
-    return in_array($t, br_targets(), true);
+    return in_array($t, mcu_targets(), true);
 }
 
-function br_ssh_modes()
+function mcu_ssh_modes()
 {
     return array('key', 'key+password');
 }
 
-function br_conf_defaults()
+function mcu_conf_defaults()
 {
     return array(
         'restore_ssh_keys' => true,
         'restore_profile'  => true,
         'link_commands'    => true,
-        'commands_source'  => BR_DEFAULT_SOURCE,
-        'commands_target'  => BR_DEFAULT_TARGET,
+        'commands_source'  => MCU_DEFAULT_SOURCE,
+        'commands_target'  => MCU_DEFAULT_TARGET,
         'ssh_login'        => '',          // '' = leave sshd_config alone
     );
 }
 
-function br_conf_read()
+function mcu_conf_read()
 {
-    $p = br_paths();
-    $conf = br_conf_defaults();
-    foreach (br_lines($p['conf']) as $line) {
+    $p = mcu_paths();
+    $conf = mcu_conf_defaults();
+    foreach (mcu_lines($p['conf']) as $line) {
         if (!preg_match('/^\s*([a-z_]+)\s*=\s*(.*?)\s*$/', $line, $m) || !array_key_exists($m[1], $conf)) {
             continue;
         }
         if (is_bool($conf[$m[1]])) {
             $conf[$m[1]] = in_array(strtolower($m[2]), array('yes', 'on', '1', 'true'), true);
-        } elseif ($m[1] === 'commands_source' && br_valid_source($m[2])) {
+        } elseif ($m[1] === 'commands_source' && mcu_valid_source($m[2])) {
             $conf[$m[1]] = $m[2];
-        } elseif ($m[1] === 'commands_target' && br_valid_target($m[2])) {
+        } elseif ($m[1] === 'commands_target' && mcu_valid_target($m[2])) {
             $conf[$m[1]] = $m[2];
-        } elseif ($m[1] === 'ssh_login' && in_array($m[2], br_ssh_modes(), true)) {
+        } elseif ($m[1] === 'ssh_login' && in_array($m[2], mcu_ssh_modes(), true)) {
             $conf[$m[1]] = $m[2];
         }
     }
@@ -254,29 +262,29 @@ function br_conf_read()
 }
 
 // Changes the settings given in $in (others stay as they are) and writes the file.
-function br_conf_write($in, &$error)
+function mcu_conf_write($in, &$error)
 {
-    $conf = br_conf_read();
+    $conf = mcu_conf_read();
     foreach (array('restore_ssh_keys', 'restore_profile', 'link_commands') as $k) {
         if (array_key_exists($k, $in)) $conf[$k] = !empty($in[$k]);
     }
     if (array_key_exists('commands_source', $in)) {
         $src = trim((string)$in['commands_source'], " /");
-        if (!br_valid_source($src)) {
+        if (!mcu_valid_source($src)) {
             $error = 'The source path may only contain letters, digits, ".", "_", "-" and "/" (no ".." parts).';
             return false;
         }
         $conf['commands_source'] = $src;
     }
     if (array_key_exists('commands_target', $in)) {
-        if (!br_valid_target((string)$in['commands_target'])) {
+        if (!mcu_valid_target((string)$in['commands_target'])) {
             $error = 'Unknown target folder.';
             return false;
         }
         $conf['commands_target'] = (string)$in['commands_target'];
     }
     if (array_key_exists('ssh_login', $in)) {
-        if ($in['ssh_login'] !== '' && !in_array($in['ssh_login'], br_ssh_modes(), true)) {
+        if ($in['ssh_login'] !== '' && !in_array($in['ssh_login'], mcu_ssh_modes(), true)) {
             $error = 'Unknown SSH login mode.';
             return false;
         }
@@ -284,9 +292,9 @@ function br_conf_write($in, &$error)
     }
 
     $yn = function ($b) { return $b ? 'yes' : 'no'; };
-    $text = "# " . BR_NAME . " settings - written by the settings page, can also be edited by hand.\n"
+    $text = "# " . MCU_NAME . " settings - written by the settings page, can also be edited by hand.\n"
         . "# commands_source is relative to /mnt/HD/HD_a2/Nas_Prog/\n"
-        . "# commands_target is one of: " . implode(' ', br_targets()) . "\n"
+        . "# commands_target is one of: " . implode(' ', mcu_targets()) . "\n"
         . "# ssh_login: key | key+password | empty (sshd_config is not changed)\n"
         . 'restore_ssh_keys=' . $yn($conf['restore_ssh_keys']) . "\n"
         . 'restore_profile=' . $yn($conf['restore_profile']) . "\n"
@@ -294,8 +302,8 @@ function br_conf_write($in, &$error)
         . 'commands_source=' . $conf['commands_source'] . "\n"
         . 'commands_target=' . $conf['commands_target'] . "\n"
         . 'ssh_login=' . $conf['ssh_login'] . "\n";
-    $p = br_paths();
-    if (!br_write_file($p['conf'], $text, 0644)) {
+    $p = mcu_paths();
+    if (!mcu_write_file($p['conf'], $text, 0644)) {
         $error = 'Could not write ' . $p['conf'];
         return false;
     }
@@ -306,11 +314,11 @@ function br_conf_write($in, &$error)
 // SSH keys
 
 // Checks authorized_keys text. Returns the cleaned text (LF line ends, final newline) or false.
-function br_check_keys($text, &$count, &$error)
+function mcu_check_keys($text, &$count, &$error)
 {
     $count = 0;
     $text = str_replace(array("\r\n", "\r"), "\n", (string)$text);
-    if (strlen($text) > BR_MAX_TEXT) {
+    if (strlen($text) > MCU_MAX_TEXT) {
         $error = 'The key file is too large.';
         return false;
     }
@@ -336,18 +344,18 @@ function br_check_keys($text, &$count, &$error)
     return $text === '' ? '' : $text . "\n";
 }
 
-function br_count_keys($file)
+function mcu_count_keys($file)
 {
     $count = 0;
     $err = '';
-    if (!is_file($file) || br_check_keys(@file_get_contents($file), $count, $err) === false) return 0;
+    if (!is_file($file) || mcu_check_keys(@file_get_contents($file), $count, $err) === false) return 0;
     return $count;
 }
 
 // Copies the saved keys to the live authorized_keys (folder 700, file 600).
-function br_apply_keys(&$error)
+function mcu_apply_keys(&$error)
 {
-    $p = br_paths();
+    $p = mcu_paths();
     $saved = $p['settings'] . '/authorized_keys';
     if (!is_file($saved)) return true;
     $dir = $p['home'] . '/.ssh';
@@ -356,30 +364,30 @@ function br_apply_keys(&$error)
         return false;
     }
     @chmod($dir, 0700);
-    if (!br_write_file($dir . '/authorized_keys', file_get_contents($saved), 0600)) {
+    if (!mcu_write_file($dir . '/authorized_keys', file_get_contents($saved), 0600)) {
         $error = 'Could not write ' . $dir . '/authorized_keys';
         return false;
     }
     return true;
 }
 
-function br_save_keys_text($text, &$count, &$error)
+function mcu_save_keys_text($text, &$count, &$error)
 {
-    $clean = br_check_keys($text, $count, $error);
+    $clean = mcu_check_keys($text, $count, $error);
     if ($clean === false) return false;
-    $p = br_paths();
-    $conf = br_conf_read();
+    $p = mcu_paths();
+    $conf = mcu_conf_read();
     if ($count === 0 && $conf['ssh_login'] === 'key') {
         $error = 'SSH login is set to "key only" - saving no keys would lock you out. '
             . 'Switch to "key + password" first.';
         return false;
     }
-    if (!br_write_file($p['settings'] . '/authorized_keys', $clean, 0600)) {
+    if (!mcu_write_file($p['settings'] . '/authorized_keys', $clean, 0600)) {
         $error = 'Could not save the keys.';
         return false;
     }
     if ($conf['restore_ssh_keys']) {
-        return br_apply_keys($error);
+        return mcu_apply_keys($error);
     }
     return true;
 }
@@ -387,21 +395,21 @@ function br_save_keys_text($text, &$count, &$error)
 // ---------------------------------------------------------------------------------------------
 // Profile
 
-function br_save_profile_text($text, &$error)
+function mcu_save_profile_text($text, &$error)
 {
     $text = str_replace(array("\r\n", "\r"), "\n", (string)$text);
-    if (strlen($text) > BR_MAX_TEXT) {
+    if (strlen($text) > MCU_MAX_TEXT) {
         $error = 'The profile is too large.';
         return false;
     }
     if ($text !== '' && substr($text, -1) !== "\n") $text .= "\n";
-    $p = br_paths();
+    $p = mcu_paths();
     $saved = $p['settings'] . '/profile';
-    if (!br_write_file($saved, $text, 0644)) {
+    if (!mcu_write_file($saved, $text, 0644)) {
         $error = 'Could not save the profile.';
         return false;
     }
-    $conf = br_conf_read();
+    $conf = mcu_conf_read();
     if ($conf['restore_profile']) {
         $live = $p['home'] . '/.profile';
         if (is_dir($live) && !is_link($live)) {
@@ -421,7 +429,7 @@ function br_save_profile_text($text, &$error)
 }
 
 // Text for an editor: the saved copy, otherwise the file in use, otherwise empty.
-function br_editor_text($saved, $live)
+function mcu_editor_text($saved, $live)
 {
     if (is_file($saved)) return array('text' => (string)@file_get_contents($saved), 'from' => 'saved');
     if (is_file($live)) return array('text' => (string)@file_get_contents($live), 'from' => 'live');
@@ -433,9 +441,9 @@ function br_editor_text($saved, $live)
 
 // Finds the listening sshd: its pid and config file. sshd shows "... [listener] ..." as its
 // command line; older versions show "/usr/sbin/sshd -f <config>".
-function br_sshd_find()
+function mcu_sshd_find()
 {
-    $p = br_paths();
+    $p = mcu_paths();
     $found = @glob($p['proc'] . '/[0-9]*/cmdline');
     foreach ($found ? $found : array() as $f) {
         $cmd = trim(str_replace("\0", ' ', (string)@file_get_contents($f)));
@@ -443,13 +451,13 @@ function br_sshd_find()
         if (strpos($cmd, '[listener]') === false && !preg_match('#^(sshd: )?\S*/sshd(\s|$)#', $cmd)) continue;
         $conf = '/etc/ssh/sshd_config';
         if (preg_match('/\s-f\s+(\S+)/', $cmd, $m)) $conf = $m[1];
-        return array('pid' => (int)basename(dirname($f)), 'config' => br_root() . $conf);
+        return array('pid' => (int)basename(dirname($f)), 'config' => mcu_root() . $conf);
     }
     return null;
 }
 
 // first active (not commented, outside Match blocks) value of an sshd option, '' if not set
-function br_sshd_option($lines, $name)
+function mcu_sshd_option($lines, $name)
 {
     foreach ($lines as $l) {
         if (preg_match('/^\s*Match\s/i', $l)) break;
@@ -460,7 +468,7 @@ function br_sshd_option($lines, $name)
 
 // Sets options before any Match block, removing other active settings of the same options.
 // sshd uses the first value it finds, so the new lines go to the top.
-function br_sshd_set($lines, $opts)
+function mcu_sshd_set($lines, $opts)
 {
     $out = array();
     $in_match = false;
@@ -474,20 +482,20 @@ function br_sshd_set($lines, $opts)
         }
         if (!$drop) $out[] = $l;
     }
-    $head = array('# set by ' . BR_NAME . ' - change it on its settings page');
+    $head = array('# set by ' . MCU_NAME . ' - change it on its settings page');
     foreach ($opts as $name => $v) $head[] = $name . ' ' . $v;
     return array_merge($head, $out);
 }
 
-function br_ssh_status()
+function mcu_ssh_status()
 {
-    $d = br_sshd_find();
+    $d = mcu_sshd_find();
     if ($d === null) {
         return array('running' => false, 'password' => '', 'pubkey' => '', 'config' => '');
     }
-    $lines = br_lines($d['config']);
-    $pw = br_sshd_option($lines, 'PasswordAuthentication');
-    $pk = br_sshd_option($lines, 'PubkeyAuthentication');
+    $lines = mcu_lines($d['config']);
+    $pw = mcu_sshd_option($lines, 'PasswordAuthentication');
+    $pk = mcu_sshd_option($lines, 'PubkeyAuthentication');
     return array(
         'running' => true,
         'config' => $d['config'],
@@ -498,33 +506,33 @@ function br_ssh_status()
 
 // Applies the login mode to the running sshd: checks the new config with "sshd -t" first, then
 // tells sshd to reload it (HUP). Open SSH sessions are not affected.
-function br_ssh_apply($mode, &$error)
+function mcu_ssh_apply($mode, &$error)
 {
-    if (!in_array($mode, br_ssh_modes(), true)) {
+    if (!in_array($mode, mcu_ssh_modes(), true)) {
         $error = 'Unknown SSH login mode.';
         return false;
     }
-    $p = br_paths();
-    $d = br_sshd_find();
+    $p = mcu_paths();
+    $d = mcu_sshd_find();
     if ($d === null) {
         $error = 'SSH is not running. Enable it in the dashboard under Settings > Network first.';
         return false;
     }
     if ($mode === 'key') {
-        $saved = br_count_keys($p['settings'] . '/authorized_keys');
-        $live = br_count_keys($p['home'] . '/.ssh/authorized_keys');
+        $saved = mcu_count_keys($p['settings'] . '/authorized_keys');
+        $live = mcu_count_keys($p['home'] . '/.ssh/authorized_keys');
         if ($saved === 0 || $live === 0) {
             $error = '"Key only" needs at least one stored public key that is also in use - otherwise nobody '
                 . 'could log in. Store your key above first.';
             return false;
         }
     }
-    $lines = br_lines($d['config']);
+    $lines = mcu_lines($d['config']);
     if (!$lines) {
         $error = 'Could not read ' . $d['config'];
         return false;
     }
-    $new = br_sshd_set($lines, array(
+    $new = mcu_sshd_set($lines, array(
         'PubkeyAuthentication' => 'yes',
         'PasswordAuthentication' => $mode === 'key' ? 'no' : 'yes',
     ));
@@ -535,7 +543,7 @@ function br_ssh_apply($mode, &$error)
     }
     @chmod($tmp, 0644);
     $out = array();
-    if (br_exec(escapeshellarg($p['sshd']) . ' -t -f ' . escapeshellarg($tmp), $out) !== 0) {
+    if (mcu_exec(escapeshellarg($p['sshd']) . ' -t -f ' . escapeshellarg($tmp), $out) !== 0) {
         @unlink($tmp);
         $error = 'sshd rejected the new settings, nothing was changed: ' . implode(' ', $out);
         return false;
@@ -545,16 +553,16 @@ function br_ssh_apply($mode, &$error)
         $error = 'Could not replace ' . $d['config'];
         return false;
     }
-    br_exec('kill -HUP ' . (int)$d['pid'], $out);
+    mcu_exec('kill -HUP ' . (int)$d['pid'], $out);
     return true;
 }
 
 // ---------------------------------------------------------------------------------------------
 // Inspecting the source folder
 
-// Same rules as find_command() in bootrestore.sh: an executable file (or link to one), or an app
+// Same rules as find_command() in mycloudupgrade.sh: an executable file (or link to one), or an app
 // folder with a program of the same name in the folder itself or in its bin/.
-function br_find_command($path)
+function mcu_find_command($path)
 {
     $n = basename($path);
     if ($n === '' || $n[0] === '.') return null;
@@ -567,14 +575,14 @@ function br_find_command($path)
     return (is_file($path) && is_executable($path)) ? $path : null;
 }
 
-function br_is_archive($name)
+function mcu_is_archive($name)
 {
     return (bool)preg_match('/\.(tar\.gz|tgz|tar)$/i', $name);
 }
 
-function br_describe_file($path)
+function mcu_describe_file($path)
 {
-    if (br_is_archive($path)) return 'archive';
+    if (mcu_is_archive($path)) return 'archive';
     $h = @fopen($path, 'rb');
     if (!$h) return 'file';
     $head = fread($h, 128);
@@ -594,9 +602,9 @@ function br_describe_file($path)
     return 'file';
 }
 
-function br_scan($rel, $target)
+function mcu_scan($rel, $target)
 {
-    $p = br_paths();
+    $p = mcu_paths();
     $dir = $p['nas_prog'] . '/' . $rel;
     $rows = array();
     $names = @scandir($dir);
@@ -604,7 +612,7 @@ function br_scan($rel, $target)
     foreach ($names as $n) {
         if ($n === '.' || $n === '..') continue;
         $path = $dir . '/' . $n;
-        $prog = br_find_command($path);
+        $prog = mcu_find_command($path);
         $row = array('name' => $n, 'type' => '', 'command' => '', 'state' => '', 'note' => '',
             'size' => is_file($path) ? filesize($path) : null, 'action' => '');
         if (is_link($path)) {
@@ -612,11 +620,11 @@ function br_scan($rel, $target)
         } elseif (is_dir($path)) {
             $row['type'] = $prog !== null ? 'app folder' : 'folder';
         } else {
-            $row['type'] = br_describe_file($path);
+            $row['type'] = mcu_describe_file($path);
         }
         if ($n[0] === '.') {
             $row['note'] = 'hidden - ignored';
-        } elseif (is_file($path) && br_is_archive($n)) {
+        } elseif (is_file($path) && mcu_is_archive($n)) {
             $row['note'] = 'Install extracts it into this folder';
             $row['action'] = 'install';
         } elseif ($prog !== null) {
@@ -624,7 +632,7 @@ function br_scan($rel, $target)
             if ($prog !== $path) {
                 $row['note'] = 'runs ' . substr($prog, strlen($path) + 1);
             }
-            $dest = br_root() . $target . '/' . $n;
+            $dest = mcu_root() . $target . '/' . $n;
             if (is_link($dest)) {
                 $row['state'] = readlink($dest) === $prog ? 'linked' : 'linked elsewhere';
             } elseif (file_exists($dest)) {
@@ -646,21 +654,21 @@ function br_scan($rel, $target)
 // ---------------------------------------------------------------------------------------------
 // Uploading and installing into the source folder
 
-function br_valid_filename($name)
+function mcu_valid_filename($name)
 {
     return is_string($name) && (bool)preg_match('/^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$/', $name)
         && strpos($name, '..') === false;
 }
 
 // Receives one piece of an upload. Pieces arrive in order; the last one renames the file.
-function br_upload_chunk($rel, $name, $offset, $total, $data, $overwrite, &$done, &$error)
+function mcu_upload_chunk($rel, $name, $offset, $total, $data, $overwrite, &$done, &$error)
 {
     $done = false;
-    if (!br_valid_source($rel) || !br_valid_filename($name)) {
+    if (!mcu_valid_source($rel) || !mcu_valid_filename($name)) {
         $error = 'Invalid folder or file name. File names may contain letters, digits, ".", "_", "+" and "-".';
         return false;
     }
-    $p = br_paths();
+    $p = mcu_paths();
     $dir = $p['nas_prog'] . '/' . $rel;
     if (!is_dir($dir)) {
         $error = 'The folder does not exist - create it first.';
@@ -708,14 +716,14 @@ function br_upload_chunk($rel, $name, $offset, $total, $data, $overwrite, &$done
 
 // Extracts a .tar.gz / .tgz / .tar from the source folder into the same folder, after checking
 // that nothing in it would land outside the folder.
-function br_install_archive($rel, $name, $remove, &$installed, &$error)
+function mcu_install_archive($rel, $name, $remove, &$installed, &$error)
 {
     $installed = array();
-    if (!br_valid_source($rel) || !br_valid_filename($name) || !br_is_archive($name)) {
+    if (!mcu_valid_source($rel) || !mcu_valid_filename($name) || !mcu_is_archive($name)) {
         $error = 'Only .tar.gz, .tgz and .tar archives can be installed.';
         return false;
     }
-    $p = br_paths();
+    $p = mcu_paths();
     $dir = $p['nas_prog'] . '/' . $rel;
     $file = $dir . '/' . $name;
     if (!is_file($file)) {
@@ -725,7 +733,7 @@ function br_install_archive($rel, $name, $remove, &$installed, &$error)
     $z = preg_match('/\.tar$/i', $name) ? '' : 'z';
     $out = array();
     $warn = '';
-    if (br_exec_split('tar -tv' . $z . 'f ' . escapeshellarg($file), $out, $warn) !== 0) {
+    if (mcu_exec_split('tar -tv' . $z . 'f ' . escapeshellarg($file), $out, $warn) !== 0) {
         $error = 'This is not a valid archive: ' . ($warn !== '' ? $warn : 'tar failed');
         return false;
     }
@@ -760,7 +768,7 @@ function br_install_archive($rel, $name, $remove, &$installed, &$error)
         $first = explode('/', preg_replace('#^\./#', '', $entry));
         if ($first[0] !== '' && $first[0] !== '.') $top[$first[0]] = true;
     }
-    if (br_exec('tar -x' . $z . 'f ' . escapeshellarg($file) . ' -C ' . escapeshellarg($dir), $out) !== 0) {
+    if (mcu_exec('tar -x' . $z . 'f ' . escapeshellarg($file) . ' -C ' . escapeshellarg($dir), $out) !== 0) {
         $error = 'Extracting failed: ' . implode(' ', array_slice($out, 0, 3));
         return false;
     }
@@ -769,10 +777,10 @@ function br_install_archive($rel, $name, $remove, &$installed, &$error)
     return true;
 }
 
-function br_make_executable($rel, $name, &$error)
+function mcu_make_executable($rel, $name, &$error)
 {
-    $p = br_paths();
-    if (!br_valid_source($rel) || !br_valid_filename($name)) {
+    $p = mcu_paths();
+    if (!mcu_valid_source($rel) || !mcu_valid_filename($name)) {
         $error = 'Invalid file.';
         return false;
     }
@@ -788,13 +796,13 @@ function br_make_executable($rel, $name, &$error)
     return true;
 }
 
-function br_create_source($rel, &$error)
+function mcu_create_source($rel, &$error)
 {
-    if (!br_valid_source($rel)) {
+    if (!mcu_valid_source($rel)) {
         $error = 'Invalid path.';
         return false;
     }
-    $p = br_paths();
+    $p = mcu_paths();
     $dir = $p['nas_prog'] . '/' . $rel;
     if (is_dir($dir)) return true;
     if (file_exists($dir)) {
@@ -812,14 +820,14 @@ function br_create_source($rel, &$error)
 // Deleting from a folder (the commands source folder or custom/persist.d)
 
 // Paths below Nas_Prog that the page never deletes: the app itself and the stored settings.
-function br_protected_paths()
+function mcu_protected_paths()
 {
-    return array('bootrestore', 'custom', 'custom/persist', 'custom/persist/settings', 'custom/persist.d',
-        'custom/bootrestore.conf', 'custom/bootrestore.log');
+    return array('mycloudupgrade', 'custom', 'custom/persist', 'custom/persist/settings', 'custom/persist.d',
+        'custom/mycloudupgrade.conf', 'custom/mycloudupgrade.log');
 }
 
 // Removes a file, a link or a whole folder. Links are removed, never followed.
-function br_remove_tree($path)
+function mcu_remove_tree($path)
 {
     if (is_link($path) || !is_dir($path)) {
         return @unlink($path);
@@ -829,18 +837,18 @@ function br_remove_tree($path)
     $ok = true;
     foreach ($names as $n) {
         if ($n === '.' || $n === '..') continue;
-        $ok = br_remove_tree($path . '/' . $n) && $ok;
+        $ok = mcu_remove_tree($path . '/' . $n) && $ok;
     }
     return @rmdir($path) && $ok;
 }
 
 // Deletes the named entries of $rel (relative to Nas_Prog). Command links that point at a deleted
 // entry are removed from every target folder as well. $deleted gets the names that are gone.
-function br_delete($rel, $names, &$deleted, &$error)
+function mcu_delete($rel, $names, &$deleted, &$error)
 {
     $deleted = array();
     $first = explode('/', (string)$rel);
-    if (!br_valid_source($rel) || $first[0] === 'bootrestore'
+    if (!mcu_valid_source($rel) || $first[0] === 'mycloudupgrade'
         || $rel === 'custom/persist/settings' || strpos($rel, 'custom/persist/settings/') === 0) {
         $error = 'Invalid folder.';
         return false;
@@ -849,7 +857,7 @@ function br_delete($rel, $names, &$deleted, &$error)
         $error = 'Nothing selected.';
         return false;
     }
-    $p = br_paths();
+    $p = mcu_paths();
     $dir = $p['nas_prog'] . '/' . $rel;
     if (!is_dir($dir) || is_link($dir)) {
         $error = 'The folder does not exist.';
@@ -861,7 +869,7 @@ function br_delete($rel, $names, &$deleted, &$error)
             $problems[] = 'invalid name';
             continue;
         }
-        if (in_array($rel . '/' . $n, br_protected_paths(), true)) {
+        if (in_array($rel . '/' . $n, mcu_protected_paths(), true)) {
             $problems[] = $n . ' is protected';
             continue;
         }
@@ -870,13 +878,13 @@ function br_delete($rel, $names, &$deleted, &$error)
             $problems[] = $n . ' not found';
             continue;
         }
-        if (!br_remove_tree($full)) {
+        if (!mcu_remove_tree($full)) {
             $problems[] = $n . ' could not be deleted';
             continue;
         }
         $deleted[] = $n;
-        foreach (br_targets() as $t) {
-            $tdir = br_root() . $t;
+        foreach (mcu_targets() as $t) {
+            $tdir = mcu_root() . $t;
             $entries = @scandir($tdir);
             foreach ($entries ? $entries : array() as $e) {
                 $l = $tdir . '/' . $e;
@@ -899,14 +907,14 @@ function br_delete($rel, $names, &$deleted, &$error)
 // ---------------------------------------------------------------------------------------------
 // Downloads (download.php): the key file or the profile, the stored copy or else the one in use
 
-function br_download_file($what)
+function mcu_download_file($what)
 {
-    $p = br_paths();
+    $p = mcu_paths();
     if ($what === 'keys') {
-        $f = br_editor_text($p['settings'] . '/authorized_keys', $p['home'] . '/.ssh/authorized_keys');
+        $f = mcu_editor_text($p['settings'] . '/authorized_keys', $p['home'] . '/.ssh/authorized_keys');
         $f['name'] = 'authorized_keys';
     } elseif ($what === 'profile') {
-        $f = br_editor_text($p['settings'] . '/profile', $p['home'] . '/.profile');
+        $f = mcu_editor_text($p['settings'] . '/profile', $p['home'] . '/.profile');
         $f['name'] = 'profile';
     } else {
         return null;
@@ -917,9 +925,9 @@ function br_download_file($what)
 // ---------------------------------------------------------------------------------------------
 // Status for the page
 
-function br_status()
+function mcu_status()
 {
-    $p = br_paths();
+    $p = mcu_paths();
     $live_keys = $p['home'] . '/.ssh/authorized_keys';
     $saved_keys = $p['settings'] . '/authorized_keys';
     $live_prof = $p['home'] . '/.profile';
@@ -935,20 +943,20 @@ function br_status()
             'modified' => date('Y-m-d H:i', filemtime($f)),
         );
     }
-    $keys = br_editor_text($saved_keys, $live_keys);
-    $prof = br_editor_text($saved_prof, $live_prof);
+    $keys = mcu_editor_text($saved_keys, $live_keys);
+    $prof = mcu_editor_text($saved_prof, $live_prof);
     return array(
-        'name' => BR_NAME,
-        'version' => BR_VERSION,
-        'conf' => br_conf_read(),
-        'targets' => br_targets(),
+        'name' => MCU_NAME,
+        'version' => MCU_VERSION,
+        'conf' => mcu_conf_read(),
+        'targets' => mcu_targets(),
         'nas_prog' => $p['nas_prog'] . '/',
-        'ssh' => br_ssh_status(),
+        'ssh' => mcu_ssh_status(),
         'keys' => array(
             'text' => $keys['text'],
             'from' => $keys['from'],
-            'saved' => is_file($saved_keys) ? br_count_keys($saved_keys) : null,
-            'live' => is_file($live_keys) ? br_count_keys($live_keys) : null,
+            'saved' => is_file($saved_keys) ? mcu_count_keys($saved_keys) : null,
+            'live' => is_file($live_keys) ? mcu_count_keys($live_keys) : null,
             'same' => is_file($saved_keys) && is_file($live_keys) && md5_file($saved_keys) === md5_file($live_keys),
         ),
         'profile' => array(
@@ -957,25 +965,26 @@ function br_status()
             'linked' => is_link($live_prof) && readlink($live_prof) === $saved_prof,
         ),
         'scripts' => $scripts,
-        'log' => br_log_tail(60),
-        'can_run' => br_can_exec(),
+        'log' => mcu_log_tail(60),
+        'can_run' => mcu_can_exec(),
+        'old_app' => is_dir($p['old_app']),
     );
 }
 
-function br_log_tail($lines)
+function mcu_log_tail($lines)
 {
-    $p = br_paths();
-    $all = br_lines($p['log']);
+    $p = mcu_paths();
+    $all = mcu_lines($p['log']);
     return implode("\n", array_slice($all, -$lines));
 }
 
-function br_run_now(&$error)
+function mcu_run_now(&$error)
 {
-    $p = br_paths();
+    $p = mcu_paths();
     $out = array();
-    $rc = br_exec(escapeshellarg($p['app'] . '/bootrestore.sh') . ' --force', $out);
+    $rc = mcu_exec(escapeshellarg($p['app'] . '/mycloudupgrade.sh') . ' --force', $out);
     if ($rc !== 0) {
-        $error = 'bootrestore.sh failed (exit code ' . $rc . '): ' . implode(' ', $out);
+        $error = 'mycloudupgrade.sh failed (exit code ' . $rc . '): ' . implode(' ', $out);
         return false;
     }
     sleep(1);   // let quick persist.d scripts write to the log

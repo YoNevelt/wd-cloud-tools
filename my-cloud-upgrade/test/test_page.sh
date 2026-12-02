@@ -7,7 +7,7 @@
 # Usage: ./test/test_page.sh
 set -eu
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-ADMIN=${BR_TEST_ADMIN:-bradmin}
+ADMIN=${MCU_TEST_ADMIN:-bradmin}
 for c in php node npm ssh-keygen puttygen; do
     command -v "$c" >/dev/null || { echo "Missing: $c (see the top of this file)."; exit 2; }
 done
@@ -35,10 +35,10 @@ puttygen "$T/keys/rsa" -O private -o "$T/keys/rsa2.ppk" --ppk-param version=2
 
 # NAS-like layout, as in test_web_server.sh
 mkdir -p "$T/Nas_Prog/custom/apps" "$T/Nas_Prog/custom/persist.d" "$T/www/apps" "$T/sess"
-cp -a "$HERE/src/bootrestore" "$T/Nas_Prog/bootrestore"
-ln -s "$T/Nas_Prog/bootrestore/web" "$T/www/apps/bootrestore"
+cp -a "$HERE/src/mycloudupgrade" "$T/Nas_Prog/mycloudupgrade"
+ln -s "$T/Nas_Prog/mycloudupgrade/web" "$T/www/apps/mycloudupgrade"
 printf 'username|s:%d:"%s";' "${#ADMIN}" "$ADMIN" > "$T/sess/sess_adminsession1"
-printf 'commands_source=custom/apps\n' > "$T/Nas_Prog/custom/bootrestore.conf"
+printf 'commands_source=custom/apps\n' > "$T/Nas_Prog/custom/mycloudupgrade.conf"
 php -d session.save_path="$T/sess" -S "127.0.0.1:$PORT" -t "$T/www" > "$T/server.log" 2>&1 &
 PID=$!
 sleep 1

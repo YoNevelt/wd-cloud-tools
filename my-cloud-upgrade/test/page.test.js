@@ -16,7 +16,7 @@ const check = (name, ok) => { console.log((ok ? '  ok    ' : '  FAIL  ') + name)
   let restarts = 0; w.restart_web_timeout = () => { restarts++; };
   let clicked = []; w.HTMLAnchorElement.prototype.click = function () { clicked.push(this.getAttribute('href')); };
   w.addEventListener('error', e => errors.push(e.message));
-  const html = await new Promise((res, rej) => w.$.ajax({ url: base + '/apps/bootrestore/index.php?r=1', dataType: 'html', success: res, error: x => rej(x.status) }));
+  const html = await new Promise((res, rej) => w.$.ajax({ url: base + '/apps/mycloudupgrade/index.php?r=1', dataType: 'html', success: res, error: x => rej(x.status) }));
   w.$('#mainbody').html(html); w.page_load(); await wait(1500);
   const $ = w.$, M = w.MCU;
 
@@ -93,7 +93,7 @@ const check = (name, ok) => { console.log((ok ? '  ok    ' : '  FAIL  ') + name)
   console.log('download and session:');
   M.status.keys.from = 'saved'; clicked = [];
   $('#mcu_keys_download').trigger('click');
-  check('download goes to download.php', clicked.length === 1 && /^\/apps\/bootrestore\/download\.php\?what=keys/.test(clicked[0]));
+  check('download goes to download.php', clicked.length === 1 && /^\/apps\/mycloudupgrade\/download\.php\?what=keys/.test(clicked[0]));
   M.status.profile.from = 'none'; clicked = [];
   $('#mcu_profile_download').trigger('click');
   check('nothing to download explained', clicked.length === 0 && /nothing to download/.test($('#mcu_msg').text()));

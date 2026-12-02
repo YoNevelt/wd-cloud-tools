@@ -23,5 +23,5 @@ else
     echo "no /home/root/.ssh/authorized_keys - set up key login first, then run this again"
 fi
 
-"$NAS_PROG/bootrestore/bootrestore.sh" --force
-tail -n 20 "$NAS_PROG/custom/bootrestore.log"
+"$NAS_PROG/mycloudupgrade/mycloudupgrade.sh" --force
+tail -n 20 "$NAS_PROG/custom/mycloudupgrade.log"
