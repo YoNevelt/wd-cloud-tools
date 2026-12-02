@@ -1,11 +1,11 @@
-Package:  bootrestore
+Package:  mycloudupgrade
 Section:  Apps
-Version:  3.02
+Version:  4.00
 Packager:  YoNevelt
 Email:  none@example.invalid
 Homepage:  https://github.com/YoNevelt/wd-cloud-tools
 Description:  Keeps your SSH keys, login settings (.profile) and own commands after a reboot, sets SSH key or password login, uploads and installs tools. Click Configure.
-Icon:  bootrestore.png
+Icon:  mycloudupgrade.png
 AddonShowName:  My Cloud Upgrade
 AddonIndexPage:  index.php
 AddonUsedPort:

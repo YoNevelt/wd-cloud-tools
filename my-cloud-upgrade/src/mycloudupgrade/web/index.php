@@ -3,9 +3,9 @@
 // ("Configure" button) and then calls page_load(). Only dashboard administrators get the controls.
 require __DIR__ . '/lib.php';
 header('Cache-Control: no-store');
-$br_user = '';
-$br_denied = br_check_admin($br_user);
-$br_np = htmlspecialchars(br_nas_prog() . '/', ENT_QUOTES, 'UTF-8');
+$mcu_user = '';
+$mcu_denied = mcu_check_admin($mcu_user);
+$mcu_np = htmlspecialchars(mcu_nas_prog() . '/', ENT_QUOTES, 'UTF-8');
 ?>
 <style type="text/css">
 /* the dashboard styles every fieldset as a 350x35 px box (style.css) - undo that for ours */
@@ -62,13 +62,13 @@ $br_np = htmlspecialchars(br_nas_prog() . '/', ENT_QUOTES, 'UTF-8');
 </style>
 
 <div id="mcu">
-<div class="h1_content header_2"><?php echo BR_NAME; ?> <span class="mcu_hint">version <?php echo BR_VERSION; ?></span></div>
+<div class="h1_content header_2"><?php echo MCU_NAME; ?> <span class="mcu_hint">version <?php echo MCU_VERSION; ?></span></div>
 <div class="field_top">Keeps your SSH keys, login settings and own commands after a reboot. Everything is stored in
-    <span class="mcu_prefix"><?php echo $br_np; ?>custom/</span>, which survives reboots, and put back into place at every boot.</div>
+    <span class="mcu_prefix"><?php echo $mcu_np; ?>custom/</span>, which survives reboots, and put back into place at every boot.</div>
 <div class="hr_0_content"><div class="hr_1"></div></div>
 
-<?php if ($br_denied !== ''): ?>
-<div class="field_top mcu_err"><?php echo htmlspecialchars($br_denied, ENT_QUOTES, 'UTF-8'); ?></div>
+<?php if ($mcu_denied !== ''): ?>
+<div class="field_top mcu_err"><?php echo htmlspecialchars($mcu_denied, ENT_QUOTES, 'UTF-8'); ?></div>
 <script type="text/javascript">function page_load() {}</script>
 <?php else: ?>
 
@@ -135,7 +135,7 @@ $br_np = htmlspecialchars(br_nas_prog() . '/', ENT_QUOTES, 'UTF-8');
     <div class="mcu_row">
         <div class="mcu_label">Source folder</div>
         <div>
-            <div class="mcu_prefixline"><?php echo $br_np; ?></div>
+            <div class="mcu_prefixline"><?php echo $mcu_np; ?></div>
             <input type="text" id="mcu_source" class="mcu_path" maxlength="200">
             <div class="mcu_status" id="mcu_test_result">&nbsp;</div>
         </div>
@@ -177,7 +177,7 @@ $br_np = htmlspecialchars(br_nas_prog() . '/', ENT_QUOTES, 'UTF-8');
 <fieldset class="mcu_box">
     <legend>Scripts run after the restore</legend>
     <div class="mcu_status">Shell scripts (<span class="mcu_prefix">*.sh</span>) in
-        <span class="mcu_prefix"><?php echo $br_np; ?>custom/persist.d/</span> run at every boot after the restore,
+        <span class="mcu_prefix"><?php echo $mcu_np; ?>custom/persist.d/</span> run at every boot after the restore,
         in alphabetical order. Other files there are kept but not run.</div>
     <div class="mcu_toolbar">
         <button type="button" id="mcu_scripts_refresh">Refresh content</button>
@@ -197,6 +197,9 @@ $br_np = htmlspecialchars(br_nas_prog() . '/', ENT_QUOTES, 'UTF-8');
     <div class="mcu_toolbar" id="mcu_scripttools" style="display:none;"><button type="button" id="mcu_scripts_delete" disabled>Delete selected</button></div>
 </fieldset>
 
+<div class="mcu_msg mcu_err" id="mcu_oldapp" style="display:none;">The old version of this app (package "bootrestore",
+    up to 3.x) is still installed. Uninstall it under Apps, otherwise both restore your settings at every boot.
+    Your settings were taken over and are kept.</div>
 <div class="mcu_msg" id="mcu_msg">&nbsp;</div>
 <div class="mcu_buttons">
     <button type="button" id="mcu_save">Save settings</button>
@@ -212,8 +215,8 @@ $br_np = htmlspecialchars(br_nas_prog() . '/', ENT_QUOTES, 'UTF-8');
 
 <script type="text/javascript">
 var MCU = {
-    api: '/apps/bootrestore/api.php',
-    dl: '/apps/bootrestore/download.php',
+    api: '/apps/mycloudupgrade/api.php',
+    dl: '/apps/mycloudupgrade/download.php',
     chunk: 2 * 1024 * 1024,
     status: null,
     loadedKeys: '',
@@ -239,7 +242,7 @@ var MCU = {
         $.ajax({
             url: MCU.api, type: 'POST', cache: false, dataType: 'json',
             contentType: 'application/json', data: JSON.stringify(data),
-            headers: { 'X-Bootrestore': '1' },
+            headers: { 'X-MyCloudUpgrade': '1' },
             success: function (r) { done(r || { ok: false, error: 'Empty reply.' }); },
             error: function (x) { done(MCU.fail(x)); }
         });
@@ -490,6 +493,7 @@ var MCU = {
     // --- status / init ------------------------------------------------------------------------
     show_status: function (st, editors) {
         MCU.status = st;
+        $('#mcu_oldapp').toggle(!!st.old_app);
         if (editors) {
             $('#mcu_keys').val(st.keys.text);
             $('#mcu_profile').val(st.profile.text);
@@ -600,7 +604,7 @@ var MCU = {
                     + '&offset=' + off + '&total=' + total + (overwrite ? '&overwrite=1' : ''),
                 type: 'POST', cache: false, dataType: 'json', processData: false,
                 contentType: 'application/octet-stream', data: file.slice(off, end),
-                headers: { 'X-Bootrestore': '1' },
+                headers: { 'X-MyCloudUpgrade': '1' },
                 success: function (r) {
                     if (!r.ok) {
                         if (r.exists && off === 0 && window.confirm(file.name + ' already exists. Replace it?')) {

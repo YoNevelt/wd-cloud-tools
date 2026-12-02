@@ -18,14 +18,14 @@ into place at every boot:
 | What | Stored in (under `/mnt/HD/HD_a2/Nas_Prog/`) | At boot |
 |---|---|---|
 | SSH public keys | `custom/persist/settings/authorized_keys` | copied to `/home/root/.ssh/authorized_keys` |
-| SSH login method | `custom/bootrestore.conf` (`ssh_login`) | applied to `sshd_config` once sshd runs |
+| SSH login method | `custom/mycloudupgrade.conf` (`ssh_login`) | applied to `sshd_config` once sshd runs |
 | Login settings | `custom/persist/settings/profile` | linked as `/home/root/.profile` |
 | Commands (programs, scripts, app folders) | `custom/persist/sbin/` (changeable) | linked into `/usr/local/bin` (changeable) |
 | Your boot scripts | `custom/persist.d/*.sh` | run in alphabetical order |
 
-The app's package name is `bootrestore` (its first name was *Boot Restore*), so it lives in
-`Nas_Prog/bootrestore`, its page is served from `/apps/bootrestore/`, and its source in this repository is
-`src/bootrestore/` - WD's packaging tool needs that folder to carry the package name.
+The app's package name is `mycloudupgrade`, so it lives in
+`Nas_Prog/mycloudupgrade`, its page is served from `/apps/mycloudupgrade/`, and its source in this repository is
+`src/mycloudupgrade/` - WD's packaging tool needs that folder to carry the package name.
 
 > Tested on a **My Cloud EX2 Ultra** (OS 5, PHP 7.4). Other OS 5 models should work the same way (see
 > [Building for another model](#building-for-another-model)), but have not been tested.
@@ -35,14 +35,15 @@ The app's package name is `bootrestore` (its first name was *Boot Restore*), so 
 ## Install
 
 1. Download the package for your model from the [Releases](../../releases) page
-   (or `dist/` in this repository), e.g. `MyCloudEX2Ultra_bootrestore_3.02.bin`.
+   (or `dist/` in this repository), e.g. `MyCloudEX2Ultra_mycloudupgrade_4.00.bin`.
 2. In the NAS dashboard: **Apps → Install an app manually** → choose the `.bin` file.
 3. Make sure the app is enabled. It runs once right away and creates its folders.
 4. Click **Configure** to open the settings page.
 
 Updating: remove the old version (**Apps → Uninstall**), then install the new one. Your files in
-`Nas_Prog/custom` are kept. Files from version 1.x are moved into the new layout automatically
-(see [Updating from 1.x](#updating-from-1x)).
+`Nas_Prog/custom` are kept. Coming from version 3.x or older, see
+[Updating from 3.x](#updating-from-3x-package-bootrestore) - the app had a different package name then.
+Files from version 1.x are moved into the new layout automatically (see [Updating from 1.x](#updating-from-1x)).
 
 
 ## The settings page
@@ -107,7 +108,7 @@ New commands are linked at the next boot, or straight away with **Run restore no
   **Refresh content**, **Upload...** and **Delete selected**. Only `*.sh` files are run (with `sh`, as
   root, at every boot) - upload only scripts you trust.
 * **Save settings** stores the three switches, the source and the target folder in
-  `custom/bootrestore.conf`; **Run restore now** applies everything immediately.
+  `custom/mycloudupgrade.conf`; **Run restore now** applies everything immediately.
 * **Log** shows what was done at the last runs.
 
 Working on the page keeps your dashboard login alive: the dashboard's idle logout otherwise only counts
@@ -160,7 +161,7 @@ For anything that isn't covered above, put a shell script into `custom/persist.d
   executable. Other files are ignored.
 * They run **in the background** after the restore, so a slow or stuck script never holds up the NAS's
   start-up.
-* Their output, errors and exit codes go to `bootrestore.log`.
+* Their output, errors and exit codes go to `mycloudupgrade.log`.
 * They run as root - only put scripts there that you have read. The page lists them, but scripts can
   only be added over SSH.
 
@@ -169,8 +170,8 @@ For anything that isn't covered above, put a shell script into `custom/persist.d
 
 ```
 /mnt/HD/HD_a2/Nas_Prog/
-├── bootrestore/                 the app (installed by the dashboard - don't put files here)
-│   └── web/                     the settings page, served as /apps/bootrestore/
+├── mycloudupgrade/              the app (installed by the dashboard - don't put files here)
+│   └── web/                     the settings page, served as /apps/mycloudupgrade/
 └── custom/                      YOUR files - kept when the app is updated or removed
     ├── persist/
     │   ├── settings/
@@ -178,14 +179,14 @@ For anything that isn't covered above, put a shell script into `custom/persist.d
     │   │   └── profile
     │   └── sbin/                default source folder for commands
     ├── persist.d/               scripts run after the restore
-    ├── bootrestore.conf         settings (written by the page; can be edited by hand)
-    └── bootrestore.log
+    ├── mycloudupgrade.conf      settings (written by the page; can be edited by hand)
+    └── mycloudupgrade.log
 ```
 
 `Nas_Prog` is hidden from SMB on OS 5 (Samba's `veto files`), so all of this is only reachable over SSH
 and through the settings page.
 
-`bootrestore.conf`, if you prefer to edit it by hand:
+`mycloudupgrade.conf`, if you prefer to edit it by hand:
 
 ```
 restore_ssh_keys=yes
@@ -209,10 +210,10 @@ Everything also works over SSH:
 sh examples/setup-persist.sh
 
 # apply changes right away (same as "Run restore now")
-/mnt/HD/HD_a2/Nas_Prog/bootrestore/bootrestore.sh --force
+/mnt/HD/HD_a2/Nas_Prog/mycloudupgrade/mycloudupgrade.sh --force
 
 # see what happened
-cat /mnt/HD/HD_a2/Nas_Prog/custom/bootrestore.log
+cat /mnt/HD/HD_a2/Nas_Prog/custom/mycloudupgrade.log
 ```
 
 Example log:
@@ -250,7 +251,7 @@ The settings page is protected twice:
    * `sshd_config` changes are checked with `sshd -t` before they are used, and *key only* needs a
      working key.
    * Deleting never touches the app's own folder or the stored settings (`custom/persist`,
-     `custom/persist/settings`, `custom/persist.d`, `bootrestore.conf`, `bootrestore.log`), and links
+     `custom/persist/settings`, `custom/persist.d`, `mycloudupgrade.conf`, `mycloudupgrade.log`), and links
      are removed, never followed.
    * **Download** is a plain link (`download.php`), so it is only answered for a logged-in administrator,
      from the NAS's own pages, and only for the key file or the profile.
@@ -262,8 +263,22 @@ developer console (F12) - it prints `200`; in a private window, or with `referre
 added, it prints `403`:
 
 ```js
-fetch('/apps/bootrestore/index.php').then(r => console.log(r.status))
+fetch('/apps/mycloudupgrade/index.php').then(r => console.log(r.status))
 ```
+
+
+## Updating from 3.x (package "bootrestore")
+
+Up to version 3.x the app's package name was `bootrestore`, which the dashboard showed in some messages
+("The bootrestore app is already installed..."). Since 4.00 it is `mycloudupgrade`, so the dashboard treats
+it as a different app:
+
+1. **Apps → My Cloud Upgrade → Uninstall** the old version first (it removes only `Nas_Prog/bootrestore`).
+2. Install the new `.bin`.
+
+On its first run the new version renames `custom/bootrestore.conf` and `custom/bootrestore.log` to
+`custom/mycloudupgrade.conf` / `.log`; everything else in `Nas_Prog/custom` is used as it is. If the old
+version is still installed, the settings page says so - both would otherwise run at every boot.
 
 
 ## Updating from 1.x
@@ -282,7 +297,7 @@ Version 1 restored everything in `custom/persist/` as a mirror of `/` and ran sc
 ## Uninstall
 
 Remove the app in the dashboard (**Apps → My Cloud Upgrade → Uninstall**). This deletes only
-`Nas_Prog/bootrestore`; your `Nas_Prog/custom` folder stays. Restored files and links stay until the
+`Nas_Prog/mycloudupgrade`; your `Nas_Prog/custom` folder stays. Restored files and links stay until the
 next reboot.
 
 
@@ -292,39 +307,39 @@ WD's App Server calls the app's scripts at fixed points (WD My Cloud OS 5 App SD
 
 | Script | Called when | What it does here |
 |---|---|---|
-| `install.sh` | app is installed | moves the app into `Nas_Prog/bootrestore` |
-| `init.sh` | after install and when the App Server starts (at boot) | links the page into `/var/www/apps`, runs `bootrestore.sh` |
+| `install.sh` | app is installed | moves the app into `Nas_Prog/mycloudupgrade` |
+| `init.sh` | after install and when the App Server starts (at boot) | links the page into `/var/www/apps`, runs `mycloudupgrade.sh` |
 | `start.sh` | app is enabled (also at boot) | same as `init.sh` |
 | `stop.sh` | app is disabled | nothing (no daemon) |
 | `clean.sh` | before removal | removes the page link and the once-per-boot marker |
 | `preinst.sh` | before a reinstall | nothing (your files live outside the app folder) |
-| `remove.sh` | app is removed | deletes `Nas_Prog/bootrestore` - and only that folder |
+| `remove.sh` | app is removed | deletes `Nas_Prog/mycloudupgrade` - and only that folder |
 
-`bootrestore.sh` runs once per boot (a marker file in `/tmp`, which is cleared at every reboot), or
+`mycloudupgrade.sh` runs once per boot (a marker file in `/tmp`, which is cleared at every reboot), or
 again with `--force`. The SSH login method is applied in the background: after a boot sshd may start
 later than the app, so it waits up to 3 minutes for the running sshd, writes the two settings
 (`PubkeyAuthentication`, `PasswordAuthentication`) to the top of its `sshd_config` (sshd uses the first
 value it finds; `Match` blocks are left alone), checks the file with `sshd -t` and sends sshd `HUP`.
 
 The settings page (`CenterType: 1`, `AddonIndexPage: index.php`) is loaded by the dashboard from
-`/apps/bootrestore/index.php` - i.e. `/var/www/apps/bootrestore/`, which `init.sh` links to the app's
+`/apps/mycloudupgrade/index.php` - i.e. `/var/www/apps/mycloudupgrade/`, which `init.sh` links to the app's
 `web/` folder - and inserted into the dashboard's app pane. The dashboard then calls the page's
-`page_load()` function. The icon is loaded from `/apps/bootrestore/bootrestore.png`.
+`page_load()` function. The icon is loaded from `/apps/mycloudupgrade/mycloudupgrade.png`.
 
-The environment variables `BOOTRESTORE_ROOT`, `BOOTRESTORE_CUSTOM`, `BOOTRESTORE_MARKER` and the
-`BOOTRESTORE_*` test hooks in `web/lib.php` exist only for the tests; the PHP hooks are ignored unless
+The environment variables `MCU_ROOT`, `MCU_CUSTOM`, `MCU_MARKER` and the
+`MCU_*` test hooks in `web/lib.php` exist only for the tests; the PHP hooks are ignored unless
 PHP runs on the command line.
 
 
 ## Building
 
-The `.bin` package is a 204-byte header followed by a `tar.gz` of `src/bootrestore/`, made with WD's
+The `.bin` package is a 204-byte header followed by a `tar.gz` of `src/mycloudupgrade/`, made with WD's
 packaging tool `MyCloudOS5_mksapkg`. `build.sh` does everything:
 
 ```sh
 git clone https://github.com/YoNevelt/wd-cloud-tools
 cd wd-cloud-tools/my-cloud-upgrade
-./build.sh                 # -> dist/MyCloudEX2Ultra_bootrestore_<version>.bin
+./build.sh                 # -> dist/MyCloudEX2Ultra_mycloudupgrade_<version>.bin
 ```
 
 Requirements:
@@ -357,8 +372,8 @@ To check any package by hand:
 
 ```sh
 tail -c +205 package.bin > app.tar.gz && tar -xzf app.tar.gz
-openssl bf-cbc -d -md sha256 -k Lidho.mdk3K3h -in bootrestore/apkg.sign -provider legacy -provider default
-# must print the package name: bootrestore
+openssl bf-cbc -d -md sha256 -k Lidho.mdk3K3h -in mycloudupgrade/apkg.sign -provider legacy -provider default
+# must print the package name: mycloudupgrade
 ```
 
 ### Building for another model
@@ -391,8 +406,8 @@ folder the first time.
 
 ### Releasing a new version
 
-1. Change the code in `src/bootrestore/`, then raise `Version:` in `src/bootrestore/apkg.rc` and
-   `BR_VERSION` in `src/bootrestore/web/lib.php`.
+1. Change the code in `src/mycloudupgrade/`, then raise `Version:` in `src/mycloudupgrade/apkg.rc` and
+   `MCU_VERSION` in `src/mycloudupgrade/web/lib.php`.
 2. Run the tests, then `./build.sh`.
 3. Commit `src/` and the new file in `dist/`, and attach the `.bin` to a GitHub release.
 
@@ -401,16 +416,16 @@ folder the first time.
 
 ```
 my-cloud-upgrade/
-├── src/bootrestore/       the app (the folder name must match "Package:" in apkg.rc)
-│   ├── apkg.rc            app description read by the packaging tool
-│   ├── bootrestore.sh     the restore logic
+├── src/mycloudupgrade/      the app (the folder name must match "Package:" in apkg.rc)
+│   ├── apkg.rc              app description read by the packaging tool
+│   ├── mycloudupgrade.sh    the restore logic
 │   ├── init.sh start.sh stop.sh clean.sh install.sh preinst.sh remove.sh
-│   ├── bootrestore.png    icon
-│   └── web/               settings page: index.php (page), api.php (actions), download.php, lib.php, icon
-├── build.sh               builds dist/<model>_bootrestore_<version>.bin
-├── test/                  test.sh, test_web.php, test_web_server.sh, test_page.sh + page.test.js
-├── examples/              profile, setup-persist.sh, persist.d/50-example.sh
-└── dist/                  ready-built packages
+│   ├── mycloudupgrade.png   icon
+│   └── web/                 settings page: index.php (page), api.php (actions), download.php, lib.php, icon
+├── build.sh                 builds dist/<model>_mycloudupgrade_<version>.bin
+├── test/                    test.sh, test_web.php, test_web_server.sh, test_page.sh + page.test.js
+├── examples/                profile, setup-persist.sh, persist.d/50-example.sh
+└── dist/                    ready-built packages
 ```
 
 

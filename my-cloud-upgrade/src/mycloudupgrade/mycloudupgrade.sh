@@ -1,31 +1,36 @@
 #!/bin/sh
-# My Cloud Upgrade (package "bootrestore") - keeps custom settings alive on a WD My Cloud OS 5 NAS,
+# My Cloud Upgrade (package "mycloudupgrade") - keeps custom settings alive on a WD My Cloud OS 5 NAS,
 # whose system disk is a RAM disk rebuilt at every boot. Everything lives in fixed places under Nas_Prog:
 #
 #   custom/persist/settings/profile          -> linked to   /home/root/.profile
 #   custom/persist/settings/authorized_keys  -> copied to   /home/root/.ssh/authorized_keys
 #   custom/persist/sbin/   (changeable)      -> commands linked into the target folder
 #   custom/persist.d/*.sh                    -> run after the restore, in alphabetical order
-#   custom/bootrestore.conf                  -> which of the above is on, SSH login mode (settings page)
-#   custom/bootrestore.log                   -> what was done
+#   custom/mycloudupgrade.conf                  -> which of the above is on, SSH login mode (settings page)
+#   custom/mycloudupgrade.log                   -> what was done
 #
-# Runs once per boot; "bootrestore.sh --force" runs it again (e.g. after changing something).
+# Runs once per boot; "mycloudupgrade.sh --force" runs it again (e.g. after changing something).
 
 APP_DIR=$(cd "$(dirname "$0")" && pwd)
 NAS_PROG=$(dirname "$APP_DIR")
-CUSTOM="${BOOTRESTORE_CUSTOM:-$NAS_PROG/custom}"
-ROOT="${BOOTRESTORE_ROOT:-}"                       # only set for testing; empty means "/"
-MARKER="${BOOTRESTORE_MARKER:-/tmp/bootrestore.done}"
+CUSTOM="${MCU_CUSTOM:-$NAS_PROG/custom}"
+ROOT="${MCU_ROOT:-}"                       # only set for testing; empty means "/"
+MARKER="${MCU_MARKER:-/tmp/mycloudupgrade.done}"
 PERSIST="$CUSTOM/persist"
 SETTINGS="$PERSIST/settings"
 PERSISTD="$CUSTOM/persist.d"
-CONF="$CUSTOM/bootrestore.conf"
-LOG="$CUSTOM/bootrestore.log"
+CONF="$CUSTOM/mycloudupgrade.conf"
+LOG="$CUSTOM/mycloudupgrade.log"
 HOME_DIR="$ROOT/home/root"
 
-SSHD="${BOOTRESTORE_SSHD:-/usr/sbin/sshd}"           # test hooks: fake sshd and /proc
-PROC="${BOOTRESTORE_PROC:-/proc}"
-SSH_WAIT="${BOOTRESTORE_SSH_WAIT:-36}"                # x 5 seconds to wait for sshd after boot
+# Up to version 3.x the app was called "bootrestore": take over its settings file and log (once).
+OLD_NAME=bootrestore
+[ -e "$CONF" ] || [ ! -f "$CUSTOM/$OLD_NAME.conf" ] || mv "$CUSTOM/$OLD_NAME.conf" "$CONF"
+[ -e "$LOG" ] || [ ! -f "$CUSTOM/$OLD_NAME.log" ] || mv "$CUSTOM/$OLD_NAME.log" "$LOG"
+
+SSHD="${MCU_SSHD:-/usr/sbin/sshd}"           # test hooks: fake sshd and /proc
+PROC="${MCU_PROC:-/proc}"
+SSH_WAIT="${MCU_SSH_WAIT:-36}"                # x 5 seconds to wait for sshd after boot
 
 TARGETS="/usr/local/bin /usr/local/sbin /usr/sbin /sbin"   # allowed command targets
 DEFAULT_SOURCE="custom/persist/sbin"
@@ -35,7 +40,7 @@ log() {
     echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG"
 }
 
-# value of a setting from bootrestore.conf, or the default
+# value of a setting from mycloudupgrade.conf, or the default
 conf_get() {
     v=""
     [ -f "$CONF" ] && v=$(sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$CONF" | tail -n 1 | tr -d '\r' | sed 's/[[:space:]]*$//')

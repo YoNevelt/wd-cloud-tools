@@ -2,7 +2,7 @@
 # Builds the My Cloud Upgrade app package (.bin) for a WD My Cloud OS 5 NAS.
 #
 # Usage:   ./build.sh [model]          (default model: MyCloudEX2Ultra)
-# Result:  dist/<model>_bootrestore_<version>.bin
+# Result:  dist/<model>_mycloudupgrade_<version>.bin
 #
 # Needs: 64-bit x86 Linux (WD's packaging tool only exists for that), bash, curl, tar,
 #        libxml2 and openssl with the "legacy" provider (Blowfish) available.
@@ -16,7 +16,7 @@ set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 MODEL=${1:-MyCloudEX2Ultra}
-PKG=bootrestore
+PKG=mycloudupgrade
 SRC="$HERE/src/$PKG"
 DIST="$HERE/dist"
 
