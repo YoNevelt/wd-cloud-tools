@@ -8,17 +8,20 @@ $br_denied = br_check_admin($br_user);
 $br_np = htmlspecialchars(br_nas_prog() . '/', ENT_QUOTES, 'UTF-8');
 ?>
 <style type="text/css">
-#mcu fieldset.mcu_box { border: 2px solid #4a5563; border-radius: 3px; margin: 0 0 22px 0; padding: 10px 18px 16px 18px; }
+/* the dashboard styles every fieldset as a 350x35 px box (style.css) - undo that for ours */
+#mcu fieldset.mcu_box { width: auto; height: auto; min-width: 0; box-sizing: border-box; color: inherit;
+    border: 2px solid #4a5563; border-radius: 3px; margin: 0 0 22px 0; padding: 10px 18px 16px 18px; }
 #mcu fieldset.mcu_box legend { color: #777; font-size: 15px; padding: 0 6px; }
-#mcu .mcu_row { display: table; width: 100%; margin-top: 12px; }
+/* every row is a fixed-layout table, so label, middle and button columns line up across rows */
+#mcu .mcu_row { display: table; table-layout: fixed; width: 100%; margin-top: 12px; }
 #mcu .mcu_row > div { display: table-cell; vertical-align: top; }
-#mcu .mcu_label { width: 170px; color: #888; padding-top: 6px; }
-#mcu .mcu_side { width: 190px; padding-left: 12px; }
+#mcu .mcu_label { width: 140px; color: #85939c; padding-top: 6px; }
+#mcu .mcu_side { width: 160px; padding-left: 12px; }
 #mcu .mcu_side button { display: block; width: 100%; margin: 0 0 10px 0; }
-#mcu .mcu_head { display: table; width: 100%; }
-#mcu .mcu_head > div { display: table-cell; vertical-align: middle; }
-#mcu .mcu_head > div:first-child { width: 120px; }
-#mcu .mcu_info { color: #2a8a2a; font-size: 15px; line-height: 20px; }
+#mcu .mcu_row.mcu_head { margin-top: 4px; }
+#mcu .mcu_row.mcu_head > div { vertical-align: middle; }
+#mcu .mcu_row.mcu_head > .mcu_label { padding-top: 0; white-space: nowrap; } /* keeps the switch on one line */
+#mcu .mcu_info { color: #4b5a68; font-size: 15px; line-height: 20px; }
 #mcu .mcu_info.mcu_off { color: #c62828; }
 #mcu textarea.mcu_text { width: 100%; box-sizing: border-box; height: 140px; font-family: monospace; font-size: 12px;
     background: #f2f2f2; border: 1px solid #ccc; padding: 6px; resize: vertical; }
@@ -28,7 +31,8 @@ $br_np = htmlspecialchars(br_nas_prog() . '/', ENT_QUOTES, 'UTF-8');
 #mcu .mcu_warn { color: #c07000; }
 #mcu .mcu_err { color: #c62828; }
 #mcu .mcu_prefix { font-family: monospace; color: #555; }
-#mcu input.mcu_path { width: 220px; font-family: monospace; }
+#mcu .mcu_prefixline { font-family: monospace; color: #555; padding: 6px 0 4px 0; }
+#mcu input.mcu_path { width: 100%; box-sizing: border-box; font-family: monospace; }
 #mcu select { height: 26px; min-width: 180px; }
 #mcu label.mcu_radio { margin-right: 18px; cursor: pointer; }
 #mcu .mcu_msg { min-height: 20px; margin: 4px 0 12px 0; font-weight: bold; }
@@ -64,8 +68,8 @@ $br_np = htmlspecialchars(br_nas_prog() . '/', ENT_QUOTES, 'UTF-8');
 <!-- SSH ------------------------------------------------------------------------------------>
 <fieldset class="mcu_box field_top">
     <legend>SSH authentication keys</legend>
-    <div class="mcu_head">
-        <div><input id="mcu_keys_on" class="onoffswitch" type="checkbox" value="true"></div>
+    <div class="mcu_row mcu_head">
+        <div class="mcu_label"><input id="mcu_keys_on" class="onoffswitch" type="checkbox" value="true"></div>
         <div class="mcu_info" id="mcu_ssh_info">&nbsp;</div>
     </div>
     <div class="mcu_row">
@@ -95,8 +99,8 @@ $br_np = htmlspecialchars(br_nas_prog() . '/', ENT_QUOTES, 'UTF-8');
 <!-- Profile -------------------------------------------------------------------------------->
 <fieldset class="mcu_box">
     <legend>Custom profile settings</legend>
-    <div class="mcu_head">
-        <div><input id="mcu_profile_on" class="onoffswitch" type="checkbox" value="true"></div>
+    <div class="mcu_row mcu_head">
+        <div class="mcu_label"><input id="mcu_profile_on" class="onoffswitch" type="checkbox" value="true"></div>
         <div class="mcu_info">Root's login settings (.profile): commands run at every SSH login, e.g. aliases or EDITOR.</div>
     </div>
     <div class="mcu_row">
@@ -117,18 +121,19 @@ $br_np = htmlspecialchars(br_nas_prog() . '/', ENT_QUOTES, 'UTF-8');
 <!-- Commands ------------------------------------------------------------------------------->
 <fieldset class="mcu_box">
     <legend>Commands and apps</legend>
-    <div class="mcu_head">
-        <div><input id="mcu_link_on" class="onoffswitch" type="checkbox" value="true"></div>
+    <div class="mcu_row mcu_head">
+        <div class="mcu_label"><input id="mcu_link_on" class="onoffswitch" type="checkbox" value="true"></div>
         <div class="mcu_info">Programs, scripts and app folders in the source folder become commands you can run by name.</div>
     </div>
     <div class="mcu_row">
         <div class="mcu_label">Source folder</div>
         <div>
-            <span class="mcu_prefix"><?php echo $br_np; ?></span><input type="text" id="mcu_source" class="mcu_path" maxlength="200">
-            <span class="mcu_inline"><button type="button" id="mcu_test">Test</button></span>
+            <div class="mcu_prefixline"><?php echo $br_np; ?></div>
+            <input type="text" id="mcu_source" class="mcu_path" maxlength="200">
             <div class="mcu_status" id="mcu_test_result">&nbsp;</div>
         </div>
         <div class="mcu_side">
+            <button type="button" id="mcu_test">Test</button>
             <button type="button" id="mcu_create" style="display:none;">Create folder</button>
             <button type="button" id="mcu_list" style="display:none;">List contents</button>
             <button type="button" id="mcu_upload" style="display:none;">Upload files...</button>

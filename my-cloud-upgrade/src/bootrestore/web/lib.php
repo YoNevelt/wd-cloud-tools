@@ -2,7 +2,7 @@
 // My Cloud Upgrade (package "bootrestore") - functions shared by the settings page (index.php)
 // and its API (api.php). Compatible with PHP 7.0+ (OS 5 firmware ships PHP 7.4).
 
-define('BR_VERSION', '3.00');
+define('BR_VERSION', '3.01');
 define('BR_NAME', 'My Cloud Upgrade');
 define('BR_DEFAULT_SOURCE', 'custom/persist/sbin');
 define('BR_DEFAULT_TARGET', '/usr/local/bin');
