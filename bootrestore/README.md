@@ -181,8 +181,10 @@ Example log:
 The settings page is protected twice:
 
 1. **By the dashboard:** WD's front-end server (`nasAdmin`) only passes requests for `/apps/...` on
-   when they carry a dashboard login; anything else gets `403 Forbidden`. That is also why the page has
-   no address of its own in the browser - the dashboard loads it in the background with your login.
+   when they carry a dashboard login **and** come from the dashboard's own pages (a `Referer` from the
+   NAS); anything else gets `403 Forbidden`. That is why the page has no address of its own: the
+   dashboard loads it in the background, and typing its address into a browser is refused even when
+   you are logged in.
 2. **By Boot Restore itself:**
    * It reads the dashboard's login session on the NAS (it cannot be faked in the browser) and only
      accepts users in the NAS's `administrators` group. Other users get an explanation instead of the
@@ -195,8 +197,13 @@ The settings page is protected twice:
 
 The app is also marked admin-only in the dashboard (`UserControl: 1`).
 
-To see the page outside the dashboard (unstyled), open `https://<your NAS>/apps/bootrestore/index.php`
-in a browser that is logged in to the dashboard. In a private window you get `403 Forbidden`.
+To check the first layer yourself: with the dashboard open and logged in, run this in the browser's
+developer console (F12) - it prints `200`; in a private window, or with `referrerPolicy: 'no-referrer'`
+added, it prints `403`:
+
+```js
+fetch('/apps/bootrestore/index.php').then(r => console.log(r.status))
+```
 
 
 ## Updating from 1.x
