@@ -44,21 +44,25 @@ api() { # session, body, [extra curl args...]
 OK_HEADERS=(-H 'X-Bootrestore: 1' -H "Origin: http://127.0.0.1:$PORT" -H 'Sec-Fetch-Site: same-origin')
 
 echo "not logged in:"
-check "page asks to log in, shows no controls" 'page "" | grep -q "Please log in" && ! page "" | grep -q br_save'
+check "page asks to log in, shows no controls" 'page "" | grep -q "Please log in" && ! page "" | grep -q mcu_save'
 check "API refuses (403)" '[ "$(api "" "{\"action\":\"status\"}" "${OK_HEADERS[@]}")" = 403 ]'
 check "unknown session refused" '[ "$(api nosuchsession1 "{\"action\":\"status\"}" "${OK_HEADERS[@]}")" = 403 ]'
 check "session without a user refused" 'page emptysession1 | grep -q "login has expired"'
 
 echo "logged in, not an administrator:"
-check "page explains why, shows no controls" 'page usersession1 | grep -q "not in the &quot;administrators&quot; group" && ! page usersession1 | grep -q br_save'
+check "page explains why, shows no controls" 'page usersession1 | grep -q "not in the &quot;administrators&quot; group" && ! page usersession1 | grep -q mcu_save'
 check "API refuses (403)" '[ "$(api usersession1 "{\"action\":\"status\"}" "${OK_HEADERS[@]}")" = 403 ]'
 
 echo "administrator:"
-check "page shows the controls" 'page adminsession1 | grep -q "id=\"br_save\""'
+check "page shows the controls" 'page adminsession1 | grep -q "id=\"mcu_save\""'
 check "API answers" '[ "$(api adminsession1 "{\"action\":\"status\"}" "${OK_HEADERS[@]}")" = 200 ] && grep -q "\"ok\":true" "$T/out"'
 check "settings saved" '[ "$(api adminsession1 "{\"action\":\"save_settings\",\"restore_ssh_keys\":true,\"restore_profile\":true,\"link_commands\":true,\"commands_source\":\"custom/apps\",\"commands_target\":\"/usr/local/bin\"}" "${OK_HEADERS[@]}")" = 200 ] && grep -q "commands_source=custom/apps" "$T/Nas_Prog/custom/bootrestore.conf"'
 check "bad source refused" '[ "$(api adminsession1 "{\"action\":\"save_settings\",\"commands_source\":\"../../etc\",\"commands_target\":\"/usr/local/bin\"}" "${OK_HEADERS[@]}")" = 200 ] && grep -q "\"ok\":false" "$T/out"'
-check "folder test works" 'api adminsession1 "{\"action\":\"test_path\",\"path\":\"custom/apps\"}" "${OK_HEADERS[@]}" >/dev/null && grep -q "\"exists\":false" "$T/out"'
+mkdir -p "$T/Nas_Prog/custom/apps"
+check "upload through the web server" 'printf "hello" > "$T/up.txt" && [ "$(curl -s -o "$T/out" -w "%{http_code}" -b PHPSESSID=adminsession1 -X POST -H "Content-Type: application/octet-stream" "${OK_HEADERS[@]}" --data-binary @"$T/up.txt" "$URL/api.php?action=upload&path=custom/apps&name=up.txt&offset=0&total=5")" = 200 ] && grep -q "\"done\":true" "$T/out" && [ "$(cat "$T/Nas_Prog/custom/apps/up.txt")" = hello ]'
+check "upload refused without login" '[ "$(curl -s -o /dev/null -w "%{http_code}" -X POST "${OK_HEADERS[@]}" --data-binary @"$T/up.txt" "$URL/api.php?action=upload&path=custom/apps&name=x.txt&offset=0&total=5")" = 403 ] && [ ! -e "$T/Nas_Prog/custom/apps/x.txt" ]'
+check "upload refused from another site" '[ "$(curl -s -o /dev/null -w "%{http_code}" -b PHPSESSID=adminsession1 -X POST -H "X-Bootrestore: 1" -H "Origin: https://evil.example" --data-binary @"$T/up.txt" "$URL/api.php?action=upload&path=custom/apps&name=y.txt&offset=0&total=5")" = 403 ] && [ ! -e "$T/Nas_Prog/custom/apps/y.txt" ]'
+check "folder test works" 'api adminsession1 "{\"action\":\"test_path\",\"path\":\"custom/nothere\"}" "${OK_HEADERS[@]}" >/dev/null && grep -q "\"exists\":false" "$T/out"'
 
 echo "administrator, but forged from another site:"
 check "missing X-Bootrestore header refused" '[ "$(api adminsession1 "{\"action\":\"status\"}" -H "Origin: http://127.0.0.1:$PORT")" = 403 ]'

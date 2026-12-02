@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the Boot Restore app package (.bin) for a WD My Cloud OS 5 NAS.
+# Builds the My Cloud Upgrade app package (.bin) for a WD My Cloud OS 5 NAS.
 #
 # Usage:   ./build.sh [model]          (default model: MyCloudEX2Ultra)
 # Result:  dist/<model>_bootrestore_<version>.bin

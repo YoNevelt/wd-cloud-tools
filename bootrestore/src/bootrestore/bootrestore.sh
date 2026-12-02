@@ -1,12 +1,12 @@
 #!/bin/sh
-# Boot Restore - keeps custom settings alive on a WD My Cloud OS 5 NAS, whose system disk is a
-# RAM disk rebuilt at every boot. Everything it uses lives in fixed places under Nas_Prog:
+# My Cloud Upgrade (package "bootrestore") - keeps custom settings alive on a WD My Cloud OS 5 NAS,
+# whose system disk is a RAM disk rebuilt at every boot. Everything lives in fixed places under Nas_Prog:
 #
 #   custom/persist/settings/profile          -> linked to   /home/root/.profile
 #   custom/persist/settings/authorized_keys  -> copied to   /home/root/.ssh/authorized_keys
 #   custom/persist/sbin/   (changeable)      -> commands linked into the target folder
 #   custom/persist.d/*.sh                    -> run after the restore, in alphabetical order
-#   custom/bootrestore.conf                  -> which of the above is on (settings page)
+#   custom/bootrestore.conf                  -> which of the above is on, SSH login mode (settings page)
 #   custom/bootrestore.log                   -> what was done
 #
 # Runs once per boot; "bootrestore.sh --force" runs it again (e.g. after changing something).
@@ -22,6 +22,10 @@ PERSISTD="$CUSTOM/persist.d"
 CONF="$CUSTOM/bootrestore.conf"
 LOG="$CUSTOM/bootrestore.log"
 HOME_DIR="$ROOT/home/root"
+
+SSHD="${BOOTRESTORE_SSHD:-/usr/sbin/sshd}"           # test hooks: fake sshd and /proc
+PROC="${BOOTRESTORE_PROC:-/proc}"
+SSH_WAIT="${BOOTRESTORE_SSH_WAIT:-36}"                # x 5 seconds to wait for sshd after boot
 
 TARGETS="/usr/local/bin /usr/local/sbin /usr/sbin /sbin"   # allowed command targets
 DEFAULT_SOURCE="custom/persist/sbin"
@@ -183,6 +187,79 @@ link_commands() {
     done
 }
 
+# --- SSH login mode -------------------------------------------------------------------------
+# prints "<pid> <config>" of the listening sshd, nothing when it is not running
+sshd_find() {
+    for f in "$PROC"/[0-9]*/cmdline; do
+        [ -r "$f" ] || continue
+        cmd=$(tr '\0' ' ' < "$f" 2>/dev/null)
+        case "$cmd" in *sshd*) ;; *) continue ;; esac
+        case "$cmd" in *@*) continue ;; esac
+        case "$cmd" in
+            *"[listener]"*|/*/sshd|/*/sshd\ *|"sshd: /"*/sshd\ *) ;;
+            *) continue ;;
+        esac
+        conf=$(echo "$cmd" | sed -n 's/.* -f \([^ ]*\).*/\1/p')
+        echo "$(basename "$(dirname "$f")") ${conf:-/etc/ssh/sshd_config}"
+        return 0
+    done
+    return 1
+}
+
+# first active value of an option before any Match block (lower case), empty if not set
+sshd_value() {
+    awk -v opt="$(echo "$2" | tr '[:upper:]' '[:lower:]')" '
+        tolower($1) == "match" { exit }
+        tolower($1) == opt { print tolower($2); exit }' "$1"
+}
+
+apply_ssh_mode() {
+    mode=$1
+    found=""
+    i=0
+    while :; do
+        found=$(sshd_find) && break
+        i=$((i + 1))
+        [ "$i" -ge "$SSH_WAIT" ] && break
+        sleep 5
+    done
+    if [ -z "$found" ]; then
+        log "  ssh: sshd is not running (SSH off in Settings > Network?) - login mode not applied"
+        return
+    fi
+    pid=${found%% *}
+    conf="$ROOT${found#* }"
+    want_pw=yes
+    [ "$mode" = key ] && want_pw=no
+    keys_in_use=$(cat "$HOME_DIR/.ssh/authorized_keys" 2>/dev/null | grep -c '^[a-z]')
+    if [ "$mode" = key ] && [ "${keys_in_use:-0}" -lt 1 ]; then
+        log "  ssh: key only is set, but no key is in use - left sshd_config unchanged to avoid a lock-out"
+        return
+    fi
+    pw=$(sshd_value "$conf" PasswordAuthentication)
+    pk=$(sshd_value "$conf" PubkeyAuthentication)
+    if [ "${pw:-yes}" = "$want_pw" ] && [ "${pk:-yes}" = yes ]; then
+        log "  ssh: login mode '$mode' already active"
+        return
+    fi
+    tmp="$conf.mcu-new"
+    {
+        echo "# set by My Cloud Upgrade - change it on its settings page"
+        echo "PubkeyAuthentication yes"
+        echo "PasswordAuthentication $want_pw"
+        awk '
+            tolower($1) == "match" { inmatch = 1 }
+            !inmatch && (tolower($1) == "pubkeyauthentication" || tolower($1) == "passwordauthentication") { next }
+            { print }' "$conf"
+    } > "$tmp"
+    if "$SSHD" -t -f "$tmp" >> "$LOG" 2>&1; then
+        mv "$tmp" "$conf" && kill -HUP "$pid" && log "  ssh: login mode '$mode' applied (sshd reloaded)"
+    else
+        rm -f "$tmp"
+        log "  FAILED ssh: sshd rejected the new settings - sshd_config unchanged"
+    fi
+}
+
 # --- main ---------------------------------------------------------------------------------
 if [ "$1" != "--force" ] && [ -e "$MARKER" ]; then
     exit 0
@@ -217,6 +294,14 @@ if is_on "$(conf_get restore_ssh_keys yes)"; then restore_ssh_keys; else log "  
 if is_on "$(conf_get link_commands yes)"; then link_commands; else log "  commands: switched off"; fi
 
 log "restore finished"
+
+# SSH login mode: in the background, because after a boot sshd may start later than this app
+SSH_MODE=$(conf_get ssh_login "")
+case "$SSH_MODE" in
+    key|key+password) ( apply_ssh_mode "$SSH_MODE" ) < /dev/null > /dev/null 2>&1 & ;;
+    "") ;;
+    *) log "  invalid ssh_login '$SSH_MODE' - sshd_config not changed" ;;
+esac
 
 # own scripts, in alphabetical order, in the background so the NAS's start-up is never held up
 (

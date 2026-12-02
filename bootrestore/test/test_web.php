@@ -104,7 +104,7 @@ check('linked state shown', $rows['cmcli']['state'] === 'linked');
 check('ARM program in app folder detected', $rows['nano']['type'] === 'app folder' && $rows['nano']['note'] === 'runs bin/nano' && $rows['nano']['state'] === 'not linked yet');
 check('app folder with same-name program', $rows['cryptomator-cli']['command'] === 'cryptomator-cli');
 check('folder without a program is no command', $rows['empty']['command'] === '' && $rows['empty']['type'] === 'folder');
-check('non-executable file noted', $rows['notes.txt']['command'] === '' && strpos($rows['notes.txt']['note'], 'chmod +x') !== false);
+check('non-executable file noted', $rows['notes.txt']['command'] === '' && $rows['notes.txt']['note'] === 'not executable');
 check('hidden entry ignored', $rows['.hidden']['command'] === '' && $rows['.hidden']['note'] === 'hidden - ignored');
 check('name taken by firmware shown', $rows['fwtool']['state'] === 'name taken by firmware' && $rows['fwtool']['type'] === 'script (python3)');
 check('ELF architecture read', br_describe_file("$s/nano/bin/nano") === 'program (ARM)');
@@ -112,20 +112,120 @@ check('missing folder gives null', br_scan('custom/nope', '/usr/local/bin') === 
 check('folder created', br_create_source('custom/new/apps', $err) && is_dir("$np/custom/new/apps"));
 check('creating over a file refused', !br_create_source('custom/persist/sbin/cmcli', $err));
 
-echo "saving keys and profile:\n";
-check('no keys to save is an error', !br_save_keys($err));
-put("$root/home/root/.ssh/authorized_keys", "ssh-ed25519 AAAA one\n", 0600);
-check('keys saved with mode 600', br_save_keys($err) && (fileperms("$np/custom/persist/settings/authorized_keys") & 0777) === 0600);
-put("$root/home/root/.profile", "export A=1\n");
-check('profile saved', br_save_profile($err) && file_get_contents("$np/custom/persist/settings/profile") === "export A=1\n");
-unlink("$root/home/root/.profile");
-symlink("$np/custom/persist/settings/profile", "$root/home/root/.profile");
-check('linked profile is not saved over itself', !br_save_profile($err) && strpos($err, 'already a link') !== false);
+echo "SSH keys:\n";
+$KEY1 = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGtestkeyonlyfortestsAAAAAAAAAAAAAAAA me@pc';
+$KEY2 = 'from="192.168.1.0/24" ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQtestkeytwo other';
+$n = 0;
+check('keys with comments, options and CRLF accepted', br_check_keys("# mine\r\n$KEY1\r\n\r\n$KEY2\r\n", $n, $err) === "# mine\n$KEY1\n\n$KEY2\n" && $n === 2);
+check('private key refused', br_check_keys("-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaA==\n", $n, $err) === false && strpos($err, 'PRIVATE') !== false);
+check('garbage refused with line number', br_check_keys("$KEY1\nhello world\n", $n, $err) === false && strpos($err, 'Line 2') !== false);
+check('empty text is allowed', br_check_keys('', $n, $err) === '' && $n === 0);
+check('keys stored with mode 600', br_save_keys_text("$KEY1\n", $n, $err) && (fileperms("$np/custom/persist/settings/authorized_keys") & 0777) === 0600);
+check('... and put in use (.ssh 700, file 600)', file_get_contents("$root/home/root/.ssh/authorized_keys") === "$KEY1\n"
+    && (fileperms("$root/home/root/.ssh") & 0777) === 0700 && (fileperms("$root/home/root/.ssh/authorized_keys") & 0777) === 0600);
+
+echo "profile:\n";
+br_conf_write(array('restore_profile' => true, 'restore_ssh_keys' => true), $err);
+check('profile stored and linked', br_save_profile_text("export A=1\r\nalias ll='ls -l'", $err)
+    && file_get_contents("$np/custom/persist/settings/profile") === "export A=1\nalias ll='ls -l'\n"
+    && readlink("$root/home/root/.profile") === "$np/custom/persist/settings/profile");
+$ed = br_editor_text("$np/nope", "$root/home/root/.profile");
+check('editor falls back to the file in use', $ed['from'] === 'live' && strpos($ed['text'], 'export A=1') === 0);
+
+echo "SSH login mode:\n";
+// fake sshd (fails on BROKEN), fake /proc with the listener and a session, a real process gets the HUP
+mkdir("$t/bin", 0755, true);
+put("$t/bin/sshd", "#!/bin/sh\n[ \"\$1\" = \"-t\" ] && ! grep -q BROKEN \"\$3\"\n", 0755);
+$listener = proc_open('exec sh -c ' . escapeshellarg('trap "echo HUP >> ' . $t . '/hups" HUP; while :; do sleep 1; done'), array(), $pipes);
+$lpid = proc_get_status($listener)['pid'];
+put("$t/proc/$lpid/cmdline", "sshd: /usr/sbin/sshd -E /var/log/sshd.log -f /etc/ssh/sshd_config [listener] 0 of 10-100 startups");
+put("$t/proc/999999/cmdline", "sshd: sshd@pts/0");
+putenv("BOOTRESTORE_SSHD=$t/bin/sshd");
+putenv("BOOTRESTORE_PROC=$t/proc");
+put("$root/etc/ssh/sshd_config", "Port 22\nAllowUsers sshd\nPubkeyAuthentication yes\nPasswordAuthentication yes\nMatch User x\n  PasswordAuthentication yes\n");
+$ss = br_ssh_status();
+check('running sshd found, session ignored', $ss['running'] && $ss['password'] === 'yes' && $ss['config'] === "$root/etc/ssh/sshd_config");
+check('key only applied', br_ssh_apply('key', $err));
+usleep(1500000);
+$cfg = file_get_contents("$root/etc/ssh/sshd_config");
+check('... PasswordAuthentication no comes first', br_sshd_option(explode("\n", $cfg), 'PasswordAuthentication') === 'no');
+check('... Match block untouched, other lines kept', strpos($cfg, "Match User x\n  PasswordAuthentication yes") !== false && strpos($cfg, 'AllowUsers sshd') !== false);
+check('... sshd reloaded (HUP)', is_file("$t/hups"));
+check('... status shows key only', br_ssh_status()['password'] === 'no');
+check('storing no keys refused while key only is set', br_conf_write(array('ssh_login' => 'key'), $err) && !br_save_keys_text('', $n, $err) && strpos($err, 'lock you out') !== false);
+unlink("$root/home/root/.ssh/authorized_keys");
+check('key only refused when no key is in use', !br_ssh_apply('key', $err) && strpos($err, 'at least one') !== false);
+put("$root/etc/ssh/sshd_config", "PasswordAuthentication no\nBROKEN\n");
+check('config rejected by sshd -t is not used', !br_ssh_apply('key+password', $err) && strpos($err, 'rejected') !== false
+    && file_get_contents("$root/etc/ssh/sshd_config") === "PasswordAuthentication no\nBROKEN\n");
+check('unknown mode refused', !br_ssh_apply('none', $err));
+proc_terminate($listener, 9);
+rrmdir("$t/proc/$lpid");
+check('SSH off: explained', !br_ssh_apply('key+password', $err) && strpos($err, 'Settings > Network') !== false && !br_ssh_status()['running']);
+check('settings merge keeps ssh_login', br_conf_write(array('commands_target' => '/usr/local/bin'), $err) && br_conf_read()['ssh_login'] === 'key');
+
+echo "uploads:\n";
+$src = 'custom/persist/sbin';
+$done = false;
+check('first piece written', br_upload_chunk($src, 'tool.bin', 0, 6, 'abc', false, $done, $err) && !$done);
+check('piece out of order refused', !br_upload_chunk($src, 'tool.bin', 5, 6, 'x', false, $done, $err));
+check('restart and finish', br_upload_chunk($src, 'tool.bin', 0, 6, 'abc', false, $done, $err)
+    && br_upload_chunk($src, 'tool.bin', 3, 6, 'def', false, $done, $err) && $done && file_get_contents("$s/tool.bin") === 'abcdef');
+check('no leftover .part file', !file_exists("$s/.upload-tool.bin.part"));
+check('existing file not replaced without asking', !br_upload_chunk($src, 'tool.bin', 0, 1, 'z', false, $done, $err) && $err === 'exists');
+check('replaced when asked', br_upload_chunk($src, 'tool.bin', 0, 1, 'z', true, $done, $err) && $done && file_get_contents("$s/tool.bin") === 'z');
+check('empty file uploads', br_upload_chunk($src, 'empty.txt', 0, 0, '', false, $done, $err) && $done && filesize("$s/empty.txt") === 0);
+foreach (array('../x', '.hidden', 'a/b', 'a b', '', 'x..y') as $bad) {
+    check('bad file name refused: ' . json_encode($bad), !br_upload_chunk($src, $bad, 0, 1, 'x', false, $done, $err));
+}
+check('missing source folder refused', !br_upload_chunk('custom/none', 'a', 0, 1, 'x', false, $done, $err));
+
+echo "install:\n";
+$work = "$t/arch";
+mkdir("$work/app/bin", 0755, true);
+put("$work/app/bin/app", "#!/bin/sh\n", 0755);
+put("$work/app/README", "hi\n");
+exec('cd ' . escapeshellarg($work) . ' && tar -czf ' . escapeshellarg("$s/app.tar.gz") . ' app && tar -cf ' . escapeshellarg("$s/plain.tar") . ' app');
+$inst = array();
+check('tar.gz installed', br_install_archive($src, 'app.tar.gz', false, $inst, $err) && $inst === array('app'));
+check('... execute bit kept', is_executable("$s/app/bin/app"));
+check('... archive kept when not asked to delete', is_file("$s/app.tar.gz"));
+check('plain .tar installed and deleted when asked', br_install_archive($src, 'plain.tar', true, $inst, $err) && !file_exists("$s/plain.tar"));
+exec('cd ' . escapeshellarg($work) . ' && tar -czf ' . escapeshellarg("$s/evil1.tgz") . ' --absolute-names ' . escapeshellarg("$work/app/README") . ' 2>/dev/null');
+check('absolute paths refused', !br_install_archive($src, 'evil1.tgz', false, $inst, $err) && strpos($err, 'outside') !== false);
+mkdir("$work/d", 0755, true);
+put("$work/x", "x");
+exec('cd ' . escapeshellarg("$work/d") . ' && tar -czf ' . escapeshellarg("$s/evil2.tgz") . ' --absolute-names ../x 2>/dev/null');
+check('archive really holds ../x', strpos(shell_exec('tar -tzf ' . escapeshellarg("$s/evil2.tgz")), '../x') !== false);
+check('../ paths refused', !br_install_archive($src, 'evil2.tgz', false, $inst, $err) && !file_exists("$np/custom/persist/x"));
+symlink('/etc', "$work/d/etclink");
+exec('cd ' . escapeshellarg("$work/d") . ' && tar -czf ' . escapeshellarg("$s/evil3.tgz") . ' etclink');
+check('links pointing outside refused', !br_install_archive($src, 'evil3.tgz', false, $inst, $err) && !is_link("$s/etclink"));
+put("$s/fake.tar.gz", "not an archive");
+check('broken archive reported', !br_install_archive($src, 'fake.tar.gz', false, $inst, $err) && strpos($err, 'not a valid archive') !== false);
+check('only archives can be installed', !br_install_archive($src, 'notes.txt', false, $inst, $err));
+if (trim((string)shell_exec('command -v busybox'))) {
+    // the NAS uses BusyBox tar, which reports stripped paths as a warning instead of listing them
+    put("$t/bb/tar", "#!/bin/sh\nexec busybox tar \"\$@\"\n", 0755);
+    $path = getenv('PATH');
+    putenv("PATH=$t/bb:$path");
+    rrmdir("$s/app");
+    check('BusyBox tar: good archive installed', br_install_archive($src, 'app.tar.gz', false, $inst, $err) && is_executable("$s/app/bin/app"));
+    check('BusyBox tar: absolute paths refused', !br_install_archive($src, 'evil1.tgz', false, $inst, $err));
+    check('BusyBox tar: ../ paths refused', !br_install_archive($src, 'evil2.tgz', false, $inst, $err) && !file_exists("$s/x"));
+    check('BusyBox tar: links pointing outside refused', !br_install_archive($src, 'evil3.tgz', false, $inst, $err));
+    putenv("PATH=$path");
+}
+$rows = array();
+foreach (br_scan($src, '/usr/local/bin') as $r) $rows[$r['name']] = $r;
+check('archives offer Install', $rows['app.tar.gz']['action'] === 'install' && $rows['app.tar.gz']['type'] === 'archive');
+check('non-executable files offer Make executable', $rows['notes.txt']['action'] === 'chmod');
+check('made executable', br_make_executable($src, 'notes.txt', $err) && is_executable("$s/notes.txt"));
+check('folders cannot be made executable', !br_make_executable($src, 'app', $err));
 
 echo "status:\n";
 $st = br_status();
-check('keys same as in use', $st['keys']['saved'] === 1 && $st['keys']['same'] === true);
-check('profile linked', $st['profile']['linked'] === true);
+check('status has ssh, keys and profile', isset($st['ssh']['running'], $st['keys']['text'], $st['profile']['text']) && $st['name'] === 'My Cloud Upgrade');
 check('version reported', $st['version'] === BR_VERSION);
 
 rrmdir($t);

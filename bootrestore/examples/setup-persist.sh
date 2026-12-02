@@ -1,6 +1,6 @@
 #!/bin/sh
-# Saves root's current login settings (.profile) and SSH keys (authorized_keys) into Boot Restore's
-# fixed folder, the same as the "Save current" buttons on its settings page, then applies them.
+# Stores root's current login settings (.profile) and SSH keys (authorized_keys) in My Cloud Upgrade's
+# fixed folder, the same as Store on its settings page, then applies them.
 # Run over SSH as root. Adjust NAS_PROG if the app is installed on a volume other than HD_a2.
 set -e
 NAS_PROG=/mnt/HD/HD_a2/Nas_Prog

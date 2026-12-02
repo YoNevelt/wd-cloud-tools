@@ -1,12 +1,12 @@
 Package:  bootrestore
 Section:  Apps
-Version:  2.00
+Version:  3.00
 Packager:  YoNevelt
 Email:  none@example.invalid
 Homepage:  https://github.com/YoNevelt/wd-cloud-tools
-Description:  Keeps custom settings after a reboot: SSH keys, root .profile and your own commands, all stored in Nas_Prog/custom. Settings: Configure. Log: Nas_Prog/custom/bootrestore.log
+Description:  Keeps your SSH keys, login settings (.profile) and own commands after a reboot, sets SSH key or password login, uploads and installs tools. Click Configure.
 Icon:  bootrestore.png
-AddonShowName:  BootRestore
+AddonShowName:  My Cloud Upgrade
 AddonIndexPage:  index.php
 AddonUsedPort:
 InstDepend:

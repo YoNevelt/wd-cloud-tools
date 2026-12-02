@@ -1,23 +1,32 @@
-# Boot Restore
+# My Cloud Upgrade
 
-A small app for **WD My Cloud OS 5** NAS devices that keeps your custom settings and commands alive
-across reboots - with a settings page in the dashboard.
+A small app for **WD My Cloud OS 5** NAS devices that does the usual "after SSH" setup jobs from a
+settings page in the dashboard - and keeps them alive across reboots:
+
+* **SSH key login** - edit or import the public keys allowed to log in, and choose *key only* or
+  *key + password* login (`sshd_config` is changed for you).
+* **Login settings** - edit root's `.profile` (aliases, `EDITOR`, ...).
+* **Your own tools** - upload programs, scripts or `.tar.gz` / `.tar` archives, install archives with one
+  click, and have every program linked as a command you can run by name.
+* **Your own boot scripts** - run after everything else at every boot.
 
 On these devices the system disk (`/`) is a RAM disk that the firmware rebuilds at every boot. Anything
-you change there over SSH - root's `.profile`, the SSH keys allowed to log in, commands you added - is
-gone after a restart. Only the data volume (`/mnt/HD/...`) keeps its contents.
+changed there over SSH is gone after a restart; only the data volume (`/mnt/HD/...`) keeps its contents.
+My Cloud Upgrade keeps everything in **fixed folders in `Nas_Prog` on the data volume** and puts it back
+into place at every boot:
 
-Boot Restore keeps your settings in **fixed folders in `Nas_Prog` on the data volume** and puts them
-back into place at every boot:
-
-| Setting | Stored in (under `/mnt/HD/HD_a2/Nas_Prog/`) | Restored at boot as |
+| What | Stored in (under `/mnt/HD/HD_a2/Nas_Prog/`) | At boot |
 |---|---|---|
-| **SSH authentication keys** | `custom/persist/settings/authorized_keys` | copy: `/home/root/.ssh/authorized_keys` |
-| **Custom profile settings** | `custom/persist/settings/profile` | link: `/home/root/.profile` |
-| **Commands** (programs, scripts, app folders) | `custom/persist/sbin/` (changeable) | links in `/usr/local/bin` (changeable) |
-| **Scripts to run after the restore** | `custom/persist.d/*.sh` | run in alphabetical order |
+| SSH public keys | `custom/persist/settings/authorized_keys` | copied to `/home/root/.ssh/authorized_keys` |
+| SSH login method | `custom/bootrestore.conf` (`ssh_login`) | applied to `sshd_config` once sshd runs |
+| Login settings | `custom/persist/settings/profile` | linked as `/home/root/.profile` |
+| Commands (programs, scripts, app folders) | `custom/persist/sbin/` (changeable) | linked into `/usr/local/bin` (changeable) |
+| Your boot scripts | `custom/persist.d/*.sh` | run in alphabetical order |
 
-> Tested on a **My Cloud EX2 Ultra** (OS 5). Other OS 5 models should work the same way (see
+The app's package name is `bootrestore` (its first name was *Boot Restore*), so it lives in
+`Nas_Prog/bootrestore` and its page is served from `/apps/bootrestore/`.
+
+> Tested on a **My Cloud EX2 Ultra** (OS 5, PHP 7.4). Other OS 5 models should work the same way (see
 > [Building for another model](#building-for-another-model)), but have not been tested.
 > Use at your own risk - WD does not support custom apps or SSH changes.
 
@@ -25,45 +34,71 @@ back into place at every boot:
 ## Install
 
 1. Download the package for your model from the [Releases](../../releases) page
-   (or `dist/` in this repository), e.g. `MyCloudEX2Ultra_bootrestore_2.00.bin`.
+   (or `dist/` in this repository), e.g. `MyCloudEX2Ultra_bootrestore_3.00.bin`.
 2. In the NAS dashboard: **Apps → Install an app manually** → choose the `.bin` file.
 3. Make sure the app is enabled. It runs once right away and creates its folders.
 4. Click **Configure** to open the settings page.
 
-Updating from version 1.x: install the new `.bin` over the old one. Your files are moved into the new
-layout automatically on the first run (see [Updating from 1.x](#updating-from-1x)).
+Updating: remove the old version (**Apps → Uninstall**), then install the new one. Your files in
+`Nas_Prog/custom` are kept. Files from version 1.x are moved into the new layout automatically
+(see [Updating from 1.x](#updating-from-1x)).
 
 
 ## The settings page
 
-**Apps → BootRestore → Configure** opens the page inside the dashboard. Only dashboard
-**administrators** can use it (see [Security](#security)).
+**Apps → My Cloud Upgrade → Configure** opens the page inside the dashboard. Only dashboard
+**administrators** can use it (see [Security](#security)). It has one box per job:
 
-**Settings to preserve**
+### SSH authentication keys
 
-* **SSH authentication keys** - on: the saved keys are copied to `/home/root/.ssh/authorized_keys` at
-  boot. The page shows how many keys are saved and whether they match the keys in use.
-  **Save current keys** copies the keys in use into the store.
-* **Custom profile settings** - on: `/home/root/.profile` is linked to the saved profile at boot.
-  **Save current .profile** appears when `/home/root/.profile` is a separate file and copies it into
-  the store.
+* The switch decides whether the stored keys are put in place at every boot.
+* The text box holds `authorized_keys` - one **public** key per line (e.g. the contents of
+  `id_ed25519.pub`). **Upload...** adds a key file to the box, **Download keyfile** saves the box,
+  **Store** checks every line and stores the keys (and puts them in use right away).
+  Private keys are refused - they belong on your own computer.
+* **Login method**: *Key only* or *Key + password*, then **Apply**. The change is checked with
+  `sshd -t` first and sshd reloads its settings; open SSH sessions stay connected.
+  *Key only* is only accepted when at least one stored key is also in use, and storing an empty key
+  list is refused while *key only* is set - so you can't lock yourself out by accident.
+* This box only works while SSH is enabled in the dashboard (**Settings → Network**); otherwise it says
+  so and its controls are disabled.
 
-**Commands to preserve**
+The firmware may rewrite `sshd_config` at boot or when SSH is switched off and on. The app applies your
+login method again at every boot, as soon as sshd runs. After switching SSH off and on in the dashboard,
+open the page and press **Apply** (or reboot).
 
-* **Link commands at boot** - on: every command found in the source folder is linked into the target
-  folder at boot, so you can run it by name in any SSH session.
+### Custom profile settings
+
+* The switch decides whether `/home/root/.profile` is linked to the stored profile at every boot.
+* Edit the profile in the text box; **Upload...** loads a file into it, **Download profile** saves it,
+  **Store** saves it and links it right away. It applies at your next SSH login.
+* When nothing is stored yet, the box shows the `.profile` currently in use, so Store keeps it.
+
+### Commands and apps
+
+* The switch decides whether commands are linked at every boot.
 * **Source folder** - always below `/mnt/HD/HD_a2/Nas_Prog/`; only the rest of the path can be changed
-  (default `custom/persist/sbin`).
-  * **Test** checks the folder. If it doesn't exist, **Create folder** creates it.
-  * **List contents** shows each entry with its type (script, ARM program, app folder, ...), the command
-    name it gets, and whether it is already linked. Click a column header to sort.
+  (default `custom/persist/sbin`). **Test** checks it; if it doesn't exist, **Create folder** creates it.
+* **Upload files...** uploads one or more files into the source folder (in 2 MB pieces, with a progress
+  bar; large files such as a 40 MB tool bundle work). An existing file is only replaced after asking.
+* **List contents** shows each entry with its type (script, ARM program, app folder, archive, ...), the
+  command name it gets and whether it is linked. Click a column header to sort. Per entry:
+  * **Install** (archives) extracts a `.tar.gz`, `.tgz` or `.tar` into the source folder, keeping
+    execute permissions. Tick *delete archives after installing* to remove the archive afterwards.
+  * **Make executable** (files without execute permission) runs `chmod 755`, e.g. for an uploaded script.
 * **Target folder** - one of `/usr/local/bin` (default), `/usr/local/sbin`, `/usr/sbin`, `/sbin`.
   The page says whether it is on root's PATH (on OS 5 `/usr/local/sbin` is not).
 
-**Save settings** stores your choices in `custom/bootrestore.conf`; they apply at the next boot.
-**Run restore now** applies them straight away. The **Log** at the bottom shows what was done.
+New commands are linked at the next boot, or straight away with **Run restore now**.
 
-Turning a setting off only stops it being restored - the saved copy stays, so turning it on again
+### Scripts, saving and the log
+
+* **Scripts run after the restore** lists the scripts in `custom/persist.d/` (they are added over SSH).
+* **Save settings** stores the three switches, the source and the target folder in
+  `custom/bootrestore.conf`; **Run restore now** applies everything immediately.
+* **Log** shows what was done at the last runs.
+
+Turning a switch off only stops that item being restored - the stored copy stays, so turning it on again
 brings it back unchanged.
 
 
@@ -71,10 +106,10 @@ brings it back unchanged.
 
 | You want to keep ... | Put it here | Notes |
 |---|---|---|
-| SSH key login for root | `custom/persist/settings/authorized_keys` | or **Save current keys** on the page |
-| Login settings (aliases, EDITOR, ...) | `custom/persist/settings/profile` | or **Save current .profile**; edit the saved file afterwards |
-| A program or script you run by name | `custom/persist/sbin/<name>` | must be executable (`chmod +x`) |
-| A program that comes with its own folder | `custom/persist/sbin/<name>/` | linked when it holds `<name>/<name>` or `<name>/bin/<name>` |
+| SSH key login for root | `custom/persist/settings/authorized_keys` | edit on the page (SSH box) |
+| Login settings (aliases, EDITOR, ...) | `custom/persist/settings/profile` | edit on the page (profile box) |
+| A program or script you run by name | `custom/persist/sbin/<name>` | upload on the page; must be executable |
+| A program that comes with its own folder | `custom/persist/sbin/<name>/` | upload its `.tar.gz` and press Install; linked when it holds `<name>/<name>` or `<name>/bin/<name>` |
 | Anything else that must happen at boot | `custom/persist.d/NN-name.sh` | e.g. writing a file into `/etc` |
 
 How commands are found in the source folder:
@@ -143,6 +178,7 @@ restore_profile=yes
 link_commands=yes
 commands_source=custom/persist/sbin
 commands_target=/usr/local/bin
+ssh_login=key            # key | key+password | empty = sshd_config is not changed
 ```
 
 Invalid values (a source path with `..`, a target that isn't one of the four folders) are ignored and
@@ -154,7 +190,7 @@ the default is used; the log says so.
 Everything also works over SSH:
 
 ```sh
-# save the current profile and keys (same as the "Save current" buttons)
+# store the current profile and keys (same as Store on the page)
 sh examples/setup-persist.sh
 
 # apply changes right away (same as "Run restore now")
@@ -185,14 +221,19 @@ The settings page is protected twice:
    NAS); anything else gets `403 Forbidden`. That is why the page has no address of its own: the
    dashboard loads it in the background, and typing its address into a browser is refused even when
    you are logged in.
-2. **By Boot Restore itself:**
+2. **By My Cloud Upgrade itself:**
    * It reads the dashboard's login session on the NAS (it cannot be faked in the browser) and only
      accepts users in the NAS's `administrators` group. Other users get an explanation instead of the
      controls.
    * Every change must come from the page itself: a `POST` with a special header from the same origin.
      Requests sent from other web sites while you are logged in are refused.
    * Folder paths are restricted to letters, digits, `.`, `_`, `-` and `/`, below `Nas_Prog`, without
-     `..`. Target folders come from a fixed list.
+     `..`. Target folders come from a fixed list. Uploaded file names are restricted the same way.
+   * Archives are listed before they are installed and refused if any entry or link would point
+     outside the source folder (absolute paths, `..`).
+   * Only public SSH keys are accepted; text containing a private key is refused.
+   * `sshd_config` changes are checked with `sshd -t` before they are used, and *key only* needs a
+     working key.
    * The page cannot add or edit scripts in `persist.d` - only list them.
 
 The app is also marked admin-only in the dashboard (`UserControl: 1`).
@@ -221,7 +262,7 @@ Version 1 restored everything in `custom/persist/` as a mirror of `/` and ran sc
 
 ## Uninstall
 
-Remove the app in the dashboard (**Apps → BootRestore → Uninstall**). This deletes only
+Remove the app in the dashboard (**Apps → My Cloud Upgrade → Uninstall**). This deletes only
 `Nas_Prog/bootrestore`; your `Nas_Prog/custom` folder stays. Restored files and links stay until the
 next reboot.
 
@@ -241,7 +282,10 @@ WD's App Server calls the app's scripts at fixed points (WD My Cloud OS 5 App SD
 | `remove.sh` | app is removed | deletes `Nas_Prog/bootrestore` - and only that folder |
 
 `bootrestore.sh` runs once per boot (a marker file in `/tmp`, which is cleared at every reboot), or
-again with `--force`.
+again with `--force`. The SSH login method is applied in the background: after a boot sshd may start
+later than the app, so it waits up to 3 minutes for the running sshd, writes the two settings
+(`PubkeyAuthentication`, `PasswordAuthentication`) to the top of its `sshd_config` (sshd uses the first
+value it finds; `Match` blocks are left alone), checks the file with `sshd -t` and sends sshd `HUP`.
 
 The settings page (`CenterType: 1`, `AddonIndexPage: index.php`) is loaded by the dashboard from
 `/apps/bootrestore/index.php` - i.e. `/var/www/apps/bootrestore/`, which `init.sh` links to the app's
@@ -353,5 +397,5 @@ bootrestore/
 * App lifecycle and package format: *WD My Cloud OS 5 App SDK* (Add-On SDK v2.0.18), as published in
   [goldstar611/WesternDigital-MyCloud-Apps](https://github.com/goldstar611/WesternDigital-MyCloud-Apps),
   which also provides the packaging tool.
-* Settings-page integration (`/var/www/apps`, `page_load()`, `CenterType`) as found in the OS 5
-  dashboard.
+* Settings-page integration (`/var/www/apps`, `page_load()`, `CenterType`, the `Referer` check) as found
+  in the OS 5 dashboard.

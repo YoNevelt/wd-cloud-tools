@@ -102,6 +102,48 @@ run
 check "its stale link is removed" '[ ! -e "$ROOT/usr/local/bin/cmcli" ] && [ ! -L "$ROOT/usr/local/bin/cmcli" ]'
 check "other links stay" '[ -L "$ROOT/usr/local/bin/nano" ]'
 
+echo "SSH login mode:"
+# fake sshd: "-t -f FILE" fails when FILE contains BROKEN; a background process plays the listener
+mkdir -p "$T/bin" "$ROOT/etc/ssh"
+printf '#!/bin/sh\n[ "$1" = "-t" ] && ! grep -q BROKEN "$3"\n' > "$T/bin/sshd"; chmod 755 "$T/bin/sshd"
+sh -c "trap 'echo HUP >> \"$T/hups\"' HUP; while :; do sleep 1; done" &
+LISTENER=$!
+mkdir -p "$T/proc/$LISTENER" "$T/proc/999999"
+printf 'sshd: /usr/sbin/sshd -E /var/log/sshd.log -f /etc/ssh/sshd_config [listener] 0 of 10-100 startups' > "$T/proc/$LISTENER/cmdline"
+printf 'sshd: sshd@pts/0' > "$T/proc/999999/cmdline"
+export BOOTRESTORE_SSHD="$T/bin/sshd" BOOTRESTORE_PROC="$T/proc" BOOTRESTORE_SSH_WAIT=1
+SC="$ROOT/etc/ssh/sshd_config"
+printf 'Port 22\nPermitRootLogin yes\nPubkeyAuthentication yes\nPasswordAuthentication yes\n#PasswordAuthentication no\nMatch User guest\n    PasswordAuthentication yes\n' > "$SC"
+printf 'restore_ssh_keys=yes\nssh_login=key\n' > "$C/bootrestore.conf"
+run; sleep 1
+check "key only: password login switched off at the top" '[ "$(grep -v "^#" "$SC" | head -n 2 | tr "\n" " ")" = "PubkeyAuthentication yes PasswordAuthentication no " ]'
+check "key only: old active setting removed" '[ "$(grep -c "^PasswordAuthentication" "$SC")" = 1 ]'
+check "key only: Match block left alone" 'grep -q "^    PasswordAuthentication yes" "$SC"'
+check "key only: commented lines kept" 'grep -q "^#PasswordAuthentication no" "$SC"'
+check "sshd told to reload (HUP)" '[ "$(cat "$T/hups" 2>/dev/null | wc -l)" -ge 1 ]'
+check "session processes are not mistaken for the listener" 'grep -q "login mode .key. applied" "$LOG"'
+# shellcheck disable=SC2034  # used inside the check string
+HUPS=$(wc -l < "$T/hups")
+run; sleep 1
+check "nothing done when the mode is already active" 'grep -q "login mode .key. already active" "$LOG" && [ "$(wc -l < "$T/hups")" = "$HUPS" ]'
+printf 'restore_ssh_keys=yes\nssh_login=key+password\n' > "$C/bootrestore.conf"
+run; sleep 1
+check "key + password switches password login back on" 'grep -v "^#" "$SC" | head -n 2 | grep -q "PasswordAuthentication yes"'
+printf 'restore_ssh_keys=no\nssh_login=key\n' > "$C/bootrestore.conf"
+rm -f "$ROOT/home/root/.ssh/authorized_keys"
+cp "$SC" "$T/sc.before"
+run; sleep 1
+check "key only refused when no key is in use (no lock-out)" 'grep -q "no key is in use" "$LOG" && cmp -s "$SC" "$T/sc.before"'
+printf 'restore_ssh_keys=yes\nssh_login=key\n' > "$C/bootrestore.conf"
+printf 'PasswordAuthentication yes\nBROKEN\n' > "$SC"; cp "$SC" "$T/sc.before"
+run; sleep 1
+check "config rejected by sshd -t is not used" 'grep -q "sshd rejected the new settings" "$LOG" && cmp -s "$SC" "$T/sc.before" && [ ! -e "$SC.mcu-new" ]'
+kill "$LISTENER" 2>/dev/null; rm -rf "${T:?}/proc/$LISTENER"
+sed -i '/BROKEN/d' "$SC"
+run; sleep 1
+check "sshd not running: reported, nothing changed" 'grep -q "sshd is not running" "$LOG"'
+unset BOOTRESTORE_SSHD BOOTRESTORE_PROC BOOTRESTORE_SSH_WAIT
+
 echo "removal:"
 $SH "$NP/bootrestore/remove.sh" "/some/other/path"
 check "remove.sh ignores paths that are not the app folder" '[ -d "$NP/bootrestore" ]'

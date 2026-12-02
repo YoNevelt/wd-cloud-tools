@@ -4,7 +4,7 @@ Small tools for **WD My Cloud OS 5** NAS devices (tested on a My Cloud EX2 Ultra
 
 | Tool | What it does |
 |---|---|
-| [Boot Restore](bootrestore/) | Dashboard app that keeps custom settings alive across reboots - SSH keys, root's `.profile` and your own commands, stored in fixed folders in `Nas_Prog` - with a settings page under **Apps → BootRestore → Configure**. |
+| [My Cloud Upgrade](bootrestore/) | Dashboard app for the usual "after SSH" jobs: SSH key login (edit/import keys, key-only or key + password), root's `.profile`, uploading and installing your own tools as commands, and boot scripts - all kept alive across reboots in fixed folders in `Nas_Prog`. Settings page under **Apps → My Cloud Upgrade → Configure**. |
 
 Ready-built packages are on the [Releases](../../releases) page and in each tool's `dist/` folder.
 Each tool's README explains how to install, use and build it.

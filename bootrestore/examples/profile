@@ -1,8 +1,8 @@
 # Example login settings for root on a WD My Cloud OS 5 NAS.
-# Boot Restore keeps this file as Nas_Prog/custom/persist/settings/profile and links
+# My Cloud Upgrade keeps this file as Nas_Prog/custom/persist/settings/profile and links
 # /home/root/.profile to it at every boot. Edit that file - changes apply at your next login.
 
-# commands linked by Boot Restore are in /usr/local/bin, which is already on root's PATH;
+# commands linked by My Cloud Upgrade are in /usr/local/bin, which is already on root's PATH;
 # add your own folders here only if you need more
 # export PATH="/mnt/HD/HD_a2/Nas_Prog/custom/tools:$PATH"
 
