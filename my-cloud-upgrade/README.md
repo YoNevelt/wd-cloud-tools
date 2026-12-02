@@ -24,7 +24,8 @@ into place at every boot:
 | Your boot scripts | `custom/persist.d/*.sh` | run in alphabetical order |
 
 The app's package name is `bootrestore` (its first name was *Boot Restore*), so it lives in
-`Nas_Prog/bootrestore` and its page is served from `/apps/bootrestore/`.
+`Nas_Prog/bootrestore`, its page is served from `/apps/bootrestore/`, and its source in this repository is
+`src/bootrestore/` - WD's packaging tool needs that folder to carry the package name.
 
 > Tested on a **My Cloud EX2 Ultra** (OS 5, PHP 7.4). Other OS 5 models should work the same way (see
 > [Building for another model](#building-for-another-model)), but have not been tested.
@@ -304,7 +305,7 @@ packaging tool `MyCloudOS5_mksapkg`. `build.sh` does everything:
 
 ```sh
 git clone https://github.com/YoNevelt/wd-cloud-tools
-cd wd-cloud-tools/bootrestore
+cd wd-cloud-tools/my-cloud-upgrade
 ./build.sh                 # -> dist/MyCloudEX2Ultra_bootrestore_<version>.bin
 ```
 
@@ -378,7 +379,7 @@ accounts - see the top of that file.
 ## Files in this folder
 
 ```
-bootrestore/
+my-cloud-upgrade/
 ├── src/bootrestore/       the app (the folder name must match "Package:" in apkg.rc)
 │   ├── apkg.rc            app description read by the packaging tool
 │   ├── bootrestore.sh     the restore logic
