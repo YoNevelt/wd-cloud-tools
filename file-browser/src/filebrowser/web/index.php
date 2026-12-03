@@ -160,6 +160,8 @@ if (!$fragment) {
 #fbx-modal.fbx-show { display: flex; }
 #fbx-modal .fbx-dlg { background: #fff; border: 1px solid #9fb0bb; border-radius: 4px; box-shadow: 0 12px 40px rgba(20, 40, 55, .3); width: min(560px, 94vw); max-height: 90vh; display: flex; flex-direction: column; }
 #fbx-modal .fbx-dlg.fbx-wide { width: min(1100px, 96vw); height: 90vh; }
+#fbx-modal .fbx-dlg.fbx-mid { width: min(760px, 96vw); }
+#fbx-modal .fbx-dlg.fbx-find { width: min(1000px, 96vw); max-height: 94vh; }
 #fbx-modal .fbx-dh { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid #dde3e7; }
 #fbx-modal .fbx-dh h2 { margin: 0; font-size: 17px; font-weight: 400; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #fbx-modal .fbx-db { padding: 14px 16px; overflow: auto; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
@@ -169,7 +171,10 @@ if (!$fragment) {
 #fbx-modal .fbx-btn.fbx-danger { background: #b3261e; border-color: #b3261e; color: #fff; }
 #fbx-modal .fbx-btn.fbx-left { margin-right: auto; border: 0; color: #0067a6; padding: 0 4px; }
 #fbx-modal input[type=text], #fbx-modal input[type=password], #fbx-modal select { height: 30px; border: 1px solid #c9d2d8; border-radius: 3px; padding: 0 8px; }
-#fbx-modal .fbx-field { display: grid; grid-template-columns: 150px 1fr; gap: 8px 10px; align-items: center; }
+#fbx-modal .fbx-field { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 8px 10px; align-items: center; }
+#fbx-modal .fbx-field input, #fbx-modal .fbx-field select { min-width: 0; max-width: 100%; }
+#fbx-modal .fbx-row2 { display: flex; gap: 6px; min-width: 0; }
+#fbx-modal .fbx-row2 > input { flex: 1 1 0; min-width: 0; }
 #fbx-modal .fbx-field > span { color: #5f6b73; }
 #fbx-modal .fbx-hint { color: #5f6b73; font-size: 12px; }
 #fbx-modal .fbx-err { color: #b3261e; }
@@ -202,11 +207,13 @@ if (!$fragment) {
 #fbx-modal .fbx-ftabs { display: flex; gap: 2px; border-bottom: 1px solid #c9d2d8; }
 #fbx-modal .fbx-ftabs button { border: 1px solid #dde3e7; border-bottom: 0; border-radius: 4px 4px 0 0; background: #eef2f4; padding: 5px 14px; cursor: pointer; }
 #fbx-modal .fbx-ftabs button[aria-pressed="true"] { background: #fff; border-color: #c9d2d8; font-weight: 600; margin-bottom: -1px; }
-#fbx-modal .fbx-fpage { display: flex; flex-direction: column; gap: 8px; }
-#fbx-modal .fbx-fpage[hidden] { display: none !important; }
-#fbx-modal .fbx-fres { flex: 1; min-height: 200px; overflow: auto; border: 1px solid #dde3e7; border-radius: 3px; outline: none; }
+#fbx-modal .fbx-fpages { display: grid; min-height: 0; }
+#fbx-modal .fbx-fpage { grid-area: 1 / 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+#fbx-modal .fbx-fpage.fbx-off { visibility: hidden; }
+#fbx-modal .fbx-fpage.fbx-resp { height: 0; min-height: 100%; }
+#fbx-modal .fbx-fres { flex: 1; min-height: 220px; overflow: auto; border: 1px solid #dde3e7; border-radius: 3px; outline: none; }
 #fbx-modal .fbx-fres:focus { border-color: #7fb3d5; }
-#fbx-modal .fbx-fgrid { display: grid; grid-template-columns: 34px minmax(160px, 1.2fr) minmax(160px, 1.5fr) 90px 140px; }
+#fbx-modal .fbx-fgrid { display: grid; grid-template-columns: 34px minmax(140px, 1.2fr) minmax(140px, 1.5fr) max-content max-content; }
 #fbx-modal .fbx-fgrid .fbx-th { position: sticky; top: 0; background: #eef2f4; border-bottom: 1px solid #c9d2d8; }
 #fbx-modal .fbx-fgrid .fbx-th button { width: 100%; height: 28px; border: 0; background: none; text-align: left; font-weight: 600; padding: 0 8px; cursor: pointer; }
 #fbx-modal .fbx-fgrid .fbx-th button.fbx-r { text-align: right; }
@@ -1021,7 +1028,7 @@ var FBX = (function () {
     var modalStack = [];
     function modal(o) {
         var m = $('fbx-modal');
-        m.innerHTML = '<div class="fbx-dlg' + (o.wide ? ' fbx-wide' : '') + '"><div class="fbx-dh"><h2' + (o.headLeft ? ' style="flex:0 1 auto"' : '') + '>' + esc(o.title) + '</h2>' +
+        m.innerHTML = '<div class="fbx-dlg' + (o.wide ? ' fbx-wide' : '') + (o.size ? ' fbx-' + o.size : '') + '"><div class="fbx-dh"><h2' + (o.headLeft ? ' style="flex:0 1 auto"' : '') + '>' + esc(o.title) + '</h2>' +
             (o.headLeft ? o.headLeft + '<span style="flex:1"></span>' : '') + (o.headExtra || '') +
             '<button type="button" class="fbx-btn" data-x="1" aria-label="Close" style="border:0;font-size:18px;padding:0 6px">×</button></div><div class="fbx-db">' + (o.body || '') + '</div>' +
             (o.buttons ? '<div class="fbx-df">' + o.buttons.map(function (b, i) { return '<button type="button" class="fbx-btn' + (b.cls ? ' ' + b.cls : '') + '" data-b="' + i + '">' + esc(b.label) + '</button>'; }).join('') + '</div>' : '') + '</div>';
@@ -1328,7 +1335,7 @@ var FBX = (function () {
         var named = false;
         var chk = function (id, on, label, hint, off) { return '<label' + (off ? ' style="color:#9aa5ac" title="Not in ' + esc(w.name) + '"' : '') + '><input type="checkbox" id="' + id + '"' + (on && !off ? ' checked' : '') + (off ? ' disabled' : '') + '> ' + label + (hint ? ' <span class="fbx-hint">' + hint + '</span>' : '') + '</label>'; };
         var pol = function (v, l) { return '<option value="' + v + '"' + (f.policy === v ? ' selected' : '') + '>' + l + '</option>'; };
-        modal({ title: 'Download from a URL (wget)',
+        modal({ title: 'Download from a URL (wget)', size: 'mid',
             body: '<label class="fbx-field"><span>Web address</span><input type="text" id="fbx-w-url" placeholder="https://..." spellcheck="false" autocomplete="off" autofocus></label>' +
                 '<label class="fbx-field"><span>Save as</span><input type="text" id="fbx-w-name" spellcheck="false" autocomplete="off"></label>' +
                 '<div class="fbx-field"><span>Into</span><div>' + esc(placeLabel(loc, path)) + '</div></div>' +
@@ -1339,12 +1346,12 @@ var FBX = (function () {
                 chk('fbx-w-nocert', f.nocert, 'Do not check the server\'s certificate', '(--no-check-certificate)') +
                 chk('fbx-w-agent', f.agent, 'Pretend to be a web browser', '(-U: some sites refuse wget)') +
                 '<div class="fbx-field">' +
-                '<span>Login</span><div style="display:flex;gap:6px"><input type="text" id="fbx-w-login" placeholder="user name (if the site asks)" autocomplete="off" spellcheck="false" style="flex:1">' +
-                    '<input type="password" id="fbx-w-pass" placeholder="password" autocomplete="new-password" style="flex:1"></div>' +
+                '<span>Login</span><div class="fbx-row2"><input type="text" id="fbx-w-login" placeholder="user name (if the site asks)" autocomplete="off" spellcheck="false" data-lpignore="true">' +
+                    '<input type="password" id="fbx-w-pass" placeholder="password" autocomplete="new-password" data-lpignore="true"></div>' +
                 '<span>Extra header</span><input type="text" id="fbx-w-hdr" placeholder="for example  Cookie: session=abc  or  Referer: https://..." spellcheck="false">' +
-                '<span>Timeout</span><div><input type="number" id="fbx-w-to" min="0" max="3600" value="' + esc(f.timeout) + '" style="width:90px"> seconds <span class="fbx-hint">(-T; empty: wget\'s own)</span></div>' +
-                '<span>Retries</span><div><input type="number" id="fbx-w-tries" min="0" max="100" value="' + esc(f.tries) + '" style="width:90px"' + (w.gnu ? '' : ' disabled') + '> <span class="fbx-hint">(-t)' + (w.gnu ? '' : ' not in ' + esc(w.name)) + '</span></div>' +
-                '<span>Speed limit</span><div><input type="text" id="fbx-w-rate" value="' + esc(f.rate) + '" placeholder="like 500k or 2m" style="width:120px"' + (w.gnu ? '' : ' disabled') + '> <span class="fbx-hint">(--limit-rate)' + (w.gnu ? '' : ' not in ' + esc(w.name)) + '</span></div>' +
+                '<span>Timeout</span><div><input type="number" id="fbx-w-to" min="0" max="3600" value="' + esc(f.timeout) + '" style="width:6em"> seconds <span class="fbx-hint">(-T; empty: wget\'s own)</span></div>' +
+                '<span>Retries</span><div><input type="number" id="fbx-w-tries" min="0" max="100" value="' + esc(f.tries) + '" style="width:6em"' + (w.gnu ? '' : ' disabled') + '> <span class="fbx-hint">(-t)' + (w.gnu ? '' : ' not in ' + esc(w.name)) + '</span></div>' +
+                '<span>Speed limit</span><div><input type="text" id="fbx-w-rate" value="' + esc(f.rate) + '" placeholder="like 500k or 2m" style="width:11em"' + (w.gnu ? '' : ' disabled') + '> <span class="fbx-hint">(--limit-rate)' + (w.gnu ? '' : ' not in ' + esc(w.name)) + '</span></div>' +
                 '</div>' +
                 '<div class="fbx-hint">The NAS downloads it with ' + esc(w.name) + ', so it carries on if you close this page. A login is sent as part of the address.</div>' +
                 '<div class="fbx-err" id="fbx-w-err"></div>',
@@ -1841,7 +1848,7 @@ var FBX = (function () {
         for (var n = 1; n <= 10; n++) depths.push([String(n), n + ' level' + (n > 1 ? 's' : '')]);
         var std = '<div data-fp="std" class="fbx-fpage">' +
             '<div class="fbx-sec">Folders</div>' +
-            '<div class="fbx-field"><span>Start in</span><div style="display:flex;gap:6px"><select id="ff-loc">' + S.locs.map(function (l) { return opt(l.id, where.loc, l.label); }).join('') + '</select>' +
+            '<div class="fbx-field"><span>Start in</span><div class="fbx-row2"><select id="ff-loc">' + S.locs.map(function (l) { return opt(l.id, where.loc, l.label); }).join('') + '</select>' +
                 '<input type="text" id="ff-path" style="flex:1" value="' + esc(where.path) + '" placeholder="folder inside it (empty: the top)" spellcheck="false"></div>' +
             '<span>Exclude subfolders</span><input type="text" id="ff-xdirs" value="' + esc(f.xdirs) + '" placeholder="for example: .git;node_modules" spellcheck="false">' +
             '<span>Search subfolders</span><select id="ff-depth" style="justify-self:start">' + depths.map(function (d) { return opt(d[0], f.depth, d[1]); }).join('') + '</select></div>' +
@@ -1858,7 +1865,7 @@ var FBX = (function () {
                 'Text is searched in every file that matches, so a search with text takes longer.</div></div>';
         var units = [['60', 'minutes'], ['3600', 'hours'], ['86400', 'days'], ['604800', 'weeks'], ['2592000', 'months'], ['31536000', 'years']];
         var sizes = [['1', 'bytes'], ['1024', 'KB'], ['1048576', 'MB'], ['1073741824', 'GB']];
-        var adv = '<div data-fp="adv" class="fbx-fpage" hidden>' +
+        var adv = '<div data-fp="adv" class="fbx-fpage fbx-off">' +
             '<div class="fbx-field"><span>Find</span><select id="ff-type" style="justify-self:start">' + opt('both', f.type, 'files and folders') + opt('files', f.type, 'files only') + opt('dirs', f.type, 'folders only') + '</select>' +
             '<span>Modified from</span><input type="datetime-local" id="ff-from" value="' + esc(f.from) + '" style="justify-self:start">' +
             '<span>Modified to</span><input type="datetime-local" id="ff-to" value="' + esc(f.to) + '" style="justify-self:start">' +
@@ -1868,12 +1875,12 @@ var FBX = (function () {
             '<span>Rights</span><input type="text" id="ff-rights" value="' + esc(f.rights) + '" maxlength="10" placeholder="like ?rwx??????  (? = any)" class="fbx-mono" style="justify-self:start;width:180px">' +
             '<span>Owner</span><input type="text" id="ff-owner" value="' + esc(f.owner) + '" placeholder="user name" style="justify-self:start;width:180px" spellcheck="false"></div>' +
             '<div class="fbx-hint">Empty fields are not used. A file size only finds files.</div></div>';
-        var res = '<div data-fp="res" class="fbx-fpage" hidden style="flex:1;min-height:0;display:flex;flex-direction:column;gap:6px">' +
+        var res = '<div data-fp="res" class="fbx-fpage fbx-resp fbx-off">' +
             '<div class="fbx-fres" id="ff-res" tabindex="0"></div></div>';
         var body = '<div class="fbx-ftabs" role="tablist"><button type="button" data-ft="std" aria-pressed="true">Standard</button><button type="button" data-ft="adv" aria-pressed="false">Advanced</button>' +
-            '<button type="button" data-ft="res" aria-pressed="false">Results <span id="ff-count"></span></button></div>' + std + adv + res +
+            '<button type="button" data-ft="res" aria-pressed="false">Results <span id="ff-count"></span></button></div><div class="fbx-fpages">' + std + adv + res + '</div>' +
             '<div class="fbx-hint" id="ff-prog"></div>';
-        var d = modal({ title: 'Find files', wide: true, enter: false, body: body,
+        var d = modal({ title: 'Find files', size: 'find', enter: false, body: body,
             buttons: [{ label: 'New search', cls: 'fbx-left', action: function (m) { stop(); S.lastFind = null; d.close(); setTimeout(findDlg, 0); return false; } },
                 { label: 'Copy paths', action: function () { copyResults(); return false; } },
                 { label: 'Go to file', action: function () { goTo(); return false; } },
@@ -1903,7 +1910,7 @@ var FBX = (function () {
         d.el.querySelector('#ff-res').addEventListener('dblclick', function (e) { var r = e.target.closest('[data-fr]'); if (r && !e.shiftKey && e.target.tagName !== 'INPUT') { cur = +r.getAttribute('data-fr'); goTo(); } });
         function showPage(k) {
             d.el.querySelectorAll('[data-ft]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-ft') === k)); });
-            d.el.querySelectorAll('[data-fp]').forEach(function (p) { p.hidden = p.getAttribute('data-fp') !== k; });
+            d.el.querySelectorAll('[data-fp]').forEach(function (p) { p.classList.toggle('fbx-off', p.getAttribute('data-fp') !== k); });
             if (k === 'res') d.el.querySelector('#ff-res').focus();
         }
         function val(id) { return d.el.querySelector('#' + id).value; }
