@@ -170,6 +170,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   // colours by file type
   const kinds = await p.$$eval('#fbx-grid .fbx-row', rows => Object.fromEntries(rows.map(r => [r.querySelector('.fbx-n span').textContent, (r.className.match(/fbx-k-(\w+)/) || [])[1] || ''])));
   assert(kinds['run.sh'] === 'script' && kinds['tool'] === 'exe' && kinds['photo.jpg'] === 'media' && kinds['notes.txt'] === 'doc' && kinds['archive.zip'] === '', 'colours: script, program, media, document, other: ' + JSON.stringify(kinds));
+  await sleep(500);                                   // the list may still be redrawn after the upload
   const col = await p.$eval('#fbx-grid .fbx-row.fbx-k-media .fbx-n span', e => getComputedStyle(e).color);
   assert(col === 'rgb(31, 91, 208)', 'media in blue: ' + col);
 
@@ -216,6 +217,55 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   assert(/Saved/.test(await p.textContent('#fbx-es')), 'Ctrl+S saves');
   await key('Escape');
   assert(await p.isHidden('#fbx-modal textarea'), 'Esc closes the editor after saving');
+
+  // F3 on a file that is not text: hex and "text only"; on text: also Text
+  await p.click('#fbx-grid .fbx-row .fbx-n span:text-is("blob.dat")');
+  await key('F3');
+  await p.waitForSelector('#fbx-vmodes [data-vm=hex][aria-pressed=true]');
+  const vm = await p.$$eval('#fbx-vmodes button', b => b.map(x => x.textContent));
+  assert(vm.join('|') === 'Hex|Text only', 'binary file: Hex and Text only: ' + vm.join('|'));
+  assert(/^00000000  [0-9a-f]{2} /.test(await p.textContent('#fbx-vt pre')), 'hex: offset, bytes');
+  const xs = await p.evaluate(() => [document.querySelector('#fbx-vmodes').getBoundingClientRect().left, document.querySelector('#fbx-modal a[download]').getBoundingClientRect().left, document.querySelector('#fbx-modal h2').getBoundingClientRect().right]);
+  assert(xs[0] < xs[1] && xs[0] - xs[2] < 40, 'the view buttons on the left (next to the name), Download on the right');
+  await p.click('#fbx-vt [data-more]');
+  await p.waitForFunction(() => !document.querySelector('#fbx-vt [data-more]'));
+  await p.click('#fbx-vmodes [data-vm=strings]');
+  assert(/HELLO-STRING-INSIDE/.test(await p.textContent('#fbx-vt pre')), 'Show more, then Text only finds the readable text at the end');
+  await key('Escape');
+  await p.click('#fbx-grid .fbx-row .fbx-n span:text-is("notes.txt")');
+  await key('F3');
+  await p.waitForSelector('#fbx-vmodes [data-vm=text][aria-pressed=true]');
+  assert((await p.$$eval('#fbx-vmodes button', b => b.map(x => x.textContent))).join('|') === 'Text|Hex|Text only', 'text file: Text, Hex, Text only');
+  await key('Escape');
+
+  // the context menu instead of the browser's, and cut / copy / paste
+  await p.click('#fbx-grid .fbx-row .fbx-n span:text-is("notes.txt")', { button: 'right' });
+  await p.waitForSelector('#fbx-ctx:not([hidden])');
+  const menuItems = await p.$$eval('#fbx-ctx > *', els => els.map(e => e.tagName === 'HR' ? '-' : e.querySelector('span').textContent + '=' + e.querySelector('kbd').textContent));
+  assert(menuItems.join('|') === 'View=F3|Edit=F4|-|Cut=Ctrl+X|Copy=Ctrl+C|-|Copy to...=F5|Move to...=F6|-|Delete=F8|Rename=F2|-|Properties=F9', 'context menu: ' + menuItems.join('|'));
+  assert(await p.$$eval('#fbx-ctx button', b => b.every(x => x.firstElementChild.tagName.toLowerCase() === 'svg')), 'an icon on every line');
+  await p.click('#fbx-ctx [data-ctx=copyc]');
+  assert(/notes\.txt" to copy/.test(await p.textContent('#fbx-sel')), 'Copy: on the clipboard (status bar)');
+  await openLoc('FbtPublic');
+  await p.click('#fbx-list', { button: 'right', position: { x: 300, y: 400 } });
+  await p.waitForSelector('#fbx-ctx:not([hidden])');
+  assert((await p.$$eval('#fbx-ctx button span', b => b.map(x => x.textContent))).join('|') === 'Paste', 'right-click below the rows: only Paste');
+  await p.click('#fbx-ctx [data-ctx=paste]');
+  await waitList(() => Array.from(document.querySelectorAll('#fbx-grid .fbx-n span')).some(e => e.textContent === 'notes.txt'), 'copied by paste');
+  await openLoc('FbtShare');
+  await p.dblclick('#fbx-grid .fbx-row .fbx-n span:text-is("Docs")');
+  await waitList(() => /Docs/.test(document.querySelector('#fbx-path').textContent), 'Docs');
+  await p.click('#fbx-grid .fbx-row .fbx-n span:text-is("archive.zip")');
+  await key('Control+x');
+  assert(await p.$eval('#fbx-grid .fbx-row.fbx-cutrow .fbx-n span', e => e.textContent) === 'archive.zip', 'Ctrl+X: the cut file is dimmed');
+  await openLoc('FbtPublic');
+  await p.focus('#fbx-panel');
+  await key('Control+v');
+  await waitList(() => Array.from(document.querySelectorAll('#fbx-grid .fbx-n span')).some(e => e.textContent === 'archive.zip'), 'moved by paste');
+  assert(!/to move/.test(await p.textContent('#fbx-sel')), 'after a move the clipboard is empty');
+  await openLoc('FbtShare');
+  await p.dblclick('#fbx-grid .fbx-row .fbx-n span:text-is("Docs")');
+  await waitList(() => /Docs/.test(document.querySelector('#fbx-path').textContent), 'Docs (again)');
 
   // F9: file info, rights changed by number
   await key('Backspace');

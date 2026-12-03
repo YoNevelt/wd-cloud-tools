@@ -121,6 +121,13 @@ if (!$fragment) {
 #fbx .fbx-drop.fbx-show { display: flex; }
 #fbx .fbx-grip { position: absolute; right: 1px; bottom: 1px; width: 16px; height: 16px; cursor: nwse-resize; display: none; }
 #fbx.fbx-floating .fbx-grip { display: block; }
+#fbx .fbx-ctx { position: fixed; z-index: 100050; min-width: 230px; background: #fff; border: 1px solid #c9d2d8; border-radius: 4px; box-shadow: 0 8px 24px rgba(20, 40, 55, .22); padding: 4px 0; }
+#fbx .fbx-ctx button { display: grid; grid-template-columns: 22px 1fr auto; align-items: center; gap: 10px; width: 100%; border: 0; background: none; padding: 6px 14px 6px 10px; text-align: left; cursor: pointer; }
+#fbx .fbx-ctx button:hover, #fbx .fbx-ctx button:focus { background: #e3f1fb; outline: none; }
+#fbx .fbx-ctx button svg { justify-self: center; }
+#fbx .fbx-ctx kbd { font: inherit; font-size: 12px; color: #5f6b73; padding-left: 18px; }
+#fbx .fbx-ctx hr { border: 0; border-top: 1px solid #e3e8eb; margin: 4px 0; }
+#fbx .fbx-row.fbx-cutrow > div { opacity: .5; }
 #fbx-modal { position: fixed; inset: 0; z-index: 100100; background: rgba(20, 30, 38, .35); display: none; align-items: center; justify-content: center; font-family: 'Segoe UI', Arial, Helvetica, sans-serif; font-size: 13px; color: #2b3135; }
 #fbx-modal.fbx-show { display: flex; }
 #fbx-modal .fbx-dlg { background: #fff; border: 1px solid #9fb0bb; border-radius: 4px; box-shadow: 0 12px 40px rgba(20, 40, 55, .3); width: min(560px, 94vw); max-height: 90vh; display: flex; flex-direction: column; }
@@ -210,6 +217,7 @@ if (!$fragment) {
     </div>
     <svg class="fbx-grip" id="fbx-grip" viewBox="0 0 16 16" aria-hidden="true"><path d="M15 6L6 15M15 10L10 15M15 14L14 15" stroke="#8a959c" stroke-width="1.5"></path></svg>
     <input type="file" id="fbx-file" multiple hidden>
+    <div class="fbx-ctx" id="fbx-ctx" role="menu" hidden></div>
 </div>
 <div id="fbx-modal" role="dialog" aria-modal="true"></div>
 
@@ -228,7 +236,16 @@ var FBX = (function () {
         upload: '<path d="M12 16V4M6 10l6-6 6 6M4 20h16"/>', download: '<path d="M12 4v12M6 10l6 6 6-6M4 20h16"/>',
         dock: '<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M9 4v16"/>', float: '<rect x="3" y="3" width="13" height="11" rx="1"/><path d="M8 18h11a2 2 0 0 0 2-2V8"/>',
         full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', root: '<path d="M4 6h16v5H4zM4 13h16v5H4z"/><path d="M7 8.5h.01M7 15.5h.01"/>',
-        info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', link: '<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>'
+        info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+        eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+        pencil: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M14 6l4 4"/>',
+        cut: '<circle cx="6" cy="18" r="3"/><circle cx="18" cy="18" r="3"/><path d="M8.2 15.8L19 4M15.8 15.8L5 4"/>',
+        copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/>',
+        paste: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 11h6M9 15h4"/>',
+        copyto: '<rect x="3" y="7" width="11" height="11" rx="2"/><path d="M14 12h7M18 9l3 3-3 3"/>',
+        moveto: '<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v3"/><path d="M3 6v12a2 2 0 0 0 2 2h7M15 17h7M19 14l3 3-3 3"/>',
+        trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+        rename: '<path d="M4 7h10M4 12h7M4 17h5"/><path d="M14 20l1-4 6-6 3 3-6 6z"/>', link: '<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>'
     };
     function svg(k, size, color) {
         return '<svg width="' + (size || 16) + '" height="' + (size || 16) + '" viewBox="0 0 24 24" fill="none" stroke="' + (color || 'currentColor') + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + IC[k] + '</svg>';
@@ -433,6 +450,7 @@ var FBX = (function () {
         applyFont();
         grid.classList.toggle('fbx-colors', S.set.colors !== false);
         S.view = sorted();
+        var cutHere = S.clip && S.clip.op === 'cut' && S.loc && S.clip.loc === S.loc.id && S.clip.path === S.path ? S.clip.names : null;
         if (focusName) {
             for (var i = 0; i < S.view.length; i++) if (S.view[i].n === focusName) { S.cur = i + (S.path ? 1 : 0); break; }
         }
@@ -451,7 +469,7 @@ var FBX = (function () {
             n = 1;
         }
         S.view.forEach(function (it, i) {
-            var t = !!S.ticked[it.n], k = kindOf(it), cls = 'fbx-row ' + (it.d ? 'fbx-dir' : 'fbx-file') + (t ? ' fbx-tick' : '') + (S.cur === i + n ? ' fbx-cur' : '') + (it.n.charAt(0) === '.' ? ' fbx-dot' : '') + (k ? ' fbx-k-' + k : '');
+            var t = !!S.ticked[it.n], k = kindOf(it), cls = 'fbx-row ' + (it.d ? 'fbx-dir' : 'fbx-file') + (t ? ' fbx-tick' : '') + (S.cur === i + n ? ' fbx-cur' : '') + (it.n.charAt(0) === '.' ? ' fbx-dot' : '') + (k ? ' fbx-k-' + k : '') + (cutHere && cutHere.indexOf(it.n) >= 0 ? ' fbx-cutrow' : '');
             h += '<div class="' + cls + '" data-i="' + i + '" style="display:contents">';
             h += '<div class="fbx-c"><input type="checkbox" tabindex="-1" aria-label="Tick ' + esc(it.n) + '"' + (t ? ' checked' : '') + '></div>';
             h += '<div class="fbx-n" title="' + esc(it.n) + (it.l ? ' (link)' : '') + '">' + (it.d ? FOLDER : FILE) + '<span>' + esc(it.n) + '</span>' + (it.l ? svg('link', 12, '#6b7a84') : '') + '</div>';
@@ -495,19 +513,80 @@ var FBX = (function () {
     function drawStatus() {
         var t = S.view.filter(function (it) { return S.ticked[it.n]; });
         var bytes = t.reduce(function (a, it) { return a + (it.d ? 0 : it.s); }, 0);
-        $('fbx-sel').textContent = t.length + ' of ' + S.view.length + ' ticked' + (bytes ? ' · ' + fmtSize(bytes, false) : '') + (S.list && S.list.truncated ? ' · only the first 20 000 shown' : '');
+        $('fbx-sel').textContent = t.length + ' of ' + S.view.length + ' ticked' + (bytes ? ' · ' + fmtSize(bytes, false) : '') + (S.list && S.list.truncated ? ' · only the first 20 000 shown' : '') +
+            (S.clip ? ' · ' + (S.clip.names.length === 1 ? '"' + S.clip.names[0] + '"' : S.clip.names.length + ' items') + ' to ' + (S.clip.op === 'cut' ? 'move' : 'copy') + ' (Ctrl+V)' : '');
         $('fbx-free').textContent = S.list && S.list.free !== false && S.list.free !== null ? fmtSize(S.list.free, false) + ' free of ' + fmtSize(S.list.total, false) : '';
     }
     function rootTop() { return !!S.loc && S.loc.kind === 'root' && !S.path; }
+    // which commands can run now (the key bar, the context menu and the keys use the same rules)
+    function cmdState(noItem) {
+        var top = rootTop(), ro = !S.loc || S.loc.access !== 'rw', none = noItem || !targets().length, keep = ro || top, it = noItem ? null : itemAt(S.cur);
+        var c = S.clip, here = S.loc && S.loc.access === 'rw' && !top;
+        return {
+            view: !none && !!it, edit: !!it && !it.d && !keep, cut: !none && !keep, copyc: !none && !top,
+            paste: !!c && here, copy: !none && !top, move: !none && !keep, mkdir: !ro, delete: !none && !keep,
+            rename: !!it && !keep, info: !!it, upload: !keep, download: !none
+        };
+    }
     function drawKeys() {
-        var top = rootTop(), ro = !S.loc || S.loc.access !== 'rw', none = !targets().length, keep = ro || top;
-        var keys = [['F3', 'View', 'view', none], ['F4', 'Edit', 'edit', none || keep], ['F5', 'Copy', 'copy', none || top], ['F6', 'Move', 'move', none || keep],
-            ['F7', 'New folder', 'mkdir', ro], ['F8', 'Delete', 'delete', none || keep], ['F2', 'Rename', 'rename', none || keep], ['F9', 'Info', 'info', !itemAt(S.cur)],
-            ['upload', 'Upload', 'upload', keep], ['download', 'Download', 'download', none]];
+        var ok = cmdState();
+        var keys = [['F3', 'View', 'view'], ['F4', 'Edit', 'edit'], ['F5', 'Copy', 'copy'], ['F6', 'Move', 'move'], ['F7', 'New folder', 'mkdir'],
+            ['F8', 'Delete', 'delete'], ['F2', 'Rename', 'rename'], ['F9', 'Info', 'info'], ['upload', 'Upload', 'upload'], ['download', 'Download', 'download']];
         $('fbx-keys').innerHTML = keys.map(function (k) {
             var lead = k[0].charAt(0) === 'F' ? '<b>' + k[0] + '</b>' : svg(k[0], 16, '#0067a6');
-            return '<button type="button" data-cmd="' + k[2] + '"' + (k[3] ? ' disabled' : '') + '>' + lead + ' ' + k[1] + '</button>';
+            return '<button type="button" data-cmd="' + k[2] + '"' + (ok[k[2]] ? '' : ' disabled') + '>' + lead + ' ' + k[1] + '</button>';
         }).join('');
+    }
+
+    // --- context menu, and cut / copy / paste inside the File Browser ------------------------------------------
+    var CTX = [['view', 'View', 'eye', 'F3'], ['edit', 'Edit', 'pencil', 'F4'], '-',
+        ['cut', 'Cut', 'cut', 'Ctrl+X'], ['copyc', 'Copy', 'copy', 'Ctrl+C'], ['paste', 'Paste', 'paste', 'Ctrl+V'], '-',
+        ['copy', 'Copy to...', 'copyto', 'F5'], ['move', 'Move to...', 'moveto', 'F6'], '-',
+        ['delete', 'Delete', 'trash', 'F8'], ['rename', 'Rename', 'rename', 'F2'], '-',
+        ['info', 'Properties', 'info', 'F9']];
+    function ctxMenu(x, y, noItem) {
+        var ok = cmdState(noItem), h = '', sep = false, any = false;
+        CTX.forEach(function (c) {
+            if (c === '-') { sep = any; return; }
+            if (!ok[c[0]]) return;                                     // only what can run now
+            if (sep) { h += '<hr>'; sep = false; }
+            h += '<button type="button" role="menuitem" data-ctx="' + c[0] + '">' + svg(c[2], 16, '#3d474d') + '<span>' + c[1] + '</span><kbd>' + c[3] + '</kbd></button>';
+            any = true;
+        });
+        var m = $('fbx-ctx');
+        if (!any) { m.hidden = true; return; }
+        m.innerHTML = h;
+        m.hidden = false;
+        var r = m.getBoundingClientRect();
+        m.style.left = Math.max(4, Math.min(x, window.innerWidth - r.width - 4)) + 'px';
+        m.style.top = Math.max(4, Math.min(y, window.innerHeight - r.height - 4)) + 'px';
+        m.querySelector('button').focus();
+    }
+    function ctxClose() { var m = $('fbx-ctx'); if (!m.hidden) { m.hidden = true; $('fbx-panel').focus({ preventScroll: true }); } }
+    function clipSet(op) {
+        var t = targets();
+        if (!t.length) return;
+        S.clip = { op: op, loc: S.loc.id, path: S.path, names: t, label: S.loc.label };
+        render(curName());
+    }
+    function paste() {
+        var c = S.clip;
+        if (!c || !S.loc || S.loc.access !== 'rw' || rootTop()) return;
+        var op = c.op === 'cut' ? 'move' : 'copy', dest = { loc: S.loc.id, path: S.path };
+        var start = function (policy) {
+            api('job_start', { op: op, loc: c.loc, path: c.path, names: c.names, dest_loc: dest.loc, dest_path: dest.path, policy: policy }).then(function (r) {
+                if (!r.ok) return alertBox('Paste', r.error);
+                if (op === 'move') S.clip = null;
+                pollJobs(true);
+            });
+        };
+        api('conflicts', { dest_loc: dest.loc, dest_path: dest.path, names: c.names }).then(function (r) {
+            if (!r.ok) return alertBox('Paste', r.error);
+            if (!r.conflicts.length) return start('skip');
+            var l = r.conflicts.slice(0, 20).map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('');
+            choosePolicy('Already there', (r.conflicts.length === 1 ? '"' + esc(r.conflicts[0]) + '" is' : r.conflicts.length + ' items are') + ' already in this folder:<ul>' + l + '</ul>')
+                .then(function (p) { if (p) start(p); });
+        });
     }
     function scrollToCur() {
         var rows = $('fbx-grid').querySelectorAll('.fbx-row');
@@ -549,7 +628,8 @@ var FBX = (function () {
     var modalStack = [];
     function modal(o) {
         var m = $('fbx-modal');
-        m.innerHTML = '<div class="fbx-dlg' + (o.wide ? ' fbx-wide' : '') + '"><div class="fbx-dh"><h2>' + esc(o.title) + '</h2>' + (o.headExtra || '') +
+        m.innerHTML = '<div class="fbx-dlg' + (o.wide ? ' fbx-wide' : '') + '"><div class="fbx-dh"><h2' + (o.headLeft ? ' style="flex:0 1 auto"' : '') + '>' + esc(o.title) + '</h2>' +
+            (o.headLeft ? o.headLeft + '<span style="flex:1"></span>' : '') + (o.headExtra || '') +
             '<button type="button" class="fbx-btn" data-x="1" aria-label="Close" style="border:0;font-size:18px;padding:0 6px">×</button></div><div class="fbx-db">' + (o.body || '') + '</div>' +
             (o.buttons ? '<div class="fbx-df">' + o.buttons.map(function (b, i) { return '<button type="button" class="fbx-btn' + (b.cls ? ' ' + b.cls : '') + '" data-b="' + i + '">' + esc(b.label) + '</button>'; }).join('') + '</div>' : '') + '</div>';
         m.classList.add('fbx-show');
@@ -621,7 +701,7 @@ var FBX = (function () {
     function cmd(c) {
         var t = targets(), it = itemAt(S.cur);
         if (c === 'view') { if (it && !it.d) view(it); else if (it) openItem(it); }
-        else if (rootTop() && c !== 'mkdir' && c !== 'download' && c !== 'info') return;          // the top of the system is protected
+        else if (rootTop() && c !== 'mkdir' && c !== 'download' && c !== 'info' && c !== 'paste') return;          // the top of the system is protected
         else if (c === 'edit') { if (it && !it.d && S.loc.access === 'rw') edit(it.n); }
         else if (c === 'copy' || c === 'move') { if (t.length && (c === 'copy' || S.loc.access === 'rw')) copyMove(c, t); }
         else if (c === 'mkdir') { if (S.loc.access === 'rw') mkdir(); }
@@ -630,6 +710,8 @@ var FBX = (function () {
         else if (c === 'upload') { if (S.loc.access === 'rw') $('fbx-file').click(); }
         else if (c === 'download') { if (t.length) download(t); }
         else if (c === 'info') { if (it) info(it.n); }
+        else if (c === 'cut' || c === 'copyc') { if (cmdState()[c]) clipSet(c === 'cut' ? 'cut' : 'copy'); }
+        else if (c === 'paste') paste();
     }
     function mkdir() {
         prompt('New folder', 'Name', 'New folder', 'Create', nameCheck).then(function (n) {
@@ -758,7 +840,7 @@ var FBX = (function () {
         else if (kind === 'audio') body = '<div class="fbx-view"><audio src="' + esc(url) + '" controls autoplay></audio></div>';
         else if (kind === 'pdf') body = '<div class="fbx-view"><iframe src="' + esc(url) + '" title="' + esc(n) + '"></iframe></div>';
         else body = '<div class="fbx-view" id="fbx-vt"><div class="fbx-hint">Loading...</div></div>';
-        var d = modal({ title: n, wide: true, body: body, headExtra: nav + '<a class="fbx-btn" style="display:inline-flex;align-items:center;text-decoration:none" href="' + esc(dlUrl([n], false)) + '" download>' + svg('download', 14) + '&nbsp;Download</a>',
+        var d = modal({ title: n, wide: true, body: body, headLeft: kind === 'text' ? '<span class="fbx-switch" id="fbx-vmodes" role="group" aria-label="Show as"></span>' : '', headExtra: nav + '<a class="fbx-btn" style="display:inline-flex;align-items:center;text-decoration:none" href="' + esc(dlUrl([n], false)) + '" download>' + svg('download', 14) + '&nbsp;Download</a>',
             onKey: function (e) {
                 if (idx >= 0 && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) { e.preventDefault(); step(e.key === 'ArrowRight' ? 1 : -1); }
                 if (e.key === 'F3') { e.preventDefault(); d.close(); }
@@ -771,15 +853,98 @@ var FBX = (function () {
             for (var i = 0; i < S.view.length; i++) if (S.view[i] === nx) setCur(i + (S.path ? 1 : 0));
             view(nx);
         }
-        if (kind === 'text') {
-            api('read_text', { loc: S.loc.id, path: S.path, name: n, mode: 'view' }).then(function (r) {
-                var box = document.getElementById('fbx-vt');
-                if (!box) return;
-                if (!r.ok) { box.innerHTML = '<div style="text-align:center"><div>' + esc(r.error) + '</div><div class="fbx-hint" style="margin-top:8px">Use Download to open it on your computer.</div></div>'; return; }
-                box.innerHTML = '<pre></pre>';
-                box.firstChild.textContent = r.file.text;
+        if (kind === 'text') textView(n);
+    }
+    // a file that is not a picture, video, sound or PDF: as text, as hex, or "text only" (the readable runs, like strings)
+    function textView(n) {
+        var loc = S.loc.id, path = S.path, PAGE = 65536;
+        var st = { bytes: [], size: 0, binary: false, text: null, textErr: '', mode: '' };
+        function box() { return document.getElementById('fbx-vt'); }
+        function setModes() {
+            var sw = document.getElementById('fbx-vmodes');
+            if (!sw) return;
+            sw.innerHTML = (st.binary ? [] : [['text', 'Text']]).concat([['hex', 'Hex'], ['strings', 'Text only']]).map(function (x) {
+                return '<button type="button" data-vm="' + x[0] + '" aria-pressed="' + (st.mode === x[0]) + '">' + x[1] + '</button>';
+            }).join('');
+        }
+        function loaded() { return st.bytes.reduce(function (a, b) { return a + b.length; }, 0); }
+        function more() {
+            var have = loaded();
+            return have < st.size ? '<div style="padding:8px;text-align:center"><button type="button" class="fbx-btn" data-more="1">Show more (' + fmtSize(have, false) + ' of ' + fmtSize(st.size, false) + ' shown)</button></div>' : '';
+        }
+        function hexText() {
+            var out = [], off = 0, h = '0123456789abcdef';
+            st.bytes.forEach(function (chunk) {
+                for (var i = 0; i < chunk.length; i += 16) {
+                    var line = ('0000000' + (off + i).toString(16)).slice(-8) + '  ', asc = '';
+                    for (var j = 0; j < 16; j++) {
+                        if (i + j < chunk.length) { var c = chunk[i + j]; line += h[c >> 4] + h[c & 15] + ' '; asc += c >= 32 && c < 127 ? String.fromCharCode(c) : '.'; }
+                        else line += '   ';
+                        if (j === 7) line += ' ';
+                    }
+                    out.push(line + ' |' + asc + '|');
+                }
+                off += chunk.length;
+            });
+            return out.join('\n');
+        }
+        function stringsText() {
+            // runs of 4 or more readable characters (ASCII, tabs), one per line
+            var out = [], cur = '';
+            st.bytes.forEach(function (chunk) {
+                for (var i = 0; i < chunk.length; i++) {
+                    var c = chunk[i];
+                    if ((c >= 32 && c < 127) || c === 9) cur += String.fromCharCode(c);
+                    else { if (cur.length >= 4) out.push(cur); cur = ''; }
+                }
+            });
+            if (cur.length >= 4) out.push(cur);
+            return out.length ? out.join('\n') : '(no readable text)';
+        }
+        function show() {
+            var b = box();
+            if (!b) return;
+            setModes();
+            if (st.mode === 'text') {
+                if (st.text === null) { b.innerHTML = '<div style="text-align:center"><div>' + esc(st.textErr) + '</div><div class="fbx-hint" style="margin-top:8px">Try Hex or Text only, or Download it.</div></div>'; return; }
+                b.innerHTML = '<pre></pre>';
+                b.firstChild.textContent = st.text;
+                return;
+            }
+            b.innerHTML = '<div style="flex:1;align-self:stretch;overflow:auto;background:#fff"><pre style="overflow:visible"></pre>' + more() + '</div>';
+            var pre = b.querySelector('pre');
+            pre.style.whiteSpace = st.mode === 'hex' ? 'pre' : 'pre-wrap';
+            pre.textContent = st.mode === 'hex' ? hexText() : stringsText();
+        }
+        function load() {
+            return api('read_bytes', { loc: loc, path: path, name: n, offset: loaded(), length: PAGE }).then(function (r) {
+                if (!r.ok) { var b = box(); if (b) b.innerHTML = '<div>' + esc(r.error) + '</div>'; return false; }
+                var bin = atob(r.bytes.data), a = new Uint8Array(bin.length);
+                for (var i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
+                if (!st.bytes.length) st.binary = r.bytes.binary;
+                st.bytes.push(a);
+                st.size = r.bytes.size;
+                return true;
             });
         }
+        var b0 = box();
+        b0.addEventListener('click', function (e) {
+            if (e.target.closest('[data-more]')) { load().then(show); }
+        });
+        document.getElementById('fbx-vmodes').addEventListener('click', function (e) {
+            var x = e.target.closest('[data-vm]');
+            if (x) { st.mode = x.getAttribute('data-vm'); show(); }
+        });
+        load().then(function (ok) {
+            if (!ok) return;
+            if (st.binary) { st.mode = 'hex'; show(); return; }
+            api('read_text', { loc: loc, path: path, name: n, mode: 'view' }).then(function (r) {
+                if (r.ok) st.text = r.file.text; else st.textErr = r.error;
+                st.mode = r.ok ? 'text' : 'hex';
+                if (!r.ok && /not a text/.test(r.error)) st.binary = true;
+                show();
+            });
+        });
     }
     function edit(name, isNew) {
         var load = isNew ? Promise.resolve({ ok: true, file: { text: '', mtime: null } }) : api('read_text', { loc: S.loc.id, path: S.path, name: name, mode: 'edit' });
@@ -1270,6 +1435,35 @@ var FBX = (function () {
             document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up);
         });
 
+        $('fbx-list').addEventListener('contextmenu', function (e) {
+            e.preventDefault();
+            var i = rowIndex(e.target);
+            if (i !== null && i >= 0) {
+                var it = itemAt(i);
+                if (it && !S.ticked[it.n] && tickedNames().length) { S.ticked = {}; render(it.n); }        // right-click on an unticked row: that row
+                else setCur(i);
+            }
+            ctxMenu(e.clientX, e.clientY, i === null || i < 0);         // below the rows: only what is for the folder (Paste)
+        });
+        var ctx = $('fbx-ctx');
+        ctx.addEventListener('click', function (e) { var b = e.target.closest('[data-ctx]'); if (b) { var c = b.getAttribute('data-ctx'); ctxClose(); cmd(c); } });
+        ctx.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+        ctx.addEventListener('keydown', function (e) {
+            var items = Array.prototype.slice.call(ctx.querySelectorAll('button')), i = items.indexOf(document.activeElement);
+            if (e.key === 'Escape') ctxClose();
+            else if (e.key === 'ArrowDown') items[(i + 1) % items.length].focus();
+            else if (e.key === 'ArrowUp') items[(i - 1 + items.length) % items.length].focus();
+            else if (e.key === 'Home') items[0].focus();
+            else if (e.key === 'End') items[items.length - 1].focus();
+            else if (e.key === 'Tab') ctxClose();
+            else return;
+            e.preventDefault(); e.stopPropagation();
+        });
+        document.addEventListener('mousedown', function (e) { if (!ctx.hidden && !ctx.contains(e.target)) ctx.hidden = true; }, true);
+        window.addEventListener('blur', function () { ctx.hidden = true; });
+        window.addEventListener('resize', function () { ctx.hidden = true; });
+        $('fbx-list').addEventListener('scroll', function () { ctx.hidden = true; });
+
         var panel = $('fbx-panel');
         panel.addEventListener('keydown', function (e) {
             if (e.target !== panel || modalStack.length) return;
@@ -1293,6 +1487,14 @@ var FBX = (function () {
                 render(curName());
             }
             else if ((e.ctrlKey || e.metaKey) && (k === 'r' || k === 'R')) refresh();
+            else if ((e.ctrlKey || e.metaKey) && (k === 'c' || k === 'C')) cmd('copyc');
+            else if ((e.ctrlKey || e.metaKey) && (k === 'x' || k === 'X')) cmd('cut');
+            else if ((e.ctrlKey || e.metaKey) && (k === 'v' || k === 'V')) cmd('paste');
+            else if (k === 'ContextMenu' || (k === 'F10' && e.shiftKey)) {
+                var row = $('fbx-grid').querySelectorAll('.fbx-row')[S.cur], rc = row && row.children[1] ? row.children[1].getBoundingClientRect() : $('fbx-list').getBoundingClientRect();
+                ctxMenu(rc.left + 30, rc.bottom);
+            }
+            else if (k === 'Escape' && S.clip) { S.clip = null; render(curName()); }
             else if (k === 'F2') cmd('rename');
             else if (k === 'F3') cmd('view');
             else if (k === 'F4') cmd('edit');
@@ -1403,7 +1605,7 @@ var FBX = (function () {
         if (as === S.as) return;
         if (S.uploads) return alertBox('Upload', 'Wait for the upload to finish first.');
         S.as = as;
-        S.back = []; S.fwd = []; S.ticked = {};
+        S.back = []; S.fwd = []; S.ticked = {}; S.clip = null;
         start(true);
     }
     function start(keepPlace) {

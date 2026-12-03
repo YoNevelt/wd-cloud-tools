@@ -72,6 +72,7 @@ head -c 200000 /dev/urandom > "$V/FbtShare/Docs/photo.jpg"
 printf '#!/bin/sh\necho hi\n' > "$V/FbtShare/Docs/run.sh"
 echo "tool" > "$V/FbtShare/Docs/tool"
 echo "zip" > "$V/FbtShare/Docs/archive.zip"
+head -c 100000 /dev/urandom > "$V/FbtShare/Docs/blob.dat"; printf 'HELLO-STRING-INSIDE' >> "$V/FbtShare/Docs/blob.dat"
 mkdir -p /srv/fbt-root && echo "a=1" > /srv/fbt-root/app.conf && chmod 600 /srv/fbt-root/app.conf
 echo "thumb" > "$V/FbtShare/.wdmc/x"
 echo "pub" > "$V/FbtPublic/public.txt"
@@ -121,6 +122,7 @@ check "fbtuser: .. refused" 'api $J.user "{\"action\":\"list\",\"loc\":\"s:FbtSh
 check "fbtuser: hidden .wdmc not listed" '! api $J.user "{\"action\":\"list\",\"loc\":\"s:FbtShare\",\"path\":\"\"}" | grep -q wdmc'
 check "fbtuser: volume refused" 'api $J.user "{\"action\":\"list\",\"loc\":\"v:HD_a2\",\"path\":\"\"}" | grep -q "not available"'
 check "download with resume (Range)" '[ "$(curl -s -b $J.user -H "Range: bytes=6-9" "$B/apps/filebrowser/dl.php?loc=s:FbtShare&path=&name=readme.txt")" = "from" ]'
+check "several as a tar: the exact size is sent first (the browser shows progress)" 'curl -s -b $J.user -D /tmp/fb-h -o /tmp/fb-t.tar "$B/apps/filebrowser/dl.php?loc=s:FbtShare&path=&names[]=Docs&names[]=readme.txt" && [ "$(sed -n "s/^Content-Length: *\([0-9]*\).*/\1/Ip" /tmp/fb-h)" = "$(stat -c %s /tmp/fb-t.tar)" ] && tar -tf /tmp/fb-t.tar | grep -q Docs/notes.txt'
 check "inline text is text/plain, nosniff" 'curl -s -b $J.user -D - -o /dev/null "$B/apps/filebrowser/dl.php?loc=s:FbtShare&path=&name=readme.txt&inline=1" | grep -qi "content-type: text/plain"'
 check "an .html file is never shown as a page" 'echo "<script>x</script>" > "$V/FbtPublic/a.html"; curl -s -b $J.user -D - -o /dev/null "$B/apps/filebrowser/dl.php?loc=s:FbtPublic&path=&name=a.html&inline=1" | grep -qi "content-type: text/plain"'
 check "users cannot work as someone else" 'api $J.user "{\"action\":\"whoami\",\"as\":\"fbtadmin\"}" | grep -q "Only administrators"'
@@ -145,6 +147,7 @@ if [ -n "${PW:-}" ] && [ -d "$PW/node_modules/playwright" ]; then
     check "copied by the background job" 'cmp -s "$V/FbtShare/readme.txt" "$V/FbtPublic/Music/readme.txt"'
     check "downloaded file is the same" 'cmp -s /tmp/fb-dl/readme.txt "$V/FbtShare/readme.txt"'
     check "downloaded several as a tar" 'tar -tf /tmp/fb-dl/several.tar | grep -q "Docs/notes.txt"'
+    check "Ctrl+C / Ctrl+V copied notes.txt; Ctrl+X / Ctrl+V moved archive.zip" '[ -f "$V/FbtPublic/notes.txt" ] && [ -f "$V/FbtShare/Docs/notes.txt" ] && [ -f "$V/FbtPublic/archive.zip" ] && [ ! -e "$V/FbtShare/Docs/archive.zip" ]'
     check "edited text saved" 'grep -q "edited in the browser" "$V/FbtShare/Docs/notes.txt"'
     check "settings saved per user" 'grep -q "\"owner\":false" "$DATA/users/fbtadmin.json"'
 else

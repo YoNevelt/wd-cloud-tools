@@ -63,7 +63,18 @@ if ($names) {
     header('Cache-Control: no-store');
     while (ob_get_level()) ob_end_flush();
     $admin = fb_user_is_admin($user);
-    foreach ($names as $n) fb_tar_add($dir . '/' . $n, $n, $admin);
+    // list everything first, so the exact size is known: the browser then shows the total and the time left.
+    // Nothing is written on the NAS - the tar is made while it downloads; cancelling the download stops it.
+    $list = array();
+    $total = 0;
+    $ok = true;
+    foreach ($names as $n) if ($ok) $ok = fb_tar_collect($dir . '/' . $n, $n, $admin, $list, $total);
+    if ($ok) {
+        header('Content-Length: ' . ($total + 1024));
+        foreach ($list as $e) fb_tar_send($e);
+    } else {
+        foreach ($names as $n) fb_tar_add($dir . '/' . $n, $n, $admin);       // very many files: without a size
+    }
     echo str_repeat("\0", 1024);
     exit;
 }
@@ -93,6 +104,61 @@ function fb_tar_long($kind, $s)
     $d = $s . "\0";
     echo fb_tar_header('././@LongLink', $kind, strlen($d), 0, 0644, '');
     echo str_pad($d, (int)ceil(strlen($d) / 512) * 512, "\0");
+}
+
+// bytes a GNU long name or link entry takes
+function fb_tar_long_size($s)
+{
+    return strlen($s) > 100 ? 512 + (int)ceil((strlen($s) + 1) / 512) * 512 : 0;
+}
+
+// what goes into the tar, and its size; false when there are too many entries to keep in memory
+function fb_tar_collect($p, $name, $admin, &$list, &$total)
+{
+    if (count($list) >= 200000) return false;
+    if (!$admin && fb_is_vetoed(basename($p))) return true;
+    $l = @lstat($p);
+    if ($l === false) return true;
+    $t = $l['mode'] & 0170000;
+    if ($t === 0120000) {
+        $e = array('k' => '2', 'n' => $name, 'link' => (string)@readlink($p), 'm' => $l['mtime'], 'mode' => 0777, 's' => 0);
+    } elseif ($t === 0040000) {
+        $e = array('k' => '5', 'n' => $name . '/', 'link' => '', 'm' => $l['mtime'], 'mode' => $l['mode'], 's' => 0);
+    } elseif ($t === 0100000) {
+        $e = array('k' => '0', 'n' => $name, 'p' => $p, 'link' => '', 'm' => $l['mtime'], 'mode' => $l['mode'], 's' => $l['size']);
+    } else {
+        return true;                                    // devices, pipes, sockets: left out
+    }
+    $list[] = $e;
+    $total += fb_tar_long_size($e['n']) + fb_tar_long_size($e['link']) + 512 + (int)ceil($e['s'] / 512) * 512;
+    if ($e['k'] === '5') {
+        $d = @scandir($p);
+        if ($d) foreach ($d as $n) if ($n !== '.' && $n !== '..' && !fb_tar_collect($p . '/' . $n, $name . '/' . $n, $admin, $list, $total)) return false;
+    }
+    return true;
+}
+
+// one entry, exactly as counted: a file that changed size meanwhile is cut or padded
+function fb_tar_send($e)
+{
+    if (connection_aborted()) exit;
+    if (strlen($e['n']) > 100) fb_tar_long('L', $e['n']);
+    if (strlen($e['link']) > 100) fb_tar_long('K', $e['link']);
+    echo fb_tar_header($e['n'], $e['k'], $e['s'], $e['m'], $e['mode'], $e['link']);
+    if ($e['k'] !== '0') return;
+    $left = $e['s'];
+    $fh = @fopen($e['p'], 'rb');
+    while ($fh && $left > 0) {
+        $b = fread($fh, (int)min(262144, $left));
+        if ($b === false || $b === '') break;
+        echo $b;
+        $left -= strlen($b);
+        flush();
+        if (connection_aborted()) exit;
+    }
+    if ($fh) fclose($fh);
+    if ($left > 0) echo str_repeat("\0", $left);
+    if ($e['s'] % 512) echo str_repeat("\0", 512 - $e['s'] % 512);
 }
 
 function fb_tar_add($p, $name, $admin)

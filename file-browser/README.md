@@ -70,6 +70,12 @@ scrolls sideways; Floating and Full screen show the columns you chose. Click a h
 
 Commands work on the ticked items, or on the current row when nothing is ticked.
 
+**Right-click** (or the Menu key, Shift+F10) opens the File Browser's own menu instead of the browser's: View,
+Edit · Cut, Copy, Paste · Copy to..., Move to... · Delete, Rename · Properties - only what can be done right
+there. Right-clicking below the rows offers Paste. **Ctrl+C / Ctrl+X / Ctrl+V** copy or cut the ticked items
+(or the current one) and paste them into another folder; cut items are shown dimmed until they are pasted, and
+the status bar shows what is waiting. Esc empties the clipboard.
+
 A **double-click** on a file views it (or downloads or ticks it - see Panel settings); it never opens a new
 browser tab. Hold **Shift** and the row under the mouse shows as a link; **Shift+click** opens the file (or
 folder) in a new tab.
@@ -102,8 +108,10 @@ a folder. Other users see the same information without changing it.
 
 ### View and edit
 
-F3 shows text files (up to 2 MB), pictures, audio, video and PDFs; Left/Right step through the pictures and
-media in the folder. Anything else can be downloaded.
+F3 shows pictures, audio, video and PDFs (Left/Right step through the pictures and media in the folder). Any
+other file is shown as **Text** (up to 2 MB), **Hex** (offset, bytes, characters) or **Text only** (the
+readable runs of characters, like `strings`) - switch with the buttons next to its name; a file that is not
+text opens in Hex. Hex and Text only show 64 KB at a time, with **Show more**.
 
 F4 edits a text file of up to 1 MB in the browser. Ctrl+S saves. If the file was changed by someone else in
 the meantime, the app says so instead of overwriting it.
@@ -124,7 +132,11 @@ the upload finishes; a cut-off upload leaves only a hidden part file, which **St
 and the app clears away within a day otherwise.
 
 **Download**: one file downloads as it is (and can be resumed). Several ticked items, or a folder, come as
-one `.tar` file made on the fly (no copy on the NAS; Windows 11, macOS and Linux open `.tar` files).
+one `.tar` file that is made while it downloads: nothing is written on the NAS (no temporary copy, so no free
+space is needed and nothing is left behind), the download starts at once, and the browser shows the exact
+size and the time left, because the app adds up the size first. Cancel it in the browser's downloads and the
+NAS stops. It is not compressed (`.tar.gz`): photos, videos and music are compressed already, and gzip on the
+NAS's ARM processor would usually be slower than a home network. Windows 11, macOS and Linux open `.tar` files.
 
 ### Window
 

@@ -722,6 +722,31 @@ function fb_read_text($user, $locId, $rel, $name, $max, &$error)
     return array('text' => $s, 'mtime' => filemtime($p), 'size' => $size, 'writable' => $loc['access'] === 'rw');
 }
 
+// a piece of any file, for the hex and "text only" views (at most 256 KB at a time)
+function fb_read_bytes($user, $locId, $rel, $name, $offset, $length, &$error)
+{
+    $loc = null;
+    $dir = fb_resolve($user, $locId, $rel, $error, $loc);
+    if ($dir === null) return null;
+    $p = fb_child($user, $dir, $name, $loc, $error);
+    if ($p === null) return null;
+    if (!is_file($p)) { $error = 'Not a file.'; return null; }
+    $size = filesize($p);
+    $offset = max(0, (int)$offset);
+    $length = max(0, min(262144, (int)$length));
+    $fh = @fopen($p, 'rb');
+    if (!$fh) { $error = 'The file cannot be read.'; return null; }
+    $data = '';
+    if ($offset > 0) fseek($fh, $offset);
+    while (strlen($data) < $length && !feof($fh)) {
+        $b = fread($fh, $length - strlen($data));
+        if ($b === false || $b === '') break;
+        $data .= $b;
+    }
+    fclose($fh);
+    return array('size' => $size, 'offset' => $offset, 'data' => base64_encode($data), 'binary' => fb_is_binary(substr($data, 0, 65536)));
+}
+
 // Latin-1 text shown as UTF-8
 function utf8_encode_fallback($s)
 {
@@ -1163,19 +1188,19 @@ function fb_job_start($user, $in, &$error)
 // The NAS's PHP is built without some (fnmatch), so the page warns administrators about any that are missing.
 function fb_needed_functions()
 {
-    return preg_split('/\s+/', trim('array_keys array_map array_merge array_pop array_replace_recursive array_unique array_unshift array_values  '
-        . 'basename bin2hex ceil chgrp chmod chown chr clearstatcache closedir connection_aborted count crypt decoct  '
-        . 'define defined dirname disk_free_space disk_total_space error_get_last escapeshellarg exec explode fclose feof  '
-        . 'file file_exists file_get_contents file_put_contents filemtime filesize floor flush fopen fread fseek fwrite  '
-        . 'getenv gethostname getmypid glob gmdate hash hash_equals header headers_sent htmlspecialchars  '
-        . 'http_response_code ignore_user_abort implode in_array ini_get ini_set is_array is_dir is_executable is_file  '
-        . 'is_int is_link is_scalar is_string is_uploaded_file json_decode json_encode lchgrp lchown lstat ltrim max  '
-        . 'microtime min mkdir mt_rand natcasesort ob_end_flush ob_get_level octdec opendir ord parse_url pathinfo pow  '
-        . 'preg_match preg_match_all preg_quote preg_replace preg_split random_bytes rawurlencode readdir readlink realpath  '
-        . 'register_shutdown_function rename rmdir round rtrim scandir session_name session_start session_status  '
-        . 'set_time_limit setcookie sleep sort stat str_ireplace str_pad str_repeat str_replace strcasecmp  '
-        . 'stream_copy_to_stream strlen strpos strrpos strtolower substr substr_replace symlink time touch trim ucfirst  '
-        . 'uksort unlink usort'));
+    return preg_split('/\s+/', trim('array_keys array_map array_merge array_pop array_replace_recursive array_unique array_unshift array_values '
+        . 'base64_encode basename bin2hex ceil chgrp chmod chown chr clearstatcache closedir connection_aborted count '
+        . 'crypt decoct define defined dirname disk_free_space disk_total_space error_get_last escapeshellarg exec '
+        . 'explode fclose feof file file_exists file_get_contents file_put_contents filemtime filesize floor flush fopen '
+        . 'fread fseek fwrite getenv gethostname getmypid glob gmdate hash hash_equals header headers_sent '
+        . 'htmlspecialchars http_response_code ignore_user_abort implode in_array ini_get ini_set is_array is_dir '
+        . 'is_executable is_file is_int is_link is_scalar is_string is_uploaded_file json_decode json_encode lchgrp '
+        . 'lchown lstat ltrim max microtime min mkdir mt_rand natcasesort ob_end_flush ob_get_level octdec opendir ord '
+        . 'parse_url pathinfo pow preg_match preg_match_all preg_quote preg_replace preg_split random_bytes rawurlencode '
+        . 'readdir readlink realpath register_shutdown_function rename rmdir round rtrim scandir session_name '
+        . 'session_start session_status set_time_limit setcookie sleep sort stat str_ireplace str_pad str_repeat '
+        . 'str_replace strcasecmp stream_copy_to_stream strlen strpos strrpos strtolower substr substr_replace symlink '
+        . 'time touch trim ucfirst uksort unlink usort'));
 }
 
 function fb_missing_functions()

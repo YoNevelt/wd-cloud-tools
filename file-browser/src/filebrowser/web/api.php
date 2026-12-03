@@ -124,6 +124,11 @@ switch ($action) {
         if ($r === null) fb_fail($error);
         fb_reply(array('ok' => true, 'file' => $r));
 
+    case 'read_bytes':
+        $r = fb_read_bytes($user, $s('loc'), $s('path'), $s('name'), isset($in['offset']) ? $in['offset'] : 0, isset($in['length']) ? $in['length'] : 65536, $error);
+        if ($r === null) fb_fail($error);
+        fb_reply(array('ok' => true, 'bytes' => $r));
+
     case 'save_text':
         $t = fb_save_text($user, $s('loc'), $s('path'), $s('name'), isset($in['text']) && is_string($in['text']) ? $in['text'] : null,
             isset($in['mtime']) && $in['mtime'] !== null ? (int)$in['mtime'] : null, $error);
