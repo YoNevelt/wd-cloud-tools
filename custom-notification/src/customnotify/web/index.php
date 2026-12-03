@@ -38,6 +38,25 @@ $cn_denied = cn_check_admin($cn_user);
 #cnf .cnf_spin { display: inline-block; width: 12px; height: 12px; border: 2px solid #ccc; border-top-color: #1aa3e8; border-radius: 50%;
     animation: cnfspin 0.9s linear infinite; vertical-align: -2px; margin-right: 6px; }
 #cnf pre.cnf_preview { background: #f6f6f6; border: 1px solid #ddd; padding: 8px; font-size: 12px; white-space: pre-wrap; word-break: break-all; margin: 6px 0 0 0; }
+#cnf .cnf_mainrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 0; }
+#cnf .cnf_mainrow .cnf_swlabel { color: #85939c; font-size: 15px; margin-right: 14px; }
+#cnf .cnf_mainrow .cnf_swbox { min-width: 70px; height: 30px; position: relative; display: inline-flex; align-items: center; margin-right: 26px; }
+#cnf .cnf_note { margin-top: 10px; padding-top: 8px; border-top: 1px solid #e3e3e3; }
+#cnf label.cnf_own_sw { display: inline-flex; align-items: center; cursor: pointer; user-select: none; }
+#cnf label.cnf_own_sw input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+#cnf label.cnf_own_sw span { display: inline-block; width: 58px; height: 24px; border-radius: 12px; background: #b9c2c8; color: #fff;
+    font-size: 11px; font-weight: bold; line-height: 24px; text-align: right; padding: 0 8px; box-sizing: border-box; position: relative; transition: background .15s; }
+#cnf label.cnf_own_sw span:before { content: ''; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left .15s; }
+#cnf label.cnf_own_sw span:after { content: 'OFF'; }
+#cnf label.cnf_own_sw input:checked + span { background: #1aa3e8; text-align: left; }
+#cnf label.cnf_own_sw input:checked + span:before { left: 37px; }
+#cnf label.cnf_own_sw input:checked + span:after { content: 'ON'; }
+#cnf table.cnf_smsform { width: 100%; border-collapse: collapse; margin-top: 6px; }
+#cnf table.cnf_smsform td { padding: 5px 8px 5px 0; vertical-align: middle; }
+#cnf table.cnf_smsform td.cnf_l { width: 200px; color: #85939c; }
+#cnf table.cnf_smsform td.cnf_a { width: 130px; }
+#cnf table.cnf_smsform td.cnf_a input { width: 120px; padding: 4px; border: 1px solid #ccc; }
+#cnf table.cnf_smsform th { text-align: left; color: #999; font-weight: normal; font-size: 12px; padding: 0 8px 2px 0; }
 @keyframes cnfspin { to { transform: rotate(360deg); } }
 </style>
 
@@ -54,18 +73,40 @@ $cn_denied = cn_check_admin($cn_user);
 <?php else: ?>
 
 <fieldset class="cnf_box field_top">
-    <legend>Send NAS alerts with</legend>
-    <label class="cnf_radio"><input type="radio" name="cnf_mode" value="telegram"> Telegram</label>
-    <label class="cnf_radio"><input type="radio" name="cnf_mode" value="custom"> Custom web service</label>
-    <label class="cnf_radio"><input type="radio" name="cnf_mode" value="sms"> SMS provider</label>
-    <div style="margin-top:8px;"><label style="cursor:pointer;"><input type="checkbox" id="cnf_enabled"> Send alerts</label>
-        <span class="cnf_hint">(the SMS switch under Settings &gt; Notifications - nothing is sent while it is off)</span></div>
+    <legend>Send NAS alerts</legend>
+    <div class="cnf_mainrow">
+        <span class="cnf_swlabel">Notification service</span>
+        <span class="cnf_swbox"><input id="cnf_enabled" name="cnf_enabled" class="onoffswitch" type="checkbox" value="true"
+            style="position: absolute; z-index: -1; visibility: hidden;"></span>
+        <label class="cnf_radio"><input type="radio" name="cnf_mode" value="sms"> SMS (built-in)</label>
+        <label class="cnf_radio"><input type="radio" name="cnf_mode" value="telegram"> Telegram</label>
+        <label class="cnf_radio"><input type="radio" name="cnf_mode" value="custom"> Custom</label>
+    </div>
     <div class="cnf_status" id="cnf_status" style="margin-top:8px;">&nbsp;</div>
+    <div class="cnf_hint cnf_note" id="cnf_note"></div>
 </fieldset>
 
 <fieldset class="cnf_box" id="cnf_sms_box">
-    <legend>SMS provider</legend>
-    <div class="cnf_status" id="cnf_sms_info"></div>
+    <legend>SMS (built-in)</legend>
+    <div class="cnf_hint" id="cnf_sms_info"></div>
+    <table class="cnf_smsform">
+        <tr><th></th><th>Parameter name</th><th>Value</th></tr>
+        <tr><td class="cnf_l">SMS service provider*</td><td class="cnf_a"></td><td><input type="text" id="cnf_sm_name" class="cnf_wide" maxlength="64"></td></tr>
+        <tr><td class="cnf_l">URL*</td><td class="cnf_a"></td><td><input type="text" id="cnf_sm_url" class="cnf_wide cnf_mono" maxlength="480"></td></tr>
+        <tr><td class="cnf_l">Replace space character with</td><td class="cnf_a"></td><td><input type="text" id="cnf_sm_space" class="cnf_mono" maxlength="8" style="width:80px;padding:5px;border:1px solid #ccc;"></td></tr>
+        <tr><td class="cnf_l">Phone number1*</td><td class="cnf_a"><input type="text" id="cnf_sm_phone_arg" class="cnf_mono"></td><td><input type="text" id="cnf_sm_phone1" class="cnf_wide cnf_mono" placeholder="with country code, digits only: 447700900123"></td></tr>
+        <tr><td class="cnf_l">Phone number2</td><td class="cnf_a"><span class="cnf_hint" id="cnf_sm_phone_arg2"></span></td><td><input type="text" id="cnf_sm_phone2" class="cnf_wide cnf_mono"></td></tr>
+        <tr><td class="cnf_l">User Name</td><td class="cnf_a"><input type="text" id="cnf_sm_user_arg" class="cnf_mono"></td><td><input type="text" id="cnf_sm_user" class="cnf_wide" maxlength="256" autocomplete="off"></td></tr>
+        <tr><td class="cnf_l">Password</td><td class="cnf_a"><input type="text" id="cnf_sm_pass_arg" class="cnf_mono"></td><td><input type="password" id="cnf_sm_pass" class="cnf_wide" maxlength="256" autocomplete="new-password" style="width:calc(100% - 60px);">
+            <label class="cnf_hint" style="cursor:pointer;"><input type="checkbox" id="cnf_sm_show"> show</label></td></tr>
+        <tr><td class="cnf_l">Other</td><td class="cnf_a"><input type="text" class="cnf_mono cnf_sm_oarg" data-i="0"></td><td><input type="text" class="cnf_wide cnf_sm_oval" data-i="0" maxlength="256"></td></tr>
+        <tr><td class="cnf_l">Other</td><td class="cnf_a"><input type="text" class="cnf_mono cnf_sm_oarg" data-i="1"></td><td><input type="text" class="cnf_wide cnf_sm_oval" data-i="1" maxlength="256"></td></tr>
+        <tr><td class="cnf_l">Other</td><td class="cnf_a"><input type="text" class="cnf_mono cnf_sm_oarg" data-i="2"></td><td><input type="text" class="cnf_wide cnf_sm_oval" data-i="2" maxlength="256"></td></tr>
+        <tr><td class="cnf_l">Message text*</td><td class="cnf_a"><input type="text" id="cnf_sm_text_arg" class="cnf_mono"></td><td class="cnf_hint">the alert</td></tr>
+    </table>
+    <div class="cnf_hint" style="margin-top:6px;">The same fields as the dashboard's SMS form (Settings &gt; Notifications &gt; SMS), with the
+        parameter names the provider expects. A field with no parameter name is not used and not shown in the dashboard's form.
+        "Send test" sends a real SMS.</div>
 </fieldset>
 
 <fieldset class="cnf_box" id="cnf_tg_box">
@@ -146,9 +187,6 @@ $cn_denied = cn_check_admin($cn_user);
     <div class="cnf_hint" style="margin-top:6px;">"Send test" sends the same request as the NAS, with the settings on the page
         (even unsaved), and shows the service's answer. "Send a test through the NAS" makes the NAS's own sender send its test
         message with the saved settings, exactly like an alert - it does not report the answer, so check that it arrived.</div>
-    <div class="cnf_hint cnf_warn" id="cnf_formnote" style="margin-top:6px;">After saving Telegram or Custom here, don't press Save in
-        the dashboard's SMS settings - it would rebuild the settings from its own fields. Its Test SMS button refuses these
-        settings; use the test buttons here.</div>
 </div>
 
 <fieldset class="cnf_box" style="margin-top:22px;">
@@ -201,10 +239,34 @@ var CNF = {
     },
     mode: function () { return $('input[name=cnf_mode]:checked').val() || 'sms'; },
 
+    // the ON/OFF switch: the dashboard's own one when the page runs inside it, else a look-alike
+    sw: {
+        nas: false,
+        init: function () {
+            if (typeof init_switch === 'function' && typeof getSwitch === 'function' && typeof setSwitch === 'function') {
+                init_switch();
+                CNF.sw.nas = true;
+            } else {
+                var i = $('#cnf_enabled').removeAttr('style');
+                i.wrap('<label class="cnf_own_sw"></label>').after('<span></span>');
+            }
+        },
+        get: function () { return CNF.sw.nas ? getSwitch('#cnf_enabled') == 1 : $('#cnf_enabled').is(':checked'); },
+        set: function (on) { if (CNF.sw.nas) setSwitch('#cnf_enabled', on ? 1 : 0); else $('#cnf_enabled').prop('checked', on); }
+    },
+
     form: function () {
         return {
             mode: CNF.mode(),
-            enabled: $('#cnf_enabled').is(':checked'),
+            enabled: CNF.sw.get(),
+            sms: { name: $.trim($('#cnf_sm_name').val()), url: $.trim($('#cnf_sm_url').val()), space: $('#cnf_sm_space').val(),
+                phone_arg: $.trim($('#cnf_sm_phone_arg').val()), phone1: $.trim($('#cnf_sm_phone1').val()), phone2: $.trim($('#cnf_sm_phone2').val()),
+                user_arg: $.trim($('#cnf_sm_user_arg').val()), user: $('#cnf_sm_user').val(),
+                pass_arg: $.trim($('#cnf_sm_pass_arg').val()), pass: $('#cnf_sm_pass').val(),
+                others: $('input.cnf_sm_oarg').map(function () {
+                    return { arg: $.trim(this.value), val: $('input.cnf_sm_oval[data-i=' + $(this).attr('data-i') + ']').val() };
+                }).get(),
+                text_arg: $.trim($('#cnf_sm_text_arg').val()) },
             telegram: { token: $.trim($('#cnf_tg_token').val()), chat1: $.trim($('#cnf_tg_chat1').val()), chat2: $.trim($('#cnf_tg_chat2').val()),
                 silent: $('#cnf_tg_silent').is(':checked') },
             custom: { url: $.trim($('#cnf_cu_url').val()), args1: $('#cnf_cu_args1').val(), args2: $('#cnf_cu_args2').val(), space: $('#cnf_cu_space').val() }
@@ -212,7 +274,17 @@ var CNF = {
     },
     fillForm: function (s) {
         $('input[name=cnf_mode][value=' + s.mode + ']').prop('checked', true);
-        $('#cnf_enabled').prop('checked', !!s.enabled);
+        CNF.sw.set(!!s.enabled);
+        var m = s.sms;
+        $('#cnf_sm_name').val(m.name); $('#cnf_sm_url').val(m.url); $('#cnf_sm_space').val(m.space);
+        $('#cnf_sm_phone_arg').val(m.phone_arg); $('#cnf_sm_phone1').val(m.phone1); $('#cnf_sm_phone2').val(m.phone2);
+        $('#cnf_sm_user_arg').val(m.user_arg); $('#cnf_sm_user').val(m.user);
+        $('#cnf_sm_pass_arg').val(m.pass_arg); $('#cnf_sm_pass').val(m.pass);
+        $('input.cnf_sm_oarg').each(function () {
+            var o = m.others[+$(this).attr('data-i')] || { arg: '', val: '' };
+            this.value = o.arg; $('input.cnf_sm_oval[data-i=' + $(this).attr('data-i') + ']').val(o.val);
+        });
+        $('#cnf_sm_text_arg').val(m.text_arg);
         $('#cnf_tg_token').val(s.telegram.token);
         $('#cnf_tg_chat1').val(s.telegram.chat1);
         $('#cnf_tg_chat2').val(s.telegram.chat2);
@@ -249,7 +321,20 @@ var CNF = {
             if (f.custom.args2) args.push(f.custom.args2);
             space = f.custom.space;
         } else {
-            return '';
+            var m = f.sms;
+            url = m.url || 'https://...';
+            $.each([m.phone1, m.phone2], function (i, phone) {
+                if (!phone) return;
+                var a = [];
+                if (m.user_arg) a.push(m.user_arg + '=' + m.user);
+                if (m.pass_arg) a.push(m.pass_arg + '=' + (m.pass ? '***' : ''));
+                $.each(m.others, function (j, o) { if (o.arg) a.push(o.arg + '=' + o.val); });
+                a.push(m.phone_arg + '=' + phone);
+                a.push(m.text_arg + '=');
+                args.push(a.join('&'));
+            });
+            if (!args.length) args.push('(enter a phone number)');
+            space = m.space === '' ? ' ' : m.space;
         }
         var alert = ('"Volume_1" Has Degraded.\nYour ' + host).split(/ +/).join(space);
         var out = '';
@@ -263,8 +348,10 @@ var CNF = {
         $('#cnf_sms_box').toggle(m === 'sms');
         $('#cnf_tg_box').toggle(m === 'telegram');
         $('#cnf_cu_box').toggle(m === 'custom');
-        $('#cnf_preview_box, #cnf_formnote').toggle(m !== 'sms');
-        $('#cnf_test').prop('disabled', m === 'sms');
+        $('#cnf_note').text(m === 'sms'
+            ? 'Note: using the built-in SMS configuration format, you can use the Settings/Notifications/SMS as well.'
+            : 'Note: do not edit the configuration via the Settings/Notifications/SMS. Its on/off switch rewrites the configuration too - use the switch here.');
+        $('#cnf_sm_phone_arg2').text($('#cnf_sm_phone_arg').val() ? '(' + $('#cnf_sm_phone_arg').val() + ')' : '');
         $('#cnf_preview').text(CNF.preview());
     },
 
@@ -273,21 +360,17 @@ var CNF = {
         var s = st.settings, now;
         if (!st.file) now = '<span class="cnf_warn">The NAS has no SMS settings yet.</span> Saving here creates them.';
         else if (s.mode === 'telegram') now = 'In use: <b>Telegram</b>, ' + (s.telegram.chat2 ? 'two chats' : 'one chat') + (s.telegram.silent ? ', silent' : '') + '.';
-        else if (s.mode === 'custom') now = 'In use: <b>your custom web service</b>.';
-        else if (st.provider) now = 'In use: the SMS provider <b>' + CNF.esc(st.provider) + '</b>' + (st.provider_host ? ' (' + CNF.esc(st.provider_host) + ')' : '') + '.';
-        else now = 'No SMS provider is set up.';
-        if (st.file) now += ' Alerts are <b>' + (s.enabled ? 'on' : 'off') + '</b>.';
-        if (st.file && !s.enabled) now += ' <span class="cnf_warn">Nothing is sent while alerts are off.</span>';
+        else if (s.mode === 'custom') now = 'In use: <b>Custom</b>.';
+        else if (st.provider) now = 'In use: <b>SMS (built-in)</b>, provider <b>' + CNF.esc(st.provider) + '</b>' + (st.provider_host ? ' (' + CNF.esc(st.provider_host) + ')' : '') + '.';
+        else now = 'In use: <b>SMS (built-in)</b>, no provider set up yet.';
+        if (st.file) now += ' Notification service <b>' + (s.enabled ? 'ON' : 'OFF') + '</b>.';
+        if (st.file && !s.enabled) now += ' <span class="cnf_warn">Nothing is sent while it is off.</span>';
         if (st.file && st.config_file && !st.in_sync) now += '<br><span class="cnf_warn">The settings kept across restarts (/usr/local/config) differ from the ones in use - press Save to write both.</span>';
         if (st.file && !st.config_file) now += '<br><span class="cnf_warn">/usr/local/config/sms_conf.xml was not found: the settings may not survive a restart.</span>';
         $('#cnf_status').html(now);
-        var info;
-        if (s.mode === 'sms') info = st.provider ? 'The SMS provider <b>' + CNF.esc(st.provider) + '</b> is set up in the dashboard (Settings &gt; Notifications &gt; SMS). Save here only switches alerts on or off.'
-            : 'No SMS provider is set up. Set one up in the dashboard under Settings &gt; Notifications &gt; SMS.';
-        else if (st.backup) info = 'Saving goes back to the SMS provider <b>' + CNF.esc(st.backup.provider || '(unnamed)') + '</b> - its settings as they were on '
-            + CNF.esc(st.backup.date) + ', before this app changed them.';
-        else info = '<span class="cnf_warn">There are no SMS provider settings to go back to.</span> Set up a provider in the dashboard under Settings &gt; Notifications &gt; SMS (it replaces the settings made here).';
-        $('#cnf_sms_info').html(info);
+        var from = { current: 'The settings in use now.', copy: 'Filled in from the SMS settings kept when Telegram / Custom replaced them. Save to use them again.',
+            example: 'An example - enter your SMS provider\'s details.' };
+        $('#cnf_sms_info').text(s.mode === 'sms' && st.sms_from === 'current' ? from.current : from[st.sms_from]);
         $('#cnf_log').text(st.log || '(empty)');
         var log = document.getElementById('cnf_log');
         log.scrollTop = log.scrollHeight;
@@ -345,8 +428,11 @@ var CNF = {
     init: function () {
         $.each(CNF.presets, function (k, p) { $('<option>').val(k).text(p.label).appendTo('#cnf_cu_preset'); });
         $('<option value="">(your own)</option>').appendTo('#cnf_cu_preset');
+        CNF.sw.init();
         CNF.reload(true);
         $('#cnf').on('click keydown input change', function () { CNF.touch(); });
+        $('#cnf_sms_box input').on('input change', function () { CNF.showMode(); });
+        $('#cnf_sm_show').on('change', function () { $('#cnf_sm_pass').attr('type', this.checked ? 'text' : 'password'); });
         $('input[name=cnf_mode]').on('change', CNF.showMode);
         $('#cnf_tg_box input, #cnf_cu_box input, #cnf_cu_space').on('input change', function () { $('#cnf_preview').text(CNF.preview()); });
         $('#cnf_cu_url, #cnf_cu_args1, #cnf_cu_args2').on('input', function () { $('#cnf_cu_preset').val(''); });
@@ -366,6 +452,7 @@ var CNF = {
             });
         });
         $('#cnf_test').on('click', function () {
+            if (CNF.mode() === 'sms' && !window.confirm('This sends a real SMS through your provider (it may cost). Send it?')) return;
             CNF.busy(true, 'Sending a test...');
             CNF.call('test', { settings: CNF.form() }, function (r) {
                 CNF.busy(false);

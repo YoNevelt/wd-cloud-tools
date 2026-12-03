@@ -95,13 +95,70 @@ $cfg = $P['config'];
 $e = ''; $msg = '';
 $TOKEN = '123456789:AAHabcdefghijklmnopqrstuvwxyz012345';
 
+echo "the built-in SMS format\n";
+$wdTemplate = <<<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<smsinfo version="0.0">
+  <common>
+    <sms_enable>1</sms_enable>
+    <station_conunt>1</station_conunt>
+    <using_station>SMS provider</using_station>
+    <proxy_enable>0</proxy_enable>
+    <proxy_url/>
+    <url_arg1></url_arg1>
+    <url_arg2></url_arg2>
+  </common>
+  <station>
+    <item item_name="SMS provider">
+      <url>https://api.smsprovider.com</url>
+      <special_char> </special_char>
+      <username arg_name="user"></username>
+      <password arg_name="password"></password>
+      <other1 arg_name="api_id"></other1>
+      <country_code1/>
+      <phone_number1 arg_name="to"></phone_number1>
+      <country_code2/>
+      <phone_number2 arg_name="to"></phone_number2>
+      <text arg_name="text"/>
+    </item>
+  </station>
+</smsinfo>
+
+XML;
+ok(cn_sms_xml(cn_sms_defaults(), true, '0', '') === $wdTemplate, 'the default settings give exactly the dashboard\'s format');
+
 echo "reading the NAS's settings\n";
 $st = cn_state();
-ok($st['settings']['mode'] === 'sms' && $st['provider'] === 'Clickatell' && $st['provider_host'] === 'api.clickatell.com', 'SMS provider recognised');
-ok($st['settings']['enabled'] && $st['in_sync'], 'alerts on, both files the same');
-ok(strpos(json_encode(cn_status()), 'SECRET') === false, 'the page is not given the provider\'s user name or password');
+$m = $st['settings']['sms'];
+ok($st['settings']['mode'] === 'sms' && $st['provider'] === 'Clickatell' && $st['provider_host'] === 'api.clickatell.com' && $st['sms_from'] === 'current', 'SMS (built-in) recognised');
+ok($st['settings']['enabled'] && $st['in_sync'], 'notification service on, both files the same');
+ok($m['name'] === 'Clickatell' && $m['url'] === 'https://api.clickatell.com/http/sendmsg' && $m['space'] === '+', 'provider, URL, space');
+ok($m['phone_arg'] === 'to' && $m['phone1'] === '447700900123' && $m['phone2'] === '', 'phone with its country code: ' . $m['phone1']);
+ok($m['user_arg'] === 'user' && $m['user'] === 'SECRETUSER' && $m['pass_arg'] === 'password' && $m['pass'] === 'SECRETPW', 'user name and password');
+ok($m['others'][0] === array('arg' => 'api_id', 'val' => '123') && $m['others'][1]['arg'] === '' && $m['text_arg'] === 'text', 'other parameter and text');
 
 echo "checking settings\n";
+$smsIn = array('mode' => 'sms', 'enabled' => true, 'sms' => array('name' => 'MySMS', 'url' => 'https://api.mysms.example/send', 'space' => '',
+    'phone_arg' => 'to', 'phone1' => '447700900123', 'phone2' => '447700900456', 'user_arg' => 'user', 'user' => 'me',
+    'pass_arg' => 'password', 'pass' => 'S3cret-pw', 'others' => array(array('arg' => 'api_id', 'val' => '99'), array('arg' => '', 'val' => 'x'), array('arg' => 'from', 'val' => 'NAS')),
+    'text_arg' => 'text'));
+ok(cn_clean($smsIn, $e) !== null, 'SMS settings accepted ' . $e);
+$bad = function ($change, $what) use ($smsIn) {
+    $e = '';
+    ok(cn_clean(array_replace_recursive($smsIn, array('sms' => $change)), $e) === null, $what . ' refused: ' . $e);
+};
+$bad(array('phone1' => '-1001234'), 'negative phone number');
+$bad(array('phone1' => '', 'phone2' => ''), 'no phone number');
+$bad(array('phone2' => '447700900123'), 'the same phone twice');
+$bad(array('user' => ''), 'missing user name');
+$bad(array('pass' => ''), 'missing password');
+$bad(array('pass' => 'a.b'), 'password with "."');
+$bad(array('url' => 'https://api.mysms.example/send?x=a b'), 'URL the dashboard would refuse');
+$bad(array('name' => 'Custom'), 'the name "Custom"');
+$bad(array('phone_arg' => ''), 'no phone parameter name');
+$bad(array('others' => array(array('arg' => 'a b', 'val' => '1'))), 'bad parameter name');
+$s = cn_clean(array_replace_recursive($smsIn, array('sms' => array('user_arg' => '', 'pass_arg' => '', 'user' => 'ignored', 'pass' => ''))), $e);
+ok($s !== null && $s['sms']['user'] === '' && $s['sms']['pass'] === '', 'no user/password parameter: not needed');
 $tg = array('mode' => 'telegram', 'enabled' => true, 'telegram' => array('token' => $TOKEN, 'chat1' => '-1001234567890', 'chat2' => '', 'silent' => false));
 ok(cn_clean($tg, $e) !== null, 'Telegram settings accepted');
 ok(cn_clean(array_replace_recursive($tg, array('telegram' => array('token' => 'nope'))), $e) === null && strpos($e, 'token') !== false, 'bad token refused');
@@ -110,8 +167,29 @@ ok(cn_clean(array_replace_recursive($tg, array('telegram' => array('chat1' => ''
 $cu = array('mode' => 'custom', 'enabled' => true, 'custom' => array('url' => 'https://push.example/message?token=AbC', 'args1' => 'title=NAS&message=', 'args2' => '', 'space' => '%20'));
 ok(cn_clean($cu, $e) !== null, 'custom settings accepted');
 ok(cn_clean(array_replace_recursive($cu, array('custom' => array('url' => 'file:///etc/passwd'))), $e) === null, 'non-http URL refused');
+ok(cn_clean(array_replace_recursive($cu, array('custom' => array('url' => 'https://x/<b>'))), $e) === null, 'URL with < refused');
 ok(cn_clean(array_replace_recursive($cu, array('custom' => array('args1' => "a=1\nb="))), $e) === null, 'line break in parameters refused');
 ok(cn_clean(array_replace_recursive($cu, array('custom' => array('space' => 'x'))), $e) === null, 'unknown space character refused');
+
+echo "saving SMS (built-in)\n";
+$s = cn_clean($smsIn, $e);
+ok(cn_save($s, 'yonevelt', $e, $msg), 'saved: ' . $msg . $e);
+$x = file_get_contents($etc);
+ok($x === file_get_contents($cfg) && cn_xml_wellformed($x), 'both files written, the same, well-formed');
+$p = cn_xml_parse($x);
+ok($p['common']['url_arg1'] === 'user=me&password=S3cret-pw&api_id=99&from=NAS&to=447700900123&text=', 'url_arg1 built like the dashboard: ' . $p['common']['url_arg1']);
+ok($p['common']['url_arg2'] === 'user=me&password=S3cret-pw&api_id=99&from=NAS&to=447700900456&text=', 'url_arg2 for the second phone');
+ok(strpos($x, '<smsinfo version="0.0">') !== false && strpos($x, '<station_conunt>1</station_conunt>') !== false && strpos($x, '<special_char> </special_char>') !== false
+    && strpos($x, '<other1 arg_name="api_id">99</other1>') !== false && strpos($x, '<other2 arg_name="from">NAS</other2>') !== false
+    && strpos($x, '<text arg_name="text"/>') !== false && strpos($x, '&amp;') !== false, 'the dashboard\'s layout; unnamed "Other" left out');
+$rb = cn_state()['settings']['sms'];
+$rb['others'] = array_values(array_filter($rb['others'], function ($o) { return $o['arg'] !== ''; }));
+ok($rb === $s['sms'] && cn_state()['sms_from'] === 'current', 'reads back the same');
+$one = cn_clean(array_replace_recursive($smsIn, array('sms' => array('phone1' => '', 'phone2' => '447700900456'))), $e);
+cn_save($one, '', $e, $msg);
+$p = cn_xml_parse(file_get_contents($etc));
+ok($p['common']['url_arg1'] === '' && strpos($p['common']['url_arg2'], 'to=447700900456&text=') !== false, 'only phone 2: url_arg1 empty, like the dashboard');
+file_put_contents($etc, file_get_contents(getenv('T') . '/original.xml')); copy($etc, $cfg);
 
 echo "saving Telegram\n";
 $s = cn_clean(array_replace_recursive($tg, array('telegram' => array('chat2' => '12345678', 'silent' => true))), $e);
@@ -129,10 +207,11 @@ ok(cn_field($p['item'], 'special_char') === '%20' && $p['item']['fields']['phone
     && $p['item']['fields']['text'][1]['arg_name'] === 'text', 'item laid out like the working example');
 ok($p['common']['proxy_enable'] === '0' && array_key_exists('proxy_url', $p['common']), 'other entries kept');
 ok(count($p['items']) === 1 && strpos($x, 'SECRET') === false, 'SMS provider replaced');
-ok(file_exists($P['backup']) && file_get_contents($P['backup']) === file_get_contents(getenv('T') . '/original.xml'), 'copy of the SMS provider settings kept');
+ok(file_exists($P['backup']) && file_get_contents($P['backup']) === file_get_contents(getenv('T') . '/original.xml'), 'copy of the SMS settings kept');
 ok((fileperms($P['backup']) & 0777) === 0600 && (fileperms($P['data']) & 0777) === 0700, 'the copy is private (600, folder 700)');
 $st = cn_state();
 ok($st['settings']['mode'] === 'telegram' && $st['settings']['telegram']['chat2'] === '12345678' && $st['settings']['telegram']['silent'], 'read back as Telegram');
+ok($st['sms_from'] === 'copy' && $st['settings']['sms']['name'] === 'Clickatell' && $st['settings']['sms']['phone1'] === '447700900123', 'SMS form filled from the copy');
 ok(strpos(file_get_contents($P['log']), $TOKEN) === false && strpos(file_get_contents($P['log']), 'Telegram, 2 chats, silent') !== false, 'logged without the token');
 
 echo "hand-made Telegram settings are recognised\n";
@@ -156,14 +235,18 @@ $text = 'This%20is%20a%20test%20from%20Custom%20Notification.' . "\nYour%20MyClo
 ok(count($r) === 2 && $r[0]['method'] === 'POST' && $r[0]['path'] === '/bot' . $TOKEN . '/sendMessage', 'POST to sendMessage');
 ok($r[0]['ctype'] === 'application/x-www-form-urlencoded' && $r[0]['body'] === 'chat_id=-1001234567890&disable_notification=true&text=' . $text, 'body like send_sms: ' . json_encode($r[0]['body']));
 ok($r[1]['body'] === 'chat_id=12345678&disable_notification=true&text=' . $text, 'second chat');
-$bad = cn_clean(array_replace_recursive($tg, array('telegram' => array('chat1' => '404'))), $e);
-ok(!cn_test($bad, $lines) && strpos(implode(' ', $lines), 'chat not found') !== false, 'Telegram\'s error shown: ' . implode(' ', $lines));
+$badtg = cn_clean(array_replace_recursive($tg, array('telegram' => array('chat1' => '404'))), $e);
+ok(!cn_test($badtg, $lines) && strpos(implode(' ', $lines), 'chat not found') !== false, 'Telegram\'s error shown: ' . implode(' ', $lines));
 ok(strpos(implode(' ', $lines), $TOKEN) === false, 'token not in the result');
 reset_req();
 $c2 = cn_clean(array('mode' => 'custom', 'enabled' => true, 'custom' => array('url' => 'http://127.0.0.1:' . getenv('PORT') . '/ntfy/topic', 'args1' => 'NAS alert: ', 'args2' => '', 'space' => ' ')), $e);
 ok(cn_test($c2, $lines), 'custom test sent');
 $r = req();
 ok($r[0]['body'] === "NAS alert: This is a test from Custom Notification.\nYour MyCloudEX2Ultra", 'plain-text spaces: ' . json_encode($r[0]['body']));
+reset_req();
+$sm = cn_clean(array_replace_recursive($smsIn, array('sms' => array('url' => 'http://127.0.0.1:' . getenv('PORT') . '/sms', 'space' => '+'))), $e);
+ok(cn_test($sm, $lines) && count(req()) === 2, 'SMS test sent to both phones: ' . implode(' ', $lines));
+ok(req()[0]['body'] === 'user=me&password=S3cret-pw&api_id=99&from=NAS&to=447700900123&text=This+is+a+test+from+Custom+Notification.' . "\nYour+MyCloudEX2Ultra", 'SMS body like the dashboard\'s');
 $c3 = cn_clean(array('mode' => 'custom', 'enabled' => true, 'custom' => array('url' => 'http://127.0.0.1:' . getenv('PORT') . '/fail', 'args1' => 'm=', 'args2' => '', 'space' => '+')), $e);
 ok(!cn_test($c3, $lines) && strpos($lines[0], 'HTTP 500') !== false, 'HTTP error shown: ' . $lines[0]);
 $c4 = cn_clean(array('mode' => 'custom', 'enabled' => true, 'custom' => array('url' => 'http://127.0.0.1:1/x', 'args1' => 'm=', 'args2' => '', 'space' => '+')), $e);
@@ -184,23 +267,23 @@ ok(cn_save($s, 'yonevelt', $e, $msg), 'saved');
 $x = file_get_contents($etc);
 $p = cn_xml_parse($x);
 ok(cn_xml_wellformed($x) && $p['common']['using_station'] === 'Custom' && cn_field($p['item'], 'url') === 'https://push.example/message?token=AbC&x=1' && strpos($x, '?token=AbC&amp;x=1</url>') !== false, 'URL with & kept exactly');
-ok(cn_clean(array_replace_recursive($cu, array('custom' => array('url' => 'https://x/<b>'))), $e) === null, 'URL with < refused');
 ok($p['common']['url_arg1'] === 'title=NAS%20alert&priority=5&message=' && $p['common']['url_arg2'] === 'title=Copy&message=' && cn_field($p['item'], 'special_char') === '+', 'parameters and space');
-ok(file_get_contents($P['backup']) === file_get_contents(getenv('T') . '/original.xml'), 'the copy still holds the SMS provider (not Telegram)');
+ok(file_get_contents($P['backup']) === file_get_contents(getenv('T') . '/original.xml'), 'the copy still holds the SMS settings (not Telegram)');
 ok(cn_state()['settings']['mode'] === 'custom' && cn_state()['settings']['custom']['args2'] === 'title=Copy&message=', 'read back as custom');
 
-echo "alerts off and back to the SMS provider\n";
+echo "notification service off, and back to SMS (built-in)\n";
 $s['enabled'] = false;
-ok(cn_save($s, '', $e, $msg) && strpos(file_get_contents($etc), '<sms_enable>0</sms_enable>') !== false && strpos($msg, 'switched off') !== false, 'alerts switched off');
+ok(cn_save($s, '', $e, $msg) && strpos(file_get_contents($etc), '<sms_enable>0</sms_enable>') !== false && strpos($msg, 'switch it on') !== false, 'switched off');
 ok(!cn_nas_test($msg) && strpos($msg, 'off') !== false, 'NAS test refused while off');
-$sms = cn_clean(array('mode' => 'sms', 'enabled' => true), $e);
-ok(cn_save($sms, '', $e, $msg) && file_get_contents($etc) === file_get_contents(getenv('T') . '/original.xml') && file_get_contents($cfg) === file_get_contents($etc), 'SMS provider settings back, exactly: ' . $msg);
-$sms['enabled'] = false;
-ok(cn_save($sms, '', $e, $msg) && file_get_contents($etc) === str_replace('<sms_enable>1</sms_enable>', '<sms_enable>0</sms_enable>', file_get_contents(getenv('T') . '/original.xml')), 'in SMS mode Save only switches alerts on or off');
+$st = cn_state();
+$back = array('mode' => 'sms', 'enabled' => true, 'sms' => $st['settings']['sms']);
+ok(cn_save(cn_clean($back, $e), '', $e, $msg) && strpos($msg, '"Clickatell"') !== false, 'back to SMS (built-in) with the kept values: ' . $msg . $e);
+$p = cn_xml_parse(file_get_contents($etc));
+ok($p['common']['using_station'] === 'Clickatell' && $p['common']['url_arg1'] === 'user=SECRETUSER&password=SECRETPW&api_id=123&to=447700900123&text='
+    && $p['common']['sms_enable'] === '1' && file_get_contents($cfg) === file_get_contents($etc), 'the same request as before Telegram: ' . $p['common']['url_arg1']);
 unlink($P['backup']);
 file_put_contents($etc, $hand); file_put_contents($cfg, $hand);
-ok(!cn_save(cn_clean(array('mode' => 'sms', 'enabled' => true), $e), '', $e, $msg) && strpos($e, 'no SMS provider settings') !== false, 'nothing to go back to: refused');
-ok(file_get_contents($etc) === $hand, 'files unchanged');
+ok(cn_state()['sms_from'] === 'example' && cn_state()['settings']['sms']['name'] === 'SMS provider', 'no copy: the SMS form shows the example');
 
 echo "file layouts\n";
 file_put_contents($etc, '<?xml version="1.0"?><smsinfo><common><sms_enable>0</sms_enable></common></smsinfo>');
@@ -216,6 +299,7 @@ unlink($etc);
 ok(cn_save(cn_clean($tg, $e), '', $e, $msg) && cn_xml_parse(file_get_contents($etc))['item']['name'] === 'Telegram', 'no settings file yet: created');
 file_put_contents($etc, 'not xml at all');
 ok(!cn_save(cn_clean($tg, $e), '', $e, $msg) && file_get_contents($etc) === 'not xml at all', 'unexpected file: nothing changed');
+ok(cn_save(cn_clean($smsIn, $e), '', $e, $msg) && cn_xml_wellformed(file_get_contents($etc)), 'SMS (built-in) replaces even an unreadable file with the dashboard\'s format');
 exit($fails ? 1 : 0);
 EOF
 echo "page functions (lib.php)"
@@ -275,10 +359,9 @@ PY
         sed "s#https://api.telegram.org#http://127.0.0.1:$PORT#" "$ROOT/etc/sms_conf.xml" > /etc/sms_conf.xml
         FAKE_NETBIOS=MyCloudEX2Ultra "$WD_SEND_SMS" --using_station -m x >/dev/null 2>&1; sleep 2
         if [ ! -s "$T/req.log" ]; then echo "  ok    alerts off: send_sms sends nothing"; else echo "  FAIL  alerts off: send_sms sent"; FAILS=$((FAILS + 1)); fi
-        : > "$T/req.log"
-        php "$T/wd.php" '{"mode":"sms","enabled":true}' x > /dev/null
-        cp "$ROOT/etc/sms_conf.xml" /etc/sms_conf.xml
-        if cmp -s /etc/sms_conf.xml "$T/original.xml"; then echo "  ok    back to the SMS provider: WD's file restored exactly"; else echo "  FAIL  back to the SMS provider"; FAILS=$((FAILS + 1)); fi
+        wd_case "SMS (built-in), two phones, as the dashboard writes it" \
+            '{"mode":"sms","enabled":true,"sms":{"name":"MySMS","url":"https://push.example/sms","space":"","phone_arg":"to","phone1":"447700900123","phone2":"447700900456","user_arg":"user","user":"me","pass_arg":"password","pass":"pw1","others":[{"arg":"api_id","val":"99"}],"text_arg":"text"}}' \
+            'Volume Is Full.' --using_station -m 'Volume Is Full.'
     fi
 else
     echo "(WD's send_sms not tested: set WD_SEND_SMS)"

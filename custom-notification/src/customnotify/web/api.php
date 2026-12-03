@@ -40,7 +40,6 @@ switch ($in['action']) {
     case 'test':
         $s = cn_clean(isset($in['settings']) ? $in['settings'] : array(), $error);
         if ($s === null) cn_reply(array('ok' => false, 'error' => $error));
-        if ($s['mode'] === 'sms') cn_reply(array('ok' => false, 'error' => 'For the SMS provider, use "Send a test through the NAS", or Test SMS in the dashboard.'));
         $lines = array();
         $ok = cn_test($s, $lines);
         cn_reply(array('ok' => $ok, 'message' => ($ok ? 'Test sent. ' : '') . implode("\n", $lines), 'error' => 'Test not sent.' . "\n" . implode("\n", $lines)));

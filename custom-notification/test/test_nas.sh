@@ -27,7 +27,7 @@ cleanup() {
     [ -n "${WWW:-}" ] && kill "$WWW" 2>/dev/null
     [ -n "${SRV:-}" ] && kill "$SRV" 2>/dev/null
     [ -x "$APP/clean.sh" ] && sh "$APP/clean.sh"
-    rm -rf "$APP" "$DATA" "$S" /tmp/cn-req.log /tmp/cn-srv.py /tmp/cn-original.xml /var/www/cn-dash.html \
+    rm -rf "$APP" "$DATA" "$S" /tmp/cn-req.log /tmp/cn-srv.py /tmp/cn-original.xml /var/www/cn-dash.html /var/www/cn-dash-wd.html \
         /etc/sms_conf.xml /usr/local/config/sms_conf.xml /usr/sbin/send_sms
 }
 trap cleanup EXIT
@@ -41,6 +41,7 @@ usermod -a -G administrators cntestadmin
 printf 'username|s:11:"cntestadmin";' > "$S/sess_cnadmin1"
 printf 'username|s:10:"cntestuser";' > "$S/sess_cnuser1"
 cp "$HERE/test/dash.html" /var/www/cn-dash.html
+cp "$HERE/test/dash-wd.html" /var/www/cn-dash-wd.html
 
 # --- the NAS's SMS settings for an SMS provider, as the dashboard writes them -------------------------------
 cat > /etc/sms_conf.xml <<'EOF'
@@ -117,7 +118,7 @@ check "no login: refused" 'curl -s -o /dev/null -w "%{http_code}" -X POST -H "X-
 check "not an administrator: refused" '[ "$(api cnuser1 status | jq_ "d[\"ok\"]")" = False ]'
 check "no X-CustomNotify header: refused" 'curl -s -b PHPSESSID=cnadmin1 -d "{\"action\":\"status\"}" "$B/apps/customnotify/api.php" | grep -q "Request refused"'
 check "other site (Origin): refused" 'curl -s -b PHPSESSID=cnadmin1 -H "X-CustomNotify: 1" -H "Origin: http://evil.example" -d "{\"action\":\"status\"}" "$B/apps/customnotify/api.php" | grep -q "Request refused"'
-check "status: the SMS provider, no secrets" 'S1=$(api cnadmin1 status); echo "$S1" | grep -q "\"provider\":\"Clickatell\"" && ! echo "$S1" | grep -q SECRET'
+check "status: SMS (built-in) Clickatell, its form values" 'S1=$(api cnadmin1 status); echo "$S1" | grep -q "\"provider\":\"Clickatell\"" && echo "$S1" | grep -q "\"phone1\":\"447700900123\""'
 check "bad settings refused, files unchanged" 'api cnadmin1 save "{\"action\":\"save\",\"settings\":{\"mode\":\"custom\",\"enabled\":true,\"custom\":{\"url\":\"file:///etc/passwd\",\"args1\":\"m=\",\"space\":\"+\"}}}" | grep -q "\"ok\":false" && cmp -s /etc/sms_conf.xml /tmp/cn-original.xml'
 CUSTOM="{\"action\":\"save\",\"settings\":{\"mode\":\"custom\",\"enabled\":true,\"custom\":{\"url\":\"http://127.0.0.1:$HOOK_PORT/alerts\",\"args1\":\"title=NAS&message=\",\"args2\":\"\",\"space\":\"%20\"}}}"
 check "saved (custom)" 'api cnadmin1 save "$CUSTOM" | grep -q "now sent\|are sent to your custom service"'
@@ -125,7 +126,7 @@ check "both SMS settings files written" 'cmp -s /etc/sms_conf.xml /usr/local/con
 check "copy of the provider settings kept, private" 'cmp -s "$DATA/sms_conf.before.xml" /tmp/cn-original.xml && [ "$(stat -c %a "$DATA/sms_conf.before.xml")" = 600 ]'
 : > /tmp/cn-req.log
 check "test with unsaved settings" 'api cnadmin1 test "{\"action\":\"test\",\"settings\":{\"mode\":\"custom\",\"enabled\":true,\"custom\":{\"url\":\"http://127.0.0.1:$HOOK_PORT/unsaved\",\"args1\":\"m=\",\"args2\":\"\",\"space\":\"+\"}}}" | grep -q "Test sent" && grep -q "\"path\": \"/unsaved\"" /tmp/cn-req.log && grep -q "m=This+is+a+test+from+Custom+Notification" /tmp/cn-req.log'
-check "test refused for the SMS provider" 'api cnadmin1 test "{\"action\":\"test\",\"settings\":{\"mode\":\"sms\",\"enabled\":true}}" | grep -q "through the NAS"'
+check "SMS test with incomplete settings refused" 'api cnadmin1 test "{\"action\":\"test\",\"settings\":{\"mode\":\"sms\",\"enabled\":true,\"sms\":{\"name\":\"X\"}}}" | grep -q "SMS: enter the URL"'
 : > /tmp/cn-req.log
 if [ -n "${WD_SEND_SMS:-}" ]; then
     check "test through the NAS: WD's send_sms sends with the saved settings" 'api cnadmin1 nas_test | grep -q "\"ok\":true" && sleep 3 && grep -q "\"path\": \"/alerts\"" /tmp/cn-req.log && grep -q "title=NAS&message=This%20is%20a%20SMS%20test." /tmp/cn-req.log'
@@ -137,7 +138,7 @@ check "bad bot token: no request, clear error" 'api cnadmin1 chats "{\"action\":
 if [ -n "${PW:-}" ] && [ -d "$PW/node_modules/playwright" ]; then
     echo "page in a browser"
     NODE_PATH="$PW/node_modules" node "$HERE/test/ui.test.js" "$B" "$HOOK_PORT" || FAILS=$((FAILS + 1))
-    check "back to the SMS provider: WD's file restored" 'cmp -s /etc/sms_conf.xml /tmp/cn-original.xml && cmp -s /usr/local/config/sms_conf.xml /tmp/cn-original.xml'
+    check "back to SMS (built-in): the same request as before" 'cmp -s /etc/sms_conf.xml /usr/local/config/sms_conf.xml && grep -q "<using_station>Clickatell</using_station>" /etc/sms_conf.xml && grep -q "<url_arg1>user=SECRETUSER&amp;password=SECRETPW&amp;api_id=123&amp;to=447700900123&amp;text=</url_arg1>" /etc/sms_conf.xml && grep -q "<sms_enable>1</sms_enable>" /etc/sms_conf.xml'
 else
     echo "(browser test skipped: set PW to a folder with node_modules/playwright)"
 fi

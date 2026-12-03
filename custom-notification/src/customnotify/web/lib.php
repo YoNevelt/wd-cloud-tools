@@ -219,14 +219,56 @@ function cn_tg_args($chat, $silent)
     return 'chat_id=' . $chat . '&' . ($silent ? 'disable_notification=true&' : '') . 'text=';
 }
 
+// The built-in SMS settings, as the dashboard's SMS form has them (an empty parameter name = field not used)
+function cn_sms_defaults()
+{
+    return array('name' => 'SMS provider', 'url' => 'https://api.smsprovider.com', 'space' => '',
+        'phone_arg' => 'to', 'phone1' => '', 'phone2' => '', 'user_arg' => 'user', 'user' => '',
+        'pass_arg' => 'password', 'pass' => '',
+        'others' => array(array('arg' => 'api_id', 'val' => ''), array('arg' => '', 'val' => ''), array('arg' => '', 'val' => '')),
+        'text_arg' => 'text');
+}
+
 function cn_defaults()
 {
     return array(
         'mode' => 'sms',
         'enabled' => true,
+        'sms' => cn_sms_defaults(),
         'telegram' => array('token' => '', 'chat1' => '', 'chat2' => '', 'silent' => false),
         'custom' => array('url' => '', 'args1' => '', 'args2' => '', 'space' => '%20'),
     );
+}
+
+function cn_arg_name($item, $field)
+{
+    return ($item !== null && isset($item['fields'][$field][1]['arg_name'])) ? $item['fields'][$field][1]['arg_name'] : '';
+}
+
+// a station item -> the built-in SMS settings (the country code is joined to the number, as the dashboard sends it)
+function cn_sms_from_item($item)
+{
+    $s = cn_sms_defaults();
+    $s['name'] = $item['name'];
+    $s['url'] = trim(cn_field($item, 'url'));
+    $sp = cn_field($item, 'special_char');
+    $s['space'] = $sp === ' ' ? '' : $sp;
+    $s['phone_arg'] = cn_arg_name($item, 'phone_number1');
+    $s['phone1'] = trim(cn_field($item, 'country_code1') . cn_field($item, 'phone_number1'));
+    $s['phone2'] = trim(cn_field($item, 'country_code2') . cn_field($item, 'phone_number2'));
+    $s['user_arg'] = cn_arg_name($item, 'username');
+    $s['user'] = $s['user_arg'] !== '' ? cn_field($item, 'username') : '';
+    $s['pass_arg'] = cn_arg_name($item, 'password');
+    $s['pass'] = $s['pass_arg'] !== '' ? cn_field($item, 'password') : '';
+    $s['others'] = array();
+    for ($i = 1; $i < 10; $i++) {                         // like the dashboard: up to the first other<N> without a name
+        $a = cn_arg_name($item, 'other' . $i);
+        if ($a === '') break;
+        $s['others'][] = array('arg' => $a, 'val' => cn_field($item, 'other' . $i));
+    }
+    while (count($s['others']) < 3) $s['others'][] = array('arg' => '', 'val' => '');
+    $s['text_arg'] = cn_arg_name($item, 'text');
+    return $s;
 }
 
 // What the NAS's SMS settings say now, as the page's settings.
@@ -234,15 +276,20 @@ function cn_state()
 {
     $p = cn_paths();
     $st = array('file' => false, 'config_file' => false, 'in_sync' => false, 'provider' => '', 'provider_host' => '',
-        'settings' => cn_defaults());
+        'sms_from' => 'example', 'settings' => cn_defaults());
     $text = @file_get_contents($p['etc']);
     $cfg = @file_get_contents($p['config']);
     $st['config_file'] = $cfg !== false;
+    $s = &$st['settings'];
+    $before = @file_get_contents($p['backup']);
+    if ($before !== false) {
+        $b = cn_xml_parse($before);
+        if ($b['item'] !== null) { $s['sms'] = cn_sms_from_item($b['item']); $st['sms_from'] = 'copy'; }
+    }
     if ($text === false) return $st;
     $st['file'] = true;
     $st['in_sync'] = $cfg !== false && trim($cfg) === trim($text);
     $x = cn_xml_parse($text);
-    $s = &$st['settings'];
     $s['enabled'] = isset($x['common']['sms_enable']) && trim($x['common']['sms_enable']) === '1';
     $item = $x['item'];
     $args1 = isset($x['common']['url_arg1']) ? $x['common']['url_arg1'] : '';
@@ -261,11 +308,58 @@ function cn_state()
     } else {
         $s['mode'] = 'sms';
         if ($item !== null) {
+            $s['sms'] = cn_sms_from_item($item);
+            $st['sms_from'] = 'current';
             $st['provider'] = $item['name'];
-            if (preg_match('#^https?://([^/:?\s]+)#', $url, $h)) $st['provider_host'] = $h[1];   // only the host: the URL may hold secrets
+            if (preg_match('#^https?://([^/:?\s]+)#', $url, $h)) $st['provider_host'] = $h[1];
         }
     }
     return $st;
+}
+
+// the dashboard's checks (sms.js sms_check_field), so the dashboard's form accepts what is saved here
+function cn_clean_sms($in, &$error)
+{
+    $s = cn_sms_defaults();
+    foreach (array('name', 'url', 'space', 'phone_arg', 'phone1', 'phone2', 'user_arg', 'user', 'pass_arg', 'pass', 'text_arg') as $k) {
+        $s[$k] = isset($in[$k]) ? (string)$in[$k] : '';
+    }
+    foreach (array('name', 'url', 'phone_arg', 'phone1', 'phone2', 'user_arg', 'pass_arg', 'text_arg') as $k) $s[$k] = trim($s[$k]);
+    $s['others'] = array();
+    $others = isset($in['others']) && is_array($in['others']) ? $in['others'] : array();
+    foreach ($others as $o) {
+        $a = isset($o['arg']) ? trim((string)$o['arg']) : '';
+        $v = isset($o['val']) ? (string)$o['val'] : '';
+        if ($a !== '') $s['others'][] = array('arg' => $a, 'val' => $v);
+    }
+    $fail = function ($m) use (&$error) { $error = 'SMS: ' . $m; return null; };
+    if ($s['name'] === '' || strlen($s['name']) > 64 || preg_match('/["<>&\x00-\x1f]/', $s['name'])) return $fail('enter the name of the SMS service provider (up to 64 characters, no " < > &).');
+    if ($s['name'] === CN_CU_ITEM || $s['name'] === CN_TG_ITEM) return $fail('"' . $s['name'] . '" is the name this app uses for its own settings - choose another name.');
+    if ($s['url'] === '') return $fail('enter the URL.');
+    $ok = @preg_match('/^https?:\/\/(([a-zA-Z0-9_-])+(\.)?)*(:\d+)?(\/((\.)?(\?)?=?&?[a-zA-Z0-9_-](\?)?)*)*$/i', $s['url']);
+    if ($ok !== 1 || strlen($s['url']) > 480) return $fail('the URL is not in a form the NAS accepts (letters, digits, - _ . / ? = & only).');
+    if (strlen($s['space']) > 8 || preg_match('/[\x00-\x1f]/', $s['space'])) return $fail('"Replace space character with" - up to 8 characters.');
+    foreach (array('phone_arg' => 'phone number', 'text_arg' => 'message text') as $k => $label) {
+        if ($s[$k] === '') return $fail('enter the parameter name for the ' . $label . '.');
+    }
+    foreach (array_merge(array($s['phone_arg'], $s['text_arg'], $s['user_arg'], $s['pass_arg']), array_map(function ($o) { return $o['arg']; }, $s['others'])) as $a) {
+        if ($a !== '' && !preg_match('/^[A-Za-z0-9_.\-\[\]]{1,32}$/', $a)) return $fail('"' . $a . '" is not a parameter name (letters, digits, _ . - [ ]).');
+    }
+    if (count($s['others']) > 9) return $fail('up to 9 other parameters.');
+    foreach (array('phone1', 'phone2') as $k) {
+        if ($s[$k] !== '' && !preg_match('/^\d{1,20}$/', $s[$k])) return $fail('the phone number must be digits only, with the country code (e.g. 447700900123).');
+    }
+    if ($s['phone1'] === '' && $s['phone2'] === '') return $fail('enter a phone number.');
+    if ($s['phone1'] === $s['phone2']) return $fail('the two phone numbers are the same.');
+    if ($s['user_arg'] !== '' && $s['user'] === '') return $fail('enter the user name (or clear its parameter name if the provider has none).');
+    if ($s['pass_arg'] !== '' && $s['pass'] === '') return $fail('enter the password (or clear its parameter name if the provider has none).');
+    if ($s['pass_arg'] !== '' && preg_match('/[<>%&.*]/', $s['pass'])) return $fail('the password cannot contain < > % & . * (the NAS refuses them).');
+    foreach (array_merge(array($s['user'], $s['pass']), array_map(function ($o) { return $o['val']; }, $s['others'])) as $v) {
+        if (strlen($v) > 256 || preg_match('/[\x00-\x1f]/', $v)) return $fail('the values must be one line of up to 256 characters.');
+    }
+    if ($s['user_arg'] === '') $s['user'] = '';
+    if ($s['pass_arg'] === '') $s['pass'] = '';
+    return $s;
 }
 
 // Checks settings from the page. Returns the cleaned settings, or null with $error.
@@ -277,6 +371,11 @@ function cn_clean($in, &$error)
     if (!in_array($mode, array('sms', 'telegram', 'custom'), true)) { $error = 'Choose how alerts are sent.'; return null; }
     $s['mode'] = $mode;
     $s['enabled'] = !empty($in['enabled']);
+
+    if ($mode === 'sms') {
+        $s['sms'] = cn_clean_sms(isset($in['sms']) && is_array($in['sms']) ? $in['sms'] : array(), $error);
+        if ($s['sms'] === null) return null;
+    }
 
     $t = isset($in['telegram']) && is_array($in['telegram']) ? $in['telegram'] : array();
     foreach (array('token', 'chat1', 'chat2') as $k) $s['telegram'][$k] = isset($t[$k]) ? trim((string)$t[$k]) : '';
@@ -318,9 +417,32 @@ function cn_clean($in, &$error)
     return $s;
 }
 
+// url_arg1 / url_arg2 exactly as the dashboard builds them (sms.js sms_url_arg): user, password, others,
+// phone, text - "name=value" joined with "&"; empty when that phone number is empty.
+function cn_sms_args($m)
+{
+    $r = array();
+    foreach (array($m['phone1'], $m['phone2']) as $phone) {
+        if ($phone === '') { $r[] = ''; continue; }
+        $a = array();
+        if ($m['user_arg'] !== '') $a[] = $m['user_arg'] . '=' . $m['user'];
+        if ($m['pass_arg'] !== '') $a[] = $m['pass_arg'] . '=' . $m['pass'];
+        foreach ($m['others'] as $o) if ($o['arg'] !== '') $a[] = $o['arg'] . '=' . $o['val'];
+        $a[] = $m['phone_arg'] . '=' . $phone;
+        $a[] = $m['text_arg'] . '=';
+        $r[] = implode('&', $a);
+    }
+    return $r;
+}
+
 // The request WD's send_sms makes for these settings: url, the url_arg of each recipient, the space character.
 function cn_request($s)
 {
+    if ($s['mode'] === 'sms') {
+        $m = $s['sms'];
+        return array('url' => $m['url'], 'args' => array_values(array_filter(cn_sms_args($m), 'strlen')),
+            'space' => $m['space'] === '' ? ' ' : $m['space']);
+    }
     if ($s['mode'] === 'telegram') {
         $t = $s['telegram'];
         $args = array(cn_tg_args($t['chat1'], $t['silent']));
@@ -333,7 +455,43 @@ function cn_request($s)
     return array('url' => $c['url'], 'args' => $args, 'space' => $c['space']);
 }
 
-// The station item, laid out like the dashboard writes it (the dashboard's form needs these elements).
+// The whole file in the built-in SMS format - the layout the dashboard's own SMS form reads and writes.
+function cn_sms_xml($m, $enable, $proxy_enable, $proxy_url)
+{
+    $args = cn_sms_args($m);
+    $el = function ($tag, $arg, $val, $short = false) {
+        $a = $arg !== null && $arg !== '' ? ' arg_name="' . cn_xe($arg) . '"' : '';
+        if ($short && $val === '') return '      <' . $tag . $a . "/>\n";
+        return '      <' . $tag . $a . '>' . cn_xe($val) . '</' . $tag . ">\n";
+    };
+    $x = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<smsinfo version=\"0.0\">\n  <common>\n"
+        . '    <sms_enable>' . ($enable ? '1' : '0') . "</sms_enable>\n"
+        . "    <station_conunt>1</station_conunt>\n"
+        . '    <using_station>' . cn_xe($m['name']) . "</using_station>\n"
+        . '    <proxy_enable>' . cn_xe($proxy_enable) . "</proxy_enable>\n"
+        . ($proxy_url === '' ? "    <proxy_url/>\n" : '    <proxy_url>' . cn_xe($proxy_url) . "</proxy_url>\n")
+        . '    <url_arg1>' . cn_xe($args[0]) . "</url_arg1>\n"
+        . '    <url_arg2>' . cn_xe($args[1]) . "</url_arg2>\n"
+        . "  </common>\n  <station>\n"
+        . '    <item item_name="' . cn_xe($m['name']) . "\">\n"
+        . '      <url>' . cn_xe($m['url']) . "</url>\n"
+        . '      <special_char>' . cn_xe($m['space'] === '' ? ' ' : $m['space']) . "</special_char>\n"
+        . $el('username', $m['user_arg'], $m['user'])
+        . $el('password', $m['pass_arg'], $m['pass']);
+    $n = 0;
+    foreach ($m['others'] as $o) {
+        if ($o['arg'] !== '') $x .= $el('other' . (++$n), $o['arg'], $o['val']);
+    }
+    $x .= "      <country_code1/>\n"
+        . $el('phone_number1', $m['phone_arg'], $m['phone1'])
+        . "      <country_code2/>\n"
+        . $el('phone_number2', $m['phone_arg'], $m['phone2'])
+        . $el('text', $m['text_arg'], '', true)
+        . "    </item>\n  </station>\n</smsinfo>\n";
+    return $x;
+}
+
+// The station item for Telegram / Custom, laid out like the dashboard writes it (its form needs these elements).
 function cn_item_xml($s)
 {
     $r = cn_request($s);
@@ -358,9 +516,7 @@ function cn_item_xml($s)
 
 function cn_xml_template()
 {
-    return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<smsinfo>\n  <common>\n    <sms_enable>0</sms_enable>\n"
-        . "    <using_station></using_station>\n    <url_arg1></url_arg1>\n    <url_arg2></url_arg2>\n"
-        . "    <proxy_enable>0</proxy_enable>\n    <proxy_url></proxy_url>\n  </common>\n  <station>\n  </station>\n</smsinfo>\n";
+    return cn_sms_xml(cn_sms_defaults(), false, '0', '');
 }
 
 // Sets values in <common> (other entries untouched) and, when $item_xml is given, replaces <station>.
@@ -415,9 +571,9 @@ function cn_describe($s)
     } elseif ($s['mode'] === 'custom') {
         $d = 'custom service ' . (preg_match('#^https?://([^/:?\s]+)#', $s['custom']['url'], $h) ? $h[1] : '');
     } else {
-        $d = 'the SMS provider';
+        $d = 'SMS (built-in) "' . $s['sms']['name'] . '"';
     }
-    return $d . ', alerts ' . ($s['enabled'] ? 'on' : 'off');
+    return $d . ', notification service ' . ($s['enabled'] ? 'on' : 'off');
 }
 
 // Saves the settings into sms_conf.xml. Returns true; or false with $error.
@@ -429,40 +585,32 @@ function cn_save($s, $user, &$error, &$message)
     $text = @file_get_contents($p['etc']);
     if ($text === false) $text = cn_xml_template();
     $now = cn_state();
-    $enable = $s['enabled'] ? '1' : '0';
+    $x = cn_xml_parse($text);
 
     if ($s['mode'] === 'sms') {
-        $before = @file_get_contents($p['backup']);
-        if ($now['settings']['mode'] === 'sms') {
-            $new = cn_xml_apply($text, array('sms_enable' => $enable), null);    // only the on/off switch
-        } elseif ($before === false) {
-            $error = 'There are no SMS provider settings to go back to. Set up the provider under Settings > Notifications > SMS in the dashboard.';
-            return false;
-        } else {
-            $new = cn_xml_apply($before, array('sms_enable' => $enable), null);
-        }
+        $new = cn_sms_xml($s['sms'], $s['enabled'],
+            isset($x['common']['proxy_enable']) && $x['common']['proxy_enable'] !== '' ? $x['common']['proxy_enable'] : '0',
+            isset($x['common']['proxy_url']) ? $x['common']['proxy_url'] : '');
     } else {
-        // keep the SMS provider's settings the first time they are replaced
+        // keep the built-in SMS settings when Telegram / Custom first replaces them
         if ($now['settings']['mode'] === 'sms' && $now['provider'] !== '') {
             if (!is_dir($p['data']) && !@mkdir($p['data'], 0700, true)) { $error = 'Cannot create ' . $p['data']; return false; }
             @chmod($p['data'], 0700);
             if (!cn_write_file($p['backup'], $text, 0600)) { $error = 'Cannot keep a copy of the SMS settings in ' . $p['data']; return false; }
-            cn_log('kept a copy of the "' . $now['provider'] . '" SMS settings');
+            cn_log('kept a copy of the SMS (built-in) settings "' . $now['provider'] . '"');
         }
         $r = cn_request($s);
         $new = cn_xml_apply($text, array(
-            'sms_enable' => $enable,
+            'sms_enable' => $s['enabled'] ? '1' : '0',
             'using_station' => $s['mode'] === 'telegram' ? CN_TG_ITEM : CN_CU_ITEM,
             'url_arg1' => $r['args'][0],
             'url_arg2' => isset($r['args'][1]) ? $r['args'][1] : '',
         ), cn_item_xml($s));
     }
-    if ($new === null || !cn_xml_wellformed($new)) { $error = 'The SMS settings file on the NAS has an unexpected layout - nothing was changed.'; return false; }
+    $bad = 'The SMS settings file on the NAS has an unexpected layout - nothing was changed.';
+    if ($new === null || !cn_xml_wellformed($new)) { $error = $bad; return false; }
     $chk = cn_xml_parse($new);
-    if ($s['mode'] !== 'sms' && ($chk['item'] === null || cn_field($chk['item'], 'url') !== cn_request($s)['url'])) {
-        $error = 'The SMS settings file on the NAS has an unexpected layout - nothing was changed.';
-        return false;
-    }
+    if ($chk['item'] === null || cn_field($chk['item'], 'url') !== cn_request($s)['url']) { $error = $bad; return false; }
     $written = array();
     foreach (cn_targets() as $f) {
         if (!cn_write_file($f, $new)) {
@@ -473,10 +621,9 @@ function cn_save($s, $user, &$error, &$message)
     }
     $after = cn_state();
     cn_log(($user !== '' ? $user . ': ' : '') . 'saved ' . cn_describe($after['settings']));
-    $how = array('sms' => 'by the SMS provider' . ($after['provider'] !== '' ? ' (' . $after['provider'] . ')' : ''),
-        'telegram' => 'to Telegram', 'custom' => 'to your custom service');
+    $how = array('sms' => 'by SMS (built-in), provider "' . $s['sms']['name'] . '"', 'telegram' => 'to Telegram', 'custom' => 'to your custom service');
     $message = 'Saved. NAS alerts are sent ' . $how[$after['settings']['mode']] . '.'
-        . ($s['enabled'] ? '' : ' Alerts are switched off, so nothing is sent until you tick "Send alerts".');
+        . ($s['enabled'] ? '' : ' The notification service is off, so nothing is sent until you switch it on.');
     return true;
 }
 
@@ -567,7 +714,9 @@ function cn_test($s, &$lines)
     $text = cn_wd_text('This is a test from ' . CN_NAME . '.', $r['space']);
     $all = true;
     foreach ($r['args'] as $i => $args) {
-        $who = $s['mode'] === 'telegram' ? 'Chat ' . ($i ? $s['telegram']['chat2'] : $s['telegram']['chat1']) : 'Recipient ' . ($i + 1);
+        if ($s['mode'] === 'telegram') $who = 'Chat ' . ($i ? $s['telegram']['chat2'] : $s['telegram']['chat1']);
+        elseif ($s['mode'] === 'sms') $who = 'Phone ' . (preg_match('/(?:^|&)' . preg_quote($s['sms']['phone_arg'], '/') . '=(\d+)/', $args, $ph) ? $ph[1] : ($i + 1));
+        else $who = 'Recipient ' . ($i + 1);
         $reply = '';
         $err = '';
         $code = cn_http($r['url'], $args . $text, $reply, $err);
@@ -580,7 +729,8 @@ function cn_test($s, &$lines)
             if ($code === 0) $why = 'no connection - ' . ($err !== '' ? $err : 'curl failed');
             elseif (is_array($j) && isset($j['description'])) $why = 'HTTP ' . $code . ': ' . $j['description'];
             else $why = 'HTTP ' . $code . ($reply !== '' ? ': ' . substr(preg_replace('/\s+/', ' ', strip_tags($reply)), 0, 160) : '');
-            $lines[] = $who . ': not sent - ' . str_replace($s['telegram']['token'] !== '' ? $s['telegram']['token'] : "\0", '***', $why);
+            foreach (array($s['telegram']['token'], $s['sms']['pass']) as $secret) if ($secret !== '') $why = str_replace($secret, '***', $why);
+            $lines[] = $who . ': not sent - ' . $why;
         }
     }
     cn_log('test ' . cn_describe($s) . ': ' . ($all ? 'sent' : 'failed'));
@@ -592,7 +742,7 @@ function cn_nas_test(&$message)
 {
     $st = cn_state();
     if (!$st['file']) { $message = 'There are no SMS settings on the NAS yet - save first.'; return false; }
-    if (!$st['settings']['enabled']) { $message = 'Alerts are switched off ("Send alerts" is not ticked and saved), so the NAS sends nothing.'; return false; }
+    if (!$st['settings']['enabled']) { $message = 'The notification service is switched off (in the saved settings), so the NAS sends nothing.'; return false; }
     $out = '';
     $rc = cn_run(array('sh', '-c', 'send_sms --using_station -t'), $out, 60);
     cn_log('NAS test (send_sms --using_station -t) with ' . cn_describe($st['settings']) . ($rc === 0 ? '' : ': exit code ' . $rc));
@@ -631,15 +781,7 @@ function cn_tg_chats($token, &$error)
 
 function cn_status()
 {
-    $p = cn_paths();
     $st = cn_state();
-    $b = @file_get_contents($p['backup']);
-    $backup = null;
-    if ($b !== false) {
-        $x = cn_xml_parse($b);
-        $backup = array('provider' => $x['item'] !== null ? $x['item']['name'] : '', 'date' => date('Y-m-d H:i', filemtime($p['backup'])));
-    }
-    $st['backup'] = $backup;
     $st['host'] = cn_netbios();
     $st['log'] = cn_log_tail(60);
     $st['version'] = CN_VERSION;

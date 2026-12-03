@@ -10,9 +10,9 @@ with any service that takes a similar request. This app writes those settings fo
 
 | Choice | The NAS's SMS settings are set up for |
 |---|---|
+| **SMS (built-in)** | an SMS provider, in exactly the format the dashboard's own SMS form uses |
 | **Telegram** | your Telegram bot, sending to one or two chats, groups or channels |
-| **Custom web service** | any service that takes a form POST: URL, parameters, a second recipient |
-| **SMS provider** | your real SMS provider again, as it was before the app changed the settings |
+| **Custom** | any service that takes a form POST: URL, parameters, a second recipient |
 
 The app only edits the NAS's SMS settings file, in both places the NAS keeps it:
 `/etc/sms_conf.xml` (used by the sender) and `/usr/local/config/sms_conf.xml` (kept across restarts).
@@ -34,11 +34,34 @@ installed. Under **Settings → Notifications** you still choose *which* alerts 
 ## The settings page
 
 **Apps → Custom Notification → Configure**. Only dashboard **administrators** can use it. The page reads
-the NAS's current SMS settings, so it also shows settings you made by hand.
+the NAS's current SMS settings, so it also shows settings made in the dashboard or by hand.
 
-* **Send NAS alerts with** - Telegram, Custom web service or SMS provider.
-* **Send alerts** - the SMS switch under Settings → Notifications. The NAS sends nothing while it is off.
-* The line below shows what is in use now, and warns if the two copies of the settings differ.
+The **Send NAS alerts** frame:
+
+* **Notification service ON | OFF** - the same switch as SMS under Settings → Notifications (the page
+  uses the dashboard's own switch). The NAS sends nothing while it is off. Applied with **Save**.
+* **SMS (built-in)**, **Telegram** or **Custom**.
+* What is in use now, and a warning if the two copies of the settings differ.
+* A note: with **SMS (built-in)** you can also use Settings → Notifications → SMS. With **Telegram** or
+  **Custom**, don't - neither its form nor its on/off switch: both rebuild the settings from the
+  form's fields.
+
+### SMS (built-in)
+
+The same fields as the dashboard's SMS form: SMS service provider, URL, *Replace space character with*,
+phone number 1 and 2, user name, password, and *Other* parameters - each with the **parameter name** the
+provider expects (e.g. `to`, `user`, `password`, `api_id`, `text`). Unlike the dashboard's form, the
+parameter names can be changed here; a field with no parameter name is not used and not shown in the
+dashboard's form (e.g. give an *Other* field a name to make it appear there).
+
+Save writes the whole file in the dashboard's own format and builds the request the way the dashboard
+does: `user=...&password=...&<others>&to=<phone>&text=` for each phone number. The dashboard's checks
+apply too: phone numbers are digits only (country code included), the user name and password are needed
+when they have a parameter name, and the password can't contain `< > % & . *`.
+
+The form shows the settings in use; when Telegram or Custom is in use, the SMS settings the app kept when
+it first replaced them (`Nas_Prog/custom/customnotify/sms_conf.before.xml`, readable only by root), or an
+example. **Send test** sends a real SMS (it asks first).
 
 ### Telegram
 
@@ -55,7 +78,7 @@ the NAS's current SMS settings, so it also shows settings you made by hand.
 *Find chat IDs* uses Telegram's `getUpdates`, which only shows messages from about the last 24 hours, and
 does not work for a bot that has a webhook set.
 
-### Custom web service
+### Custom
 
 The NAS sends each alert as a form POST to the **URL**, with the **parameters** followed by the alert text
 as the body - e.g. `title=NAS&message=` + the alert. **Start from** fills in an example; then replace the
@@ -79,11 +102,8 @@ sender only sends a form POST.
 ### What the NAS sends, testing and the log
 
 * **What the NAS sends for an alert** shows the request for an example alert, as the settings on the page
-  are now (the bot token is hidden).
-* **Save** writes the settings. The first time Telegram or Custom replaces an SMS provider, the app keeps a
-  copy of the provider's settings (`Nas_Prog/custom/customnotify/sms_conf.before.xml`, readable only by
-  root); choosing **SMS provider** and **Save** puts them back exactly. While an SMS provider is in use,
-  Save only switches alerts on or off.
+  are now (the bot token and the SMS password are hidden).
+* **Save** writes the settings (both files).
 * **Send test** sends the same request as the NAS, with the settings on the page (even unsaved), and shows
   the service's answer - e.g. Telegram's "chat not found".
 * **Send a test through the NAS** makes the NAS's own sender send its test message (`This is a SMS test.`)
@@ -102,15 +122,15 @@ Your MyCloudEX2Ultra
 
 ### Things to know
 
-* After saving Telegram or Custom here, **don't press Save in the dashboard's SMS settings** - it rebuilds
-  the settings from its own fields. Its **Test SMS** button refuses these settings (e.g. a negative chat
-  ID); use the test buttons in this app instead.
+* With Telegram or Custom, **leave Settings → Notifications → SMS alone**: its Save and its on/off switch
+  rebuild the settings from the form's fields. Its **Test SMS** button refuses these settings (e.g. a
+  negative chat ID); use the test buttons in this app instead.
 * The NAS's sender doesn't check the answer of the service: wrong settings fail silently. Use **Send test**
   after changing them.
 * It only replaces spaces in the alert text; an alert containing `&`, `%` or `+` could arrive shortened
   or changed. WD's alert texts rarely have these.
 * Disabling or uninstalling the app leaves the saved settings in place - the alerts keep going where you
-  set them. To go back to SMS, choose **SMS provider** and **Save** before uninstalling, or set up the
+  set them. To go back to SMS, choose **SMS (built-in)** and **Save** before uninstalling, or set up the
   provider in the dashboard again.
 
 
@@ -153,7 +173,8 @@ used by the dashboard's form. Test over SSH with `send_sms --using_station -t`.
   API only accepts requests from the page itself.
 * The bot token is stored where the NAS keeps it (in the SMS settings), is not shown on the page unless you
   press *show*, is hidden in the preview and never written to the log.
-* While an SMS provider is in use, the page shows its name and host only - not its user name or password.
+* The SMS provider's password is shown only in a password field (like the dashboard's form), hidden in
+  the preview, and never written to the log.
 
 
 ## Building
@@ -170,11 +191,12 @@ tool is downloaded into `tools/` the first time. The app is PHP only - no progra
 ## Tests
 
 * `test/test.sh` - the page's functions against a fake NAS folder: reading and writing the SMS settings
-  (Telegram, custom, back to the SMS provider, unusual file layouts), test sends and chat IDs against a
+  (the dashboard's format and checks, Telegram, custom, unusual file layouts), test sends and chat IDs against a
   local HTTP server. With `WD_SEND_SMS` pointing at WD's own `send_sms` (e.g. run with qemu and the NAS's
   `libsmsconf.so`), that program reads the settings the app wrote, and its requests are compared with
   what the app expects.
 * `test/test_nas.sh` - the app installed into a fake NAS: the install / enable / disable / remove scripts,
-  the API with real dashboard sessions, and the page in a browser (`test/ui.test.js`, Playwright). It
+  the API with real dashboard sessions, and the page in a browser (`test/ui.test.js`, Playwright; with and
+  without stand-ins for the dashboard's switch functions). It
   changes the machine it runs on, so use a throwaway container, as root:
   `PW=/path/with/node_modules [WD_SEND_SMS=...] ./test/test_nas.sh`.
