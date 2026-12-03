@@ -248,7 +248,11 @@ Three pages, saved per user:
   selection** (ticked rows filled with the mark colour); **Use inactive selection colours** (the other panel's
   cursor and marks in the inactive colours); the brightness of the inactive panel; and the current path's
   text and background, active and inactive. A preview shows an active and an inactive panel as you change
-  them; **File Browser colours** and **Double Commander classic** fill in every colour at once.
+  them; **File Browser colours** and **Double Commander classic** fill in every colour at once. Each colour is a
+  drop-down of the standard colours, as in Double Commander (Black, Maroon, Green ... White, Money Green, Sky
+  Blue, Cream, Medium Gray); **Custom...** opens the browser's colour picker for any other. (Double Commander's
+  list also has the Windows system colours, such as Window or Menu Highlight; they follow the Windows theme, so
+  they are not offered here.)
 * **Behaviour** - where to start (the last folder or a chosen location), what a double-click on a file does,
   and opening folders with one click.
 

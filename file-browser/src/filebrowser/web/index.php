@@ -5,7 +5,7 @@
 ini_set('display_errors', '0');
 require __DIR__ . '/lib.php';
 // PHP may still have older copies of these files in its cache right after an update: then drop them
-if (!defined('FB_BUILD') || FB_BUILD !== 6) {
+if (!defined('FB_BUILD') || FB_BUILD !== 7) {
     if (function_exists('opcache_invalidate')) foreach (glob(__DIR__ . '/*.php') ?: array() as $f) @opcache_invalidate($f, true);
     header('Cache-Control: no-store');
     echo '<div style="font:14px Arial;padding:20px">The File Browser was just updated. Please reload the page.</div>';
@@ -244,7 +244,17 @@ if (!$fragment) {
 #fbx-modal .fbx-scols > div { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 #fbx-modal .fbx-tpv { grid-template-columns: 1fr; }
 #fbx-modal .fbx-crow { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-#fbx-modal .fbx-crow input[type=color] { width: 54px; height: 26px; padding: 0 2px; border: 1px solid #c9d2d8; border-radius: 3px; background: #fff; cursor: pointer; flex: none; }
+#fbx-modal .fbx-cpick { flex: none; width: 168px; height: 26px; display: flex; align-items: center; gap: 7px; padding: 0 6px; border: 1px solid #c9d2d8; border-radius: 3px; background: #fff; cursor: pointer; font: inherit; color: #2b3135; text-align: left; }
+#fbx-modal .fbx-cpick:focus { outline: 2px solid #7fb3d5; outline-offset: -1px; }
+#fbx-modal .fbx-cpick span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#fbx-modal .fbx-cpick b { font-weight: 400; color: #5f6b73; }
+#fbx-modal .fbx-cpick i, #fbx-modal .fbx-ci i { flex: none; width: 16px; height: 14px; border: 1px solid #6b7a84; }
+#fbx-modal .fbx-clist { position: fixed; z-index: 3; max-height: 194px; overflow-y: scroll; background: #fff; border: 1px solid #7fb3d5; box-shadow: 0 6px 18px rgba(20, 40, 55, .25); }
+#fbx-modal .fbx-clist[hidden] { display: none; }
+#fbx-modal .fbx-ci { display: flex; align-items: center; gap: 8px; height: 24px; padding: 0 8px; cursor: pointer; white-space: nowrap; }
+#fbx-modal .fbx-ci:hover { background: #eef5fa; }
+#fbx-modal .fbx-ci.fbx-on { background: #0067a6; color: #fff; }
+#fbx-modal #fbx-s-cust { position: fixed; left: 50%; top: 40%; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; pointer-events: none; }
 #fbx-modal .fbx-crow input[type=range] { width: 130px; flex: none; }
 #fbx-modal .fbx-dim { color: #9aa5ac; }
 #fbx-modal .fbx-tpv { display: grid; gap: 8px; }
@@ -589,6 +599,15 @@ var FBX = (function () {
     var THEME_DC = { text: '#00ffff', bg: '#000080', bg2: '#000080', mark: '#ffff00', markBg: '#000080', cursor: '#00ffff', cursorText: '#000080', border: '#0078d7',
         inCursor: '#3c3c3c', inMark: '#800000', pText: '#ffffff', pBg: '#0078d7', pInText: '#000000', pInBg: '#f0f0f0',
         frame: false, useBorder: false, inverted: false, inactiveSel: false, dim: 100 };
+    // the colour lists' standard colours, as in Double Commander (its colour box); any other is "Custom"
+    var STDCOLS = [['Black', '#000000'], ['Maroon', '#800000'], ['Green', '#008000'], ['Olive', '#808000'], ['Navy', '#000080'], ['Purple', '#800080'],
+        ['Teal', '#008080'], ['Gray', '#808080'], ['Silver', '#c0c0c0'], ['Red', '#ff0000'], ['Lime', '#00ff00'], ['Yellow', '#ffff00'], ['Blue', '#0000ff'],
+        ['Fuchsia', '#ff00ff'], ['Aqua', '#00ffff'], ['White', '#ffffff'], ['Money Green', '#c0dcc0'], ['Sky Blue', '#a6caf0'], ['Cream', '#fffbf0'], ['Medium Gray', '#a4a0a0']];
+    function colName(v) {
+        v = String(v).toLowerCase();
+        for (var i = 0; i < STDCOLS.length; i++) if (STDCOLS[i][1] === v) return STDCOLS[i][0];
+        return 'Custom ' + v;
+    }
     function theme() { var t = {}, x = S.set.theme || {}; for (var k in THEME0) t[k] = x[k] !== undefined ? x[k] : THEME0[k]; return t; }
     function applyTheme(t) {
         t = t || theme();
@@ -1812,7 +1831,7 @@ var FBX = (function () {
         var famOpts = function (list) { return opt('', f.family, 'Default (as the dashboard)') + list.map(function (n) { return opt(n, f.family, n); }).join(''); };
         var sizes = [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 24];
         var legend = '<span style="color:#0b6b1d">program</span><span style="color:#3a9446">script</span><span style="color:#1f5bd0">picture, video, sound</span><span style="color:#7b3aa8">document</span>';
-        var col = function (k, label) { return '<label class="fbx-crow"><span>' + label + '</span><input type="color" data-th="' + k + '" value="' + esc(th[k]) + '"></label>'; };
+        var col = function (k, label) { return '<div class="fbx-crow"><span>' + label + '</span><button type="button" class="fbx-cpick" data-th="' + k + '" data-v="' + esc(th[k]) + '" aria-haspopup="listbox" aria-expanded="false"><i style="background:' + esc(th[k]) + '"></i><span>' + esc(colName(th[k])) + '</span><b>▾</b></button></div>'; };
         var tchk = function (k, label) { return '<label><input type="checkbox" data-thb="' + k + '"' + (th[k] ? ' checked' : '') + '> ' + label + '</label>'; };
         var pCols = '<div data-fp="cols" class="fbx-fpage">' +
             '<div class="fbx-sec">Columns</div><div class="fbx-cols"><label class="fbx-dim"><input type="checkbox" checked disabled> Name</label><label class="fbx-dim"><input type="checkbox" checked disabled> Ext</label>' + colBox + '</div>' +
@@ -1834,7 +1853,7 @@ var FBX = (function () {
             '</div></div></div>' +
             '<div class="fbx-scols fbx-s3">' +
             '<div><div class="fbx-sec">Colours</div>' +
-                col('text', 'Text') + col('bg', 'Background') + col('bg2', 'Background 2 (every other row)') + col('mark', 'Mark (ticked) text') + col('markBg', 'Mark background') +
+                col('text', 'Text') + col('bg', 'Background') + col('bg2', 'Background 2') + col('mark', 'Mark (ticked) text') + col('markBg', 'Mark background') +
                 col('cursor', 'Cursor') + col('cursorText', 'Cursor text') + col('inCursor', 'Inactive cursor') + col('inMark', 'Inactive mark') + col('border', 'Cursor border') +
             '</div><div><div class="fbx-sec">Cursor and marks</div>' +
                 tchk('frame', 'Use frame cursor') + tchk('useBorder', 'Cursor border (with a filled cursor)') +
@@ -1858,7 +1877,9 @@ var FBX = (function () {
         var pages = [['cols', 'Columns'], ['style', 'Style'], ['beh', 'Behaviour']];
         var d = modal({ title: 'Panel settings', size: 'find',
             body: '<div class="fbx-ftabs" role="tablist">' + pages.map(function (p, i) { return '<button type="button" data-ft="' + p[0] + '" aria-pressed="' + (i === 0) + '">' + p[1] + '</button>'; }).join('') + '</div>' +
-                '<div class="fbx-fpages fbx-spages">' + pCols + pStyle + pBeh + '</div><div class="fbx-hint">Saved for ' + esc(S.me.real) + ' only.</div>',
+                '<div class="fbx-fpages fbx-spages">' + pCols + pStyle + pBeh + '</div><div class="fbx-clist" role="listbox" hidden></div><input type="color" id="fbx-s-cust" tabindex="-1" aria-hidden="true"><div class="fbx-hint">Saved for ' + esc(S.me.real) + ' only.</div>',
+            beforeClose: function () { if (cl.open) { listClose(true); return false; } return true; },
+            onKey: function (e) { listKey(e); },
             buttons: [{ label: 'Reset to defaults', cls: 'fbx-left', action: function () { resetSettings(); return true; } }, { label: 'Cancel', value: null }, { label: 'Save', cls: 'fbx-pri', action: function (m) {
                 m.querySelectorAll('[data-col]').forEach(function (c) { s.columns[c.getAttribute('data-col')] = c.checked; });
                 s.columns.ext = true;
@@ -1881,6 +1902,10 @@ var FBX = (function () {
                 renderAll();
             } }],
             onClick: function (e, m) {
+                var cp = e.target.closest('.fbx-cpick'), ci = e.target.closest('.fbx-ci');
+                if (ci) { listPick(+ci.getAttribute('data-i')); return; }
+                if (cp) { if (cl.open && cl.btn === cp) listClose(true); else listOpen(cp); return; }
+                if (cl.open && !e.target.closest('.fbx-clist')) listClose(false);
                 var t = e.target.closest('[data-ft]');
                 if (t) showPage(t.getAttribute('data-ft'));
                 if (e.target.id === 'fbx-rw') { s.widths = {}; saveSettings(true); renderAll(); e.target.textContent = 'Widths reset'; }
@@ -1906,13 +1931,13 @@ var FBX = (function () {
         function font(m) { return { family: m.querySelector('#fbx-s-ff2').value, style: m.querySelector('#fbx-s-fst').value, size: +m.querySelector('#fbx-s-fsz').value }; }
         function readTheme(m) {
             var t = {};
-            m.querySelectorAll('[data-th]').forEach(function (i) { t[i.getAttribute('data-th')] = i.value; });
+            m.querySelectorAll('[data-th]').forEach(function (i) { t[i.getAttribute('data-th')] = i.getAttribute('data-v'); });
             m.querySelectorAll('[data-thb]').forEach(function (i) { t[i.getAttribute('data-thb')] = i.checked; });
             t.dim = +m.querySelector('#fbx-s-dim').value;
             return t;
         }
         function setTheme(m, t) {
-            m.querySelectorAll('[data-th]').forEach(function (i) { i.value = t[i.getAttribute('data-th')]; });
+            m.querySelectorAll('[data-th]').forEach(function (i) { paint(i, t[i.getAttribute('data-th')]); });
             m.querySelectorAll('[data-thb]').forEach(function (i) { i.checked = !!t[i.getAttribute('data-thb')]; });
             m.querySelector('#fbx-s-dim').value = t.dim;
         }
@@ -1944,7 +1969,75 @@ var FBX = (function () {
             pv.style.fontStyle = /italic/.test(x.style) ? 'italic' : 'normal';
             pv.querySelectorAll('.fbx-tpvr').forEach(function (r) { if (/bold/.test(x.style)) r.style.fontWeight = '700'; });
         }
-        d.el.addEventListener('input', function (e) { if (e.target.matches('[data-th], #fbx-s-dim')) preview(d.el); });
+        // the colour drop-downs: one list, opened under the button it belongs to
+        var cl = { open: false, btn: null, i: 0, el: d.el.querySelector('.fbx-clist'), cust: d.el.querySelector('#fbx-s-cust') };
+        function paint(b, v) {
+            v = String(v).toLowerCase();
+            b.setAttribute('data-v', v);
+            b.querySelector('i').style.background = v;
+            b.querySelector('span').textContent = colName(v);
+        }
+        function listOpen(b) {
+            if (cl.open) listClose(false);
+            var v = b.getAttribute('data-v'), items = [['Custom...', '']].concat(STDCOLS);
+            cl.btn = b; cl.open = true; cl.i = 0;
+            STDCOLS.forEach(function (c, i) { if (c[1] === v) cl.i = i + 1; });
+            cl.el.innerHTML = items.map(function (c, i) {
+                return '<div class="fbx-ci" role="option" data-i="' + i + '"><i style="background:' + (c[1] || v) + '"></i><span>' + esc(c[0]) + '</span></div>';
+            }).join('');
+            cl.el.hidden = false;
+            var r = b.getBoundingClientRect(), h = cl.el.offsetHeight, w = Math.max(r.width, 190);
+            cl.el.style.width = w + 'px';
+            cl.el.style.left = Math.max(4, Math.min(r.right - w, innerWidth - w - 4)) + 'px';
+            cl.el.style.top = (r.bottom + h + 4 > innerHeight ? Math.max(4, r.top - h - 2) : r.bottom + 2) + 'px';
+            listMark();
+            b.setAttribute('aria-expanded', 'true');
+            b.focus();
+        }
+        function listMark() {
+            cl.el.querySelectorAll('.fbx-ci').forEach(function (x, i) { x.classList.toggle('fbx-on', i === cl.i); x.setAttribute('aria-selected', String(i === cl.i)); });
+            var on = cl.el.querySelector('.fbx-ci.fbx-on');
+            if (on) { var t = on.offsetTop, bt = t + on.offsetHeight; if (t < cl.el.scrollTop) cl.el.scrollTop = t; else if (bt > cl.el.scrollTop + cl.el.clientHeight) cl.el.scrollTop = bt - cl.el.clientHeight; }
+        }
+        function listClose(focus) {
+            if (!cl.open) return;
+            cl.open = false;
+            cl.el.hidden = true;
+            cl.btn.setAttribute('aria-expanded', 'false');
+            if (focus) cl.btn.focus();
+        }
+        function listPick(i) {
+            var b = cl.btn;
+            listClose(true);
+            if (i > 0) { paint(b, STDCOLS[i - 1][1]); preview(d.el); return; }
+            cl.target = b;                                   // Custom...: the browser's own colour picker
+            cl.cust.value = b.getAttribute('data-v');
+            cl.cust.click();
+        }
+        function listKey(e) {
+            var b = e.target.closest && e.target.closest('.fbx-cpick'), k = e.key, n = STDCOLS.length + 1;
+            if (!cl.open) {
+                if (b && (k === 'ArrowDown' || k === 'ArrowUp' || k === 'F4')) { e.preventDefault(); listOpen(b); }
+                return;
+            }
+            if (k === 'ArrowDown') cl.i = Math.min(n - 1, cl.i + 1);
+            else if (k === 'ArrowUp') cl.i = Math.max(0, cl.i - 1);
+            else if (k === 'Home') cl.i = 0;
+            else if (k === 'End') cl.i = n - 1;
+            else if (k === 'PageDown') cl.i = Math.min(n - 1, cl.i + 7);
+            else if (k === 'PageUp') cl.i = Math.max(0, cl.i - 7);
+            else if (k === 'Enter' || k === ' ') { e.preventDefault(); listPick(cl.i); return; }
+            else if (k === 'Tab') { listClose(false); return; }
+            else if (k.length === 1) {                       // the first letter jumps to the next colour with it
+                var l = k.toLowerCase();
+                for (var j = 1; j <= STDCOLS.length; j++) { var x = (cl.i - 1 + j + STDCOLS.length) % STDCOLS.length; if (STDCOLS[x][0].charAt(0).toLowerCase() === l) { cl.i = x + 1; break; } }
+            } else return;
+            e.preventDefault();
+            listMark();
+        }
+        cl.cust.addEventListener('input', function () { if (cl.target) { paint(cl.target, cl.cust.value); preview(d.el); } });
+        d.el.querySelector('.fbx-db').addEventListener('scroll', function (e) { if (e.target !== cl.el) listClose(false); }, true);
+        d.el.addEventListener('input', function (e) { if (e.target.matches('#fbx-s-dim')) preview(d.el); });
         d.el.addEventListener('change', function (e) { if (e.target.matches('[data-thb], #fbx-s-ff2, #fbx-s-fst, #fbx-s-fsz')) preview(d.el); });
         preview(d.el);
         if (typeof page === 'string') showPage(page);
