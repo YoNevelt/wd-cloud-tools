@@ -5,7 +5,7 @@
 ini_set('display_errors', '0');
 require __DIR__ . '/lib.php';
 // PHP may still have older copies of these files in its cache right after an update: then drop them
-if (!defined('FB_BUILD') || FB_BUILD !== 3) {
+if (!defined('FB_BUILD') || FB_BUILD !== 4) {
     if (function_exists('opcache_invalidate')) foreach (glob(__DIR__ . '/*.php') ?: array() as $f) @opcache_invalidate($f, true);
     header('Cache-Control: no-store');
     echo '<div style="font:14px Arial;padding:20px">The File Browser was just updated. Please reload the page.</div>';
@@ -26,7 +26,7 @@ if (!$fragment) {
 #fbx, #fbx-signin { font-family: 'Segoe UI', Arial, Helvetica, sans-serif; font-size: 13px; color: #2b3135; box-sizing: border-box; }
 #fbx *, #fbx-signin *, #fbx-modal * { box-sizing: border-box; }
 #fbx button, #fbx-modal button, #fbx-signin button, #fbx input, #fbx-modal input, #fbx-modal select, #fbx-modal textarea, #fbx-signin input { font: inherit; color: inherit; }
-#fbx { display: flex; flex-direction: column; gap: 10px; background: #fff; }
+#fbx { position: relative; display: flex; flex-direction: column; gap: 10px; background: #fff; }
 #fbx.fbx-docked { height: max(520px, calc(100vh - 230px)); }
 #fbx.fbx-standalone.fbx-docked { height: 100vh; padding: 14px 18px; }
 #fbx.fbx-full { position: fixed; inset: 0; z-index: 100000; padding: 10px 14px; height: auto; }
@@ -65,8 +65,30 @@ if (!$fragment) {
 #fbx .fbx-loc span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fbx-fs, 13px); font-weight: var(--fbx-fw, 400); }
 #fbx .fbx-loc small { display: block; color: #5f6b73; font-size: .82em; font-weight: 400; }
 #fbx .fbx-loc svg { width: var(--fbx-ico, 18px); height: var(--fbx-ico, 18px); flex: none; }
-#fbx .fbx-panel { flex: 1; min-width: 0; display: flex; flex-direction: column; border: 1px solid #c9d2d8; border-radius: 3px; outline: none; position: relative; }
+#fbx .fbx-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+#fbx .fbx-gbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+#fbx .fbx-gbar .fbx-tbtn { display: inline-flex; align-items: center; gap: 6px; }
+#fbx .fbx-panes { flex: 1; min-height: 0; display: flex; gap: 8px; }
+#fbx .fbx-panel { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; border: 1px solid #c9d2d8; border-radius: 3px; outline: none; position: relative; }
+#fbx .fbx-panel[hidden] { display: none; }
 #fbx .fbx-panel:focus-within { border-color: #7fb3d5; }
+#fbx.fbx-dual .fbx-panel.fbx-act { border-color: #0067a6; box-shadow: 0 0 0 1px #0067a6; }
+#fbx.fbx-dual .fbx-panel:not(.fbx-act) .fbx-row.fbx-cur > div { box-shadow: none; }
+#fbx.fbx-dual .fbx-panel:not(.fbx-act) .fbx-row.fbx-cur > div:first-child { box-shadow: inset 2px 0 0 #9fb0bb; }
+#fbx .fbx-tabs { display: flex; align-items: stretch; gap: 2px; min-height: 28px; padding: 3px 6px 0; background: #f7f9fa; border-bottom: 1px solid #dde3e7; overflow-x: auto; }
+#fbx .fbx-tab { display: flex; align-items: center; gap: 5px; max-width: 220px; border: 1px solid #dde3e7; border-bottom: 0; border-radius: 4px 4px 0 0; background: #eef2f4; padding: 2px 6px 2px 10px; cursor: pointer; white-space: nowrap; font-size: 12px; }
+#fbx .fbx-tab span { overflow: hidden; text-overflow: ellipsis; }
+#fbx .fbx-tab.fbx-on { background: #fff; border-color: #c9d2d8; font-weight: 600; margin-bottom: -1px; }
+#fbx .fbx-tab i { font-style: normal; color: #6b7a84; padding: 0 3px; border-radius: 3px; }
+#fbx .fbx-tab i:hover { background: #dde3e7; color: #2b3135; }
+#fbx .fbx-qf { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-top: 1px solid #dde3e7; background: #fffbe6; }
+#fbx .fbx-qf[hidden] { display: none; }
+#fbx .fbx-qf input { flex: 1; min-width: 60px; height: 26px; border: 1px solid #c9d2d8; border-radius: 3px; padding: 0 8px; background: #fff; }
+#fbx .fbx-jobline { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 8px; border: 1px solid #dde3e7; border-radius: 3px; background: #f7f9fa; font-size: 12px; }
+#fbx .fbx-jobline:empty { display: none; }
+#fbx .fbx-toast { position: absolute; left: 50%; bottom: 60px; transform: translateX(-50%); z-index: 30; max-width: 80%; background: #2b3135; color: #fff; padding: 8px 14px; border-radius: 4px; box-shadow: 0 6px 20px rgba(0, 0, 0, .25); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#fbx .fbx-toast[hidden] { display: none; }
+#fbx .fbx-locs .fbx-favh { margin-top: 12px; }
 #fbx .fbx-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px; border-bottom: 1px solid #dde3e7; background: #f7f9fa; }
 #fbx .fbx-ib { width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #c9d2d8; background: #fff; border-radius: 3px; cursor: pointer; padding: 0; }
 #fbx .fbx-ib:disabled { opacity: .4; cursor: default; }
@@ -75,7 +97,6 @@ if (!$fragment) {
 #fbx .fbx-path { flex: 1 1 240px; min-width: 0; height: 30px; display: flex; align-items: center; gap: 2px; border: 1px solid #c9d2d8; background: #fff; border-radius: 3px; padding: 0 8px; overflow: hidden; white-space: nowrap; }
 #fbx .fbx-path button { border: 0; background: none; color: #0067a6; cursor: pointer; padding: 2px 3px; }
 #fbx .fbx-path .fbx-real { margin-left: auto; padding-left: 10px; color: #5f6b73; font-family: Consolas, monospace; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
-#fbx .fbx-filter { height: 30px; width: 150px; border: 1px solid #c9d2d8; border-radius: 3px; padding: 0 8px; }
 #fbx .fbx-note { padding: 6px 12px; background: #fff7e6; border-bottom: 1px solid #f0dcb0; color: #7a5200; font-size: 12px; }
 #fbx .fbx-list { flex: 1; min-height: 120px; overflow: auto; position: relative; }
 #fbx .fbx-grid { display: grid; grid-template-columns: var(--fbx-cols); min-width: max-content; }
@@ -106,12 +127,14 @@ if (!$fragment) {
 #fbx .fbx-colors .fbx-k-doc .fbx-n span, #fbx .fbx-colors .fbx-k-doc .fbx-e { color: #7b3aa8; }
 #fbx.fbx-shift .fbx-row.fbx-file:hover .fbx-n span, #fbx.fbx-shift .fbx-row.fbx-dir:hover .fbx-n span { color: #0067a6; text-decoration: underline; cursor: pointer; }
 #fbx.fbx-shift .fbx-row:hover { cursor: pointer; }
+#fbx .fbx-oneclick .fbx-row.fbx-dir .fbx-n span { color: #0067a6; cursor: pointer; }
+#fbx .fbx-oneclick .fbx-row.fbx-dir .fbx-n span:hover { text-decoration: underline; }
 #fbx .fbx-empty { padding: 20px; color: #5f6b73; text-align: center; }
 #fbx .fbx-status { display: flex; flex-wrap: wrap; gap: 4px 14px; justify-content: space-between; padding: 5px 10px; border-top: 1px solid #dde3e7; background: #f7f9fa; color: #3d474d; font-size: 12px; }
 #fbx .fbx-job { display: flex; align-items: center; gap: 8px; min-width: 0; }
 #fbx .fbx-bar { width: 140px; height: 8px; background: #dde3e7; border-radius: 4px; overflow: hidden; flex: none; }
 #fbx .fbx-bar i { display: block; height: 100%; background: #0067a6; }
-#fbx .fbx-keys { display: flex; flex-wrap: wrap; border-top: 1px solid #c9d2d8; }
+#fbx .fbx-keys { display: flex; flex-wrap: wrap; border: 1px solid #c9d2d8; border-radius: 3px; overflow: hidden; }
 #fbx .fbx-keys button { flex: 1 1 100px; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; border: 0; border-right: 1px solid #dde3e7; background: #fff; cursor: pointer; padding: 0 6px; }
 #fbx .fbx-keys button:hover:not(:disabled) { background: #f2f6f8; }
 #fbx .fbx-keys button:disabled { color: #9aa5ac; cursor: default; }
@@ -122,11 +145,13 @@ if (!$fragment) {
 #fbx .fbx-grip { position: absolute; right: 1px; bottom: 1px; width: 16px; height: 16px; cursor: nwse-resize; display: none; }
 #fbx.fbx-floating .fbx-grip { display: block; }
 #fbx .fbx-ctx { position: fixed; z-index: 100050; min-width: 230px; background: #fff; border: 1px solid #c9d2d8; border-radius: 4px; box-shadow: 0 8px 24px rgba(20, 40, 55, .22); padding: 4px 0; }
-#fbx .fbx-ctx button { display: grid; grid-template-columns: 22px 1fr auto; align-items: center; gap: 10px; width: 100%; border: 0; background: none; padding: 6px 14px 6px 10px; text-align: left; cursor: pointer; }
-#fbx .fbx-ctx button:hover, #fbx .fbx-ctx button:focus { background: #e3f1fb; outline: none; }
-#fbx .fbx-ctx button svg { justify-self: center; }
-#fbx .fbx-ctx kbd { font: inherit; font-size: 12px; color: #5f6b73; padding-left: 18px; }
-#fbx .fbx-ctx hr { border: 0; border-top: 1px solid #e3e8eb; margin: 4px 0; }
+#fbx .fbx-ctx .fbx-mi { display: grid; grid-template-columns: 22px 1fr auto; align-items: center; gap: 10px; margin: 0 !important; border: 0 !important; box-shadow: none !important; background: none; padding: 6px 14px 6px 10px; cursor: pointer; outline: none; white-space: nowrap; }
+#fbx .fbx-ctx .fbx-mi:focus, #fbx .fbx-ctx .fbx-mi:hover { background: #e3f1fb; }
+#fbx .fbx-ctx .fbx-mi.fbx-dis { color: #9aa5ac; cursor: default; background: none; }
+#fbx .fbx-ctx .fbx-mi svg { justify-self: center; }
+#fbx .fbx-ctx .fbx-mi .fbx-chk { justify-self: center; color: #0067a6; font-size: 11px; }
+#fbx .fbx-ctx kbd { font: inherit; font-size: 12px; color: #5f6b73; padding-left: 18px; background: none !important; border: 0 !important; box-shadow: none !important; }
+#fbx .fbx-ctx .fbx-sep { height: 1px; background: #e3e8eb; margin: 4px 0; }
 #fbx .fbx-row.fbx-cutrow > div { opacity: .5; }
 #fbx-modal { position: fixed; inset: 0; z-index: 100100; background: rgba(20, 30, 38, .35); display: none; align-items: center; justify-content: center; font-family: 'Segoe UI', Arial, Helvetica, sans-serif; font-size: 13px; color: #2b3135; }
 #fbx-modal.fbx-show { display: flex; }
@@ -169,6 +194,27 @@ if (!$fragment) {
 #fbx-modal .fbx-switch button[aria-pressed="true"] { background: #0067a6; color: #fff; }
 #fbx-modal .fbx-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-weight: 600; }
 #fbx-modal .fbx-sec { color: #5f6b73; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; margin-top: 4px; }
+#fbx-modal .fbx-ftabs { display: flex; gap: 2px; border-bottom: 1px solid #c9d2d8; }
+#fbx-modal .fbx-ftabs button { border: 1px solid #dde3e7; border-bottom: 0; border-radius: 4px 4px 0 0; background: #eef2f4; padding: 5px 14px; cursor: pointer; }
+#fbx-modal .fbx-ftabs button[aria-pressed="true"] { background: #fff; border-color: #c9d2d8; font-weight: 600; margin-bottom: -1px; }
+#fbx-modal .fbx-fpage { display: flex; flex-direction: column; gap: 8px; }
+#fbx-modal .fbx-fpage[hidden] { display: none !important; }
+#fbx-modal .fbx-fres { flex: 1; min-height: 200px; overflow: auto; border: 1px solid #dde3e7; border-radius: 3px; outline: none; }
+#fbx-modal .fbx-fres:focus { border-color: #7fb3d5; }
+#fbx-modal .fbx-fgrid { display: grid; grid-template-columns: 34px minmax(160px, 1.2fr) minmax(160px, 1.5fr) 90px 140px; }
+#fbx-modal .fbx-fgrid .fbx-th { position: sticky; top: 0; background: #eef2f4; border-bottom: 1px solid #c9d2d8; }
+#fbx-modal .fbx-fgrid .fbx-th button { width: 100%; height: 28px; border: 0; background: none; text-align: left; font-weight: 600; padding: 0 8px; cursor: pointer; }
+#fbx-modal .fbx-fgrid .fbx-th button.fbx-r { text-align: right; }
+#fbx-modal .fbx-frow > div { display: flex; align-items: center; gap: 6px; padding: 0 8px; height: 26px; border-bottom: 1px solid #eef1f3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; }
+#fbx-modal .fbx-frow > div.fbx-r { justify-content: flex-end; }
+#fbx-modal .fbx-frow > div.fbx-c { justify-content: center; padding: 0; }
+#fbx-modal .fbx-frow .fbx-n span { overflow: hidden; text-overflow: ellipsis; }
+#fbx-modal .fbx-frow.fbx-tick > div { background: #e3f1fb; }
+#fbx-modal .fbx-frow.fbx-cur > div { box-shadow: inset 0 1px 0 #0067a6, inset 0 -1px 0 #0067a6; }
+#fbx-modal .fbx-empty { padding: 20px; color: #5f6b73; text-align: center; }
+#fbx-modal .fbx-field input[type=text], #fbx-modal .fbx-field input[type=number], #fbx-modal .fbx-field input[type=datetime-local] { height: 30px; border: 1px solid #c9d2d8; border-radius: 3px; padding: 0 8px; min-width: 0; }
+#fbx-modal .fbx-field > input[type=text] { width: 100%; }
+#fbx-modal.fbx-shift .fbx-frow:hover .fbx-n span { color: #0067a6; text-decoration: underline; cursor: pointer; }
 #fbx-modal .fbx-preview { border: 1px solid #dde3e7; border-radius: 3px; padding: 6px 10px; white-space: nowrap; overflow: hidden; }
 #fbx-signin { max-width: 380px; margin: 12vh auto; padding: 28px; border: 1px solid #dde3e7; border-radius: 4px; display: none; flex-direction: column; gap: 12px; }
 #fbx-signin.fbx-show { display: flex; }
@@ -177,7 +223,7 @@ if (!$fragment) {
 #fbx-signin input { height: 34px; border: 1px solid #c9d2d8; border-radius: 3px; padding: 0 10px; color: #2b3135; }
 #fbx-signin button { height: 36px; border: 0; border-radius: 3px; background: #0067a6; color: #fff; cursor: pointer; }
 #fbx-signin .fbx-err { color: #b3261e; min-height: 18px; }
-@media (max-width: 760px) { #fbx .fbx-locs { display: none; } #fbx .fbx-filter { width: 100px; } }
+@media (max-width: 760px) { #fbx .fbx-locs { display: none; } }
 </style>
 
 <div id="fbx-signin" role="form" aria-labelledby="fbx-signin-h">
@@ -196,28 +242,43 @@ if (!$fragment) {
         <div class="fbx-seg" role="group" aria-label="Window" id="fbx-modes"></div>
     </div>
     <div class="fbx-body">
-        <nav class="fbx-locs" aria-label="Locations"><h3 id="fbx-locs-h">Locations</h3><div id="fbx-locs"></div></nav>
-        <section class="fbx-panel" id="fbx-panel" tabindex="0" aria-label="Files">
-            <div class="fbx-tools">
-                <button type="button" class="fbx-ib" id="fbx-back" aria-label="Back (Alt+Left)"></button>
-                <button type="button" class="fbx-ib" id="fbx-fwd" aria-label="Forward (Alt+Right)"></button>
-                <button type="button" class="fbx-ib" id="fbx-up" aria-label="Up one folder (Backspace)"></button>
-                <div class="fbx-path" id="fbx-path"></div>
-                <input type="search" class="fbx-filter" id="fbx-filter" placeholder="Filter this folder" aria-label="Filter this folder">
+        <nav class="fbx-locs" aria-label="Locations"><h3 id="fbx-locs-h">Locations</h3><div id="fbx-locs"></div><div id="fbx-favs"></div></nav>
+        <div class="fbx-main">
+            <div class="fbx-gbar">
+                <button type="button" class="fbx-tbtn" id="fbx-find" title="Find files (Alt+F7)"></button>
+                <span style="flex:1"></span>
+                <div class="fbx-seg" role="group" aria-label="Panels" id="fbx-pmode"><button type="button" data-pm="single" aria-pressed="true">Single</button><button type="button" data-pm="dual" aria-pressed="false">Dual</button></div>
                 <button type="button" class="fbx-tbtn" id="fbx-hidden" aria-pressed="false">Hidden files</button>
                 <button type="button" class="fbx-ib" id="fbx-refresh" aria-label="Refresh (Ctrl+R)"></button>
                 <button type="button" class="fbx-ib" id="fbx-settings" aria-label="Panel settings"></button>
             </div>
-            <div class="fbx-note" id="fbx-note" hidden></div>
-            <div class="fbx-list" id="fbx-list"><div class="fbx-grid" id="fbx-grid"></div></div>
-            <div class="fbx-status"><span id="fbx-sel"></span><span class="fbx-job" id="fbx-job"></span><span id="fbx-free"></span></div>
+            <div class="fbx-panes" id="fbx-panes">
+<?php foreach (array('' => 0, '-r' => 1) as $sfx => $pi): ?>
+                <section class="fbx-panel" id="fbx-panel<?php echo $sfx; ?>" data-pi="<?php echo $pi; ?>" tabindex="0" aria-label="<?php echo $pi ? 'Right panel' : 'Files'; ?>"<?php echo $pi ? ' hidden' : ''; ?>>
+                    <div class="fbx-tools">
+                        <button type="button" class="fbx-ib" id="fbx-back<?php echo $sfx; ?>" aria-label="Back (Alt+Left)"></button>
+                        <button type="button" class="fbx-ib" id="fbx-fwd<?php echo $sfx; ?>" aria-label="Forward (Alt+Right)"></button>
+                        <button type="button" class="fbx-ib" id="fbx-up<?php echo $sfx; ?>" aria-label="Up one folder (Backspace)"></button>
+                        <div class="fbx-path" id="fbx-path<?php echo $sfx; ?>"></div>
+                    </div>
+                    <div class="fbx-tabs" id="fbx-tabs<?php echo $sfx; ?>" role="tablist" title="Double-click an empty place for a new tab; right-click for the tab menu"></div>
+                    <div class="fbx-note" id="fbx-note<?php echo $sfx; ?>" hidden></div>
+                    <div class="fbx-list" id="fbx-list<?php echo $sfx; ?>"><div class="fbx-grid" id="fbx-grid<?php echo $sfx; ?>"></div></div>
+                    <div class="fbx-qf" id="fbx-qf<?php echo $sfx; ?>" hidden><label for="fbx-qfi<?php echo $sfx; ?>">Filter</label><input type="text" id="fbx-qfi<?php echo $sfx; ?>" spellcheck="false" autocomplete="off" placeholder="type to filter, * and ? work"><span class="fbx-hint">Esc clears</span></div>
+                    <div class="fbx-status"><span id="fbx-sel<?php echo $sfx; ?>"></span><span id="fbx-free<?php echo $sfx; ?>"></span></div>
+                    <div class="fbx-drop" id="fbx-drop<?php echo $sfx; ?>">Drop files here to upload them to this folder</div>
+                </section>
+<?php endforeach; ?>
+            </div>
+            <div class="fbx-jobline" id="fbx-job"></div>
             <div class="fbx-keys" id="fbx-keys"></div>
-            <div class="fbx-drop" id="fbx-drop">Drop files here to upload them to this folder</div>
-        </section>
+        </div>
     </div>
+    <div class="fbx-toast" id="fbx-toast" hidden></div>
     <svg class="fbx-grip" id="fbx-grip" viewBox="0 0 16 16" aria-hidden="true"><path d="M15 6L6 15M15 10L10 15M15 14L14 15" stroke="#8a959c" stroke-width="1.5"></path></svg>
     <input type="file" id="fbx-file" multiple hidden>
     <div class="fbx-ctx" id="fbx-ctx" role="menu" hidden></div>
+    <div class="fbx-ctx" id="fbx-ctx2" role="menu" hidden></div>
 </div>
 <div id="fbx-modal" role="dialog" aria-modal="true"></div>
 
@@ -237,6 +298,9 @@ var FBX = (function () {
         dock: '<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M9 4v16"/>', float: '<rect x="3" y="3" width="13" height="11" rx="1"/><path d="M8 18h11a2 2 0 0 0 2-2V8"/>',
         full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', root: '<path d="M4 6h16v5H4zM4 13h16v5H4z"/><path d="M7 8.5h.01M7 15.5h.01"/>',
         info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+        star: '<path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/>',
+        find: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5"/>', pathc: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 16V4h12"/><path d="M11 14h6"/>',
+        tab: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M3 7l2-3h6l2 3"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
         eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
         pencil: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M14 6l4 4"/>',
         cut: '<circle cx="6" cy="18" r="3"/><circle cx="18" cy="18" r="3"/><path d="M8.2 15.8L19 4M15.8 15.8L5 4"/>',
@@ -248,6 +312,7 @@ var FBX = (function () {
         rename: '<path d="M4 7h10M4 12h7M4 17h5"/><path d="M14 20l1-4 6-6 3 3-6 6z"/>', link: '<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>'
     };
     function svg(k, size, color) {
+        if (k === 'blank') return '<svg width="' + (size || 16) + '" height="' + (size || 16) + '" aria-hidden="true"></svg>';
         return '<svg width="' + (size || 16) + '" height="' + (size || 16) + '" viewBox="0 0 24 24" fill="none" stroke="' + (color || 'currentColor') + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + IC[k] + '</svg>';
     }
     var FOLDER = '<svg width="16" height="16" viewBox="0 0 24 24" fill="#f3c44b" stroke="#c99a1e" stroke-width="1.5" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
@@ -255,14 +320,45 @@ var FBX = (function () {
     var UPROW = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5f6b73" stroke-width="2" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
     var IMG = /\.(jpe?g|png|gif|webp|bmp|ico|avif)$/i, VID = /\.(mp4|m4v|webm|ogv|mov)$/i, AUD = /\.(mp3|m4a|aac|wav|ogg|oga|opus|flac)$/i, PDF = /\.pdf$/i;
 
-    var $ = function (id) { return document.getElementById(id); };
+    // the two panels have the same elements; ids of the right one end in "-r". $() finds the element of the
+    // panel whose state is in S (S.pi) - so the same code draws and runs either panel.
+    var PIDS = { 'fbx-panel': 1, 'fbx-tabs': 1, 'fbx-back': 1, 'fbx-fwd': 1, 'fbx-up': 1, 'fbx-path': 1, 'fbx-note': 1, 'fbx-list': 1,
+        'fbx-grid': 1, 'fbx-qf': 1, 'fbx-qfi': 1, 'fbx-sel': 1, 'fbx-free': 1, 'fbx-drop': 1 };
+    var $ = function (id) { return document.getElementById(S.pi && PIDS[id] ? id + '-r' : id); };
     function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 
     var S = {
         me: null, set: null, locs: [], loc: null, path: '', list: null, items: [], view: [], ticked: {}, cur: 0,
         sort: { k: 'name', d: 1 }, back: [], fwd: [], filter: '', standalone: false, jobs: [], uploads: null, saveT: 0, lastTouch: 0,
-        as: '', chunk: CHUNK
+        as: '', chunk: CHUNK, tabs: [], tab: 0, qf: false, qfFrom: null, pi: 0, act: 0, dual: false
     };
+    // what each panel has of its own; the active panel's is in S, the other one's in P[i]
+    var PKEYS = ['loc', 'path', 'list', 'items', 'view', 'ticked', 'cur', 'sort', 'back', 'fwd', 'filter', 'tabs', 'tab', 'qf', 'qfFrom'];
+    function panelState() {
+        return { loc: null, path: '', list: null, items: [], view: [], ticked: {}, cur: 0, sort: { k: 'name', d: 1 }, back: [], fwd: [], filter: '',
+            tabs: [], tab: 0, qf: false, qfFrom: null };
+    }
+    var P = [panelState(), panelState()];
+    function swapTo(i) {
+        if (i === S.pi) return;
+        PKEYS.forEach(function (k) { P[S.pi][k] = S[k]; S[k] = P[i][k]; });
+        S.pi = i;
+    }
+    // runs fn with panel i's state in S (and its elements for $), then puts the active panel back
+    function withPanel(i, fn) {
+        var prev = S.pi;
+        swapTo(i);
+        try { return fn(); } finally { swapTo(prev); }
+    }
+    function other() { return S.act ? 0 : 1; }
+    function st(i) { return i === S.pi ? S : P[i]; }          // a panel's state, wherever it is now
+    function setActive(i) {
+        if (!S.dual) i = 0;
+        S.act = i;
+        swapTo(i);
+        [0, 1].forEach(function (k) { document.getElementById(k ? 'fbx-panel-r' : 'fbx-panel').classList.toggle('fbx-act', k === i); });
+        if (S.me) { drawLocs(); drawKeys(); }
+    }
 
     // --- server ---------------------------------------------------------------------------------------
     function touch() {
@@ -331,54 +427,102 @@ var FBX = (function () {
     }
 
     // --- settings ---------------------------------------------------------------------------------------
+    function syncPanels() {
+        S.set.panels = [0, 1].map(function (i) {
+            var p = st(i);
+            return { tabs: (p.tabs || []).map(function (t) { return { loc: t.loc, path: t.path, name: t.name || '', lock: t.lock || '' }; }), tab: p.tab || 0 };
+        });
+        S.set.dual = S.dual;
+    }
     function saveSettings(now) {
+        if (S.me) syncPanels();
         clearTimeout(S.saveT);
         S.saveT = setTimeout(function () { api('settings', { settings: S.set }); }, now ? 0 : 1500);
     }
 
     // --- locations and folders ----------------------------------------------------------------------------
     function locById(id) { for (var i = 0; i < S.locs.length; i++) if (S.locs[i].id === id) return S.locs[i]; return null; }
+    function placeLabel(locId, path) {
+        var l = locById(locId);
+        return (l ? l.label : locId) + (path ? ' › ' + path.split('/').join(' › ') : '');
+    }
     function drawLocs() {
+        var aloc = st(S.act).loc;
         $('fbx-locs-h').textContent = S.me.admin ? 'NAS' : 'Your shares';
         var h = '';
         S.locs.forEach(function (l) {
-            if (l.kind === 'root' && !S.set.hidden && !(S.loc && S.loc.id === l.id)) return;
+            if (l.kind === 'root' && !S.set.hidden && !(aloc && aloc.id === l.id)) return;
             var sub = l.kind === 'root' ? '/ · the whole system' : l.kind === 'volume' ? 'whole volume' : (l.access === 'ro' ? 'share · read only' : 'share');
-            h += '<button type="button" class="fbx-loc' + (S.loc && S.loc.id === l.id ? ' fbx-on' : '') + '" data-id="' + esc(l.id) + '">' + (l.kind === 'root' ? svg('root', 16, '#5f6b73') : l.kind === 'volume' ? svg('vol', 16, '#5f6b73') : FOLDER) +
+            h += '<button type="button" class="fbx-loc' + (aloc && aloc.id === l.id ? ' fbx-on' : '') + '" data-id="' + esc(l.id) + '">' + (l.kind === 'root' ? svg('root', 16, '#5f6b73') : l.kind === 'volume' ? svg('vol', 16, '#5f6b73') : FOLDER) +
                 '<span>' + esc(l.label) + '<small>' + sub + '</small></span>' + (l.access === 'ro' ? svg('lock', 13, '#5f6b73') : '') + '</button>';
         });
         $('fbx-locs').innerHTML = h || '<div class="fbx-empty">You have no shares on this NAS.</div>';
+        var favs = (S.set.favs || []).filter(function (f) { return locById(f.loc); });
+        $('fbx-favs').innerHTML = favs.length ? '<h3 class="fbx-favh">Favourites</h3>' + favs.map(function (f, i) {
+            var name = f.path ? f.path.split('/').pop() : locById(f.loc).label;
+            return '<button type="button" class="fbx-loc" data-fav="' + i + '" title="' + esc(placeLabel(f.loc, f.path)) + '">' + svg('star', 16, '#c99a1e') +
+                '<span>' + esc(name) + '<small>' + esc(placeLabel(f.loc, f.path)) + '</small></span></button>';
+        }).join('') : '';
     }
+    function tabNow() { return S.tabs[S.tab] || null; }
+    // a locked tab keeps its folder: "locked" refuses, "newtab" opens the folder in a new tab, "dirs" allows it
     function go(locId, path, opts) {
         opts = opts || {};
-        var l = locById(locId);
+        var l = locById(locId), pi = S.pi;
         if (!l) return Promise.resolve(false);
-        return api('list', { loc: locId, path: path || '' }).then(function (r) {
-            if (!r.ok) { if (!opts.quiet) alertBox('Cannot open this folder', r.error); return false; }
-            if (!opts.nohist && S.loc && (S.loc.id !== locId || S.path !== r.list.path)) { S.back.push({ loc: S.loc.id, path: S.path, focus: curName() }); S.fwd = []; }
-            var sameDir = S.loc && S.loc.id === locId && S.path === r.list.path;
-            S.loc = l; S.path = r.list.path; S.list = r.list; S.items = r.list.items;
-            if (!sameDir) { S.ticked = {}; S.cur = 0; if (!opts.keepFilter) { S.filter = ''; $('fbx-filter').value = ''; } }
-            else { var still = {}; S.items.forEach(function (it) { if (S.ticked[it.n]) still[it.n] = 1; }); S.ticked = still; }
-            S.set.last = { loc: locId, path: S.path };
-            saveSettings();
-            if (S.standalone) history.replaceState(null, '', '#' + encodeURIComponent(locId) + ':' + encodeURIComponent(S.path));
-            drawLocs();
-            render(opts.focus || (sameDir ? curName() : null));
-            return true;
+        path = (path || '').replace(/^\/+|\/+$/g, '');
+        var t = tabNow(), moving = !S.loc || S.loc.id !== locId || S.path !== path;
+        if (t && moving && !opts.tabSwitch && !opts.start) {
+            if (t.lock === 'locked') { flash('This tab is locked to its folder (tab menu › Tab options).'); return Promise.resolve(false); }
+            if (t.lock === 'newtab') return newTab(locId, path);
+        }
+        return api('list', { loc: locId, path: path }).then(function (r) {
+            return withPanel(pi, function () {
+                if (!r.ok) { if (!opts.quiet) alertBox('Cannot open this folder', r.error); return false; }
+                if (!opts.nohist && S.loc && (S.loc.id !== locId || S.path !== r.list.path)) { S.back.push({ loc: S.loc.id, path: S.path, focus: curName() }); S.fwd = []; }
+                var sameDir = S.loc && S.loc.id === locId && S.path === r.list.path;
+                S.loc = l; S.path = r.list.path; S.list = r.list; S.items = r.list.items;
+                if (!sameDir) {
+                    S.ticked = {}; S.cur = 0;
+                    if (!opts.keepFilter) { S.filter = ''; S.qf = false; $('fbx-qfi').value = ''; }
+                }
+                else { var still = {}; S.items.forEach(function (it) { if (S.ticked[it.n]) still[it.n] = 1; }); S.ticked = still; }
+                if (!S.tabs.length) { S.tabs = [{ loc: locId, path: S.path, name: '', lock: '' }]; S.tab = 0; }
+                var tb = S.tabs[S.tab];
+                tb.loc = locId; tb.path = S.path;
+                if (pi === S.act) {
+                    S.set.last = { loc: locId, path: S.path };
+                    if (S.standalone) history.replaceState(null, '', location.pathname + location.search + '#' + encodeURIComponent(locId) + ':' + encodeURIComponent(S.path));
+                }
+                saveSettings();
+                drawTabs();
+                if (pi === S.act) drawLocs();
+                render(opts.focus || (sameDir ? curName() : null));
+                return true;
+            });
         });
     }
     function refresh() { return S.loc ? go(S.loc.id, S.path, { nohist: true, keepFilter: true, quiet: true }) : Promise.resolve(); }
+    function refreshAll() { return Promise.all([0, 1].filter(function (i) { return i === 0 || S.dual; }).map(function (i) { return withPanel(i, refresh); })); }
     function goUp() {
         if (!S.path) return;
         var parts = S.path.split('/'), from = parts.pop();
         go(S.loc.id, parts.join('/'), { focus: from });
     }
     function histGo(fromStack, toStack) {
+        var t = tabNow();
+        if (t && t.lock === 'locked') { flash('This tab is locked to its folder.'); return; }
         var h = fromStack.pop();
         if (!h) return;
         toStack.push({ loc: S.loc.id, path: S.path, focus: curName() });
         go(h.loc, h.path, { nohist: true, focus: h.focus });
+    }
+    function flash(msg) {
+        var el = $('fbx-toast');
+        el.textContent = msg;
+        el.hidden = false;
+        clearTimeout(S.flashT);
+        S.flashT = setTimeout(function () { el.hidden = true; }, 2600);
     }
 
     // --- the list ---------------------------------------------------------------------------------------
@@ -484,9 +628,11 @@ var FBX = (function () {
         });
         if (!S.view.length) h += '<div class="fbx-empty" style="grid-column:1/-1">' + (S.filter ? 'Nothing matches the filter.' : (S.items.length ? 'Only hidden files here - click "Hidden files" to show them.' : 'This folder is empty.')) + '</div>';
         grid.innerHTML = h;
+        grid.classList.toggle('fbx-oneclick', !!S.set.oneClick);
+        $('fbx-qf').hidden = !S.qf;
         drawPath();
         drawStatus();
-        drawKeys();
+        if (S.pi === S.act) drawKeys();
         $('fbx-hidden').setAttribute('aria-pressed', S.set.hidden ? 'true' : 'false');
         $('fbx-back').disabled = !S.back.length;
         $('fbx-fwd').disabled = !S.fwd.length;
@@ -525,7 +671,7 @@ var FBX = (function () {
         return {
             view: !none && !!it, edit: !!it && !it.d && !keep, cut: !none && !keep, copyc: !none && !top,
             paste: !!c && here, copy: !none && !top, move: !none && !keep, mkdir: !ro, delete: !none && !keep,
-            rename: !!it && !keep, info: !!it, upload: !keep, download: !none
+            rename: !!it && !keep, info: !!it, upload: !keep, download: !none, cpath: !none
         };
     }
     function drawKeys() {
@@ -538,31 +684,195 @@ var FBX = (function () {
         }).join('');
     }
 
-    // --- context menu, and cut / copy / paste inside the File Browser ------------------------------------------
-    var CTX = [['view', 'View', 'eye', 'F3'], ['edit', 'Edit', 'pencil', 'F4'], '-',
-        ['cut', 'Cut', 'cut', 'Ctrl+X'], ['copyc', 'Copy', 'copy', 'Ctrl+C'], ['paste', 'Paste', 'paste', 'Ctrl+V'], '-',
-        ['copy', 'Copy to...', 'copyto', 'F5'], ['move', 'Move to...', 'moveto', 'F6'], '-',
-        ['delete', 'Delete', 'trash', 'F8'], ['rename', 'Rename', 'rename', 'F2'], '-',
-        ['info', 'Properties', 'info', 'F9']];
-    function ctxMenu(x, y, noItem) {
-        var ok = cmdState(noItem), h = '', sep = false, any = false;
-        CTX.forEach(function (c) {
-            if (c === '-') { sep = any; return; }
-            if (!ok[c[0]]) return;                                     // only what can run now
-            if (sep) { h += '<hr>'; sep = false; }
-            h += '<button type="button" role="menuitem" data-ctx="' + c[0] + '">' + svg(c[2], 16, '#3d474d') + '<span>' + c[1] + '</span><kbd>' + c[3] + '</kbd></button>';
-            any = true;
-        });
-        var m = $('fbx-ctx');
-        if (!any) { m.hidden = true; return; }
-        m.innerHTML = h;
+    // --- menus (right-click): the file menu, the tab menu, favourites. Items are divs, not buttons: the dashboard's
+    // own CSS draws lines around buttons.
+    function menuShow(items, x, y, sub) {
+        var m = $(sub ? 'fbx-ctx2' : 'fbx-ctx');
+        if (!sub) $('fbx-ctx2').hidden = true;
+        var clean = [], last = '-';
+        items.forEach(function (it) { if (it === '-') { if (last !== '-') clean.push('-'); last = '-'; } else if (it) { clean.push(it); last = it; } });
+        while (clean.length && clean[clean.length - 1] === '-') clean.pop();
+        if (!clean.length) { m.hidden = true; return; }
+        m._items = clean;
+        m.innerHTML = clean.map(function (it, i) {
+            if (it === '-') return '<div class="fbx-sep" role="separator"></div>';
+            return '<div class="fbx-mi' + (it.disabled ? ' fbx-dis' : '') + '" role="menuitem" tabindex="-1" data-mi="' + i + '"' + (it.id ? ' data-ctx="' + it.id + '"' : '') + '>' +
+                (it.checked !== undefined ? '<b class="fbx-chk">' + (it.checked ? '●' : '') + '</b>' : svg(it.icon || 'blank', 16, '#3d474d')) +
+                '<span>' + esc(it.label) + '</span><kbd>' + (it.sub ? '›' : esc(it.key || '')) + '</kbd></div>';
+        }).join('');
         m.hidden = false;
         var r = m.getBoundingClientRect();
         m.style.left = Math.max(4, Math.min(x, window.innerWidth - r.width - 4)) + 'px';
         m.style.top = Math.max(4, Math.min(y, window.innerHeight - r.height - 4)) + 'px';
-        m.querySelector('button').focus();
+        var first = m.querySelector('.fbx-mi:not(.fbx-dis)');
+        if (first) first.focus();
     }
-    function ctxClose() { var m = $('fbx-ctx'); if (!m.hidden) { m.hidden = true; $('fbx-panel').focus({ preventScroll: true }); } }
+    function menuClose(keepFocus) {
+        var a = $('fbx-ctx'), b = $('fbx-ctx2'), was = !a.hidden;
+        a.hidden = true; b.hidden = true;
+        if (was && !keepFocus) $('fbx-panel').focus({ preventScroll: true });
+    }
+    function menuPick(m, el) {
+        var it = m._items[+el.getAttribute('data-mi')];
+        if (!it || it.disabled) return;
+        if (it.sub) { var r = el.getBoundingClientRect(); menuShow(it.sub, r.right - 4, r.top, true); return; }
+        menuClose();
+        it.run();
+    }
+    function bindMenu(m) {
+        m.addEventListener('click', function (e) { var el = e.target.closest('.fbx-mi'); if (el) menuPick(m, el); });
+        m.addEventListener('mouseover', function (e) {
+            var el = e.target.closest('.fbx-mi');
+            if (!el) return;
+            el.focus();
+            var it = m._items[+el.getAttribute('data-mi')];
+            if (m.id === 'fbx-ctx') { if (it && it.sub) menuPick(m, el); else $('fbx-ctx2').hidden = true; }
+        });
+        m.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+        m.addEventListener('keydown', function (e) {
+            var items = Array.prototype.slice.call(m.querySelectorAll('.fbx-mi:not(.fbx-dis)')), i = items.indexOf(document.activeElement);
+            if (e.key === 'Escape') { if (m.id === 'fbx-ctx2') { m.hidden = true; var p = $('fbx-ctx').querySelector('.fbx-mi'); if (p) p.focus(); } else menuClose(); }
+            else if (e.key === 'ArrowDown') items[(i + 1) % items.length].focus();
+            else if (e.key === 'ArrowUp') items[(i - 1 + items.length) % items.length].focus();
+            else if (e.key === 'Home') items[0].focus();
+            else if (e.key === 'End') items[items.length - 1].focus();
+            else if (e.key === 'Enter' || e.key === ' ' || (e.key === 'ArrowRight' && i >= 0)) { if (i >= 0) menuPick(m, items[i]); }
+            else if (e.key === 'ArrowLeft' && m.id === 'fbx-ctx2') { m.hidden = true; var q = $('fbx-ctx').querySelector('.fbx-mi'); if (q) q.focus(); }
+            else if (e.key === 'Tab') menuClose();
+            else return;
+            e.preventDefault(); e.stopPropagation();
+        });
+    }
+    var CTX = [['view', 'View', 'eye', 'F3'], ['edit', 'Edit', 'pencil', 'F4'], '-',
+        ['cut', 'Cut', 'cut', 'Ctrl+X'], ['copyc', 'Copy', 'copy', 'Ctrl+C'], ['paste', 'Paste', 'paste', 'Ctrl+V'], '-',
+        ['copy', 'Copy to...', 'copyto', 'F5'], ['move', 'Move to...', 'moveto', 'F6'], '-',
+        ['delete', 'Delete', 'trash', 'F8'], ['rename', 'Rename', 'rename', 'F2'], '-',
+        ['download', 'Download', 'download', 'Ctrl+D'], ['cpath', 'Copy full path', 'pathc', 'Ctrl+Shift+C'], '-',
+        ['info', 'Properties', 'info', 'F9']];
+    // the file menu: only what can run here
+    function ctxMenu(x, y, noItem) {
+        var ok = cmdState(noItem);
+        menuShow(CTX.map(function (c) {
+            if (c === '-') return '-';
+            if (!ok[c[0]]) return null;
+            return { id: c[0], label: c[1], icon: c[2], key: c[3], run: function () { cmd(c[0]); } };
+        }), x, y);
+    }
+    function ctxClose() { menuClose(); }
+
+    // --- tabs (each panel has its own; kept in the settings) ---------------------------------------------------
+    function tabTitle(t) {
+        if (t.name) return t.name;
+        if (t.path) return t.path.split('/').pop();
+        var l = locById(t.loc);
+        return l ? l.label : '?';
+    }
+    function drawTabs() {
+        var many = S.tabs.length > 1;
+        $('fbx-tabs').innerHTML = S.tabs.map(function (t, i) {
+            return '<div class="fbx-tab' + (i === S.tab ? ' fbx-on' : '') + '" role="tab" aria-selected="' + (i === S.tab) + '" data-tab="' + i + '" title="' + esc(placeLabel(t.loc, t.path)) + '">' +
+                (t.lock ? svg('lock', 11, '#5f6b73') : '') + '<span>' + esc(tabTitle(t)) + '</span>' + (many && !t.lock ? '<i data-tclose="' + i + '" title="Close tab">×</i>' : '') + '</div>';
+        }).join('');
+    }
+    function switchTab(i) {
+        if (i === S.tab || !S.tabs[i]) return Promise.resolve(false);
+        var old = S.tabs[S.tab];
+        if (old) { old.focus = curName(); old.back = S.back; old.fwd = S.fwd; }
+        S.tab = i;
+        var t = S.tabs[i];
+        S.back = t.back || []; S.fwd = t.fwd || [];
+        drawTabs();
+        return go(t.loc, t.path, { nohist: true, tabSwitch: true, focus: t.focus, quiet: true }).then(function (ok) {
+            if (!ok) { var l = S.locs[0]; t.loc = l.id; t.path = ''; return go(l.id, '', { nohist: true, tabSwitch: true }); }
+            return ok;
+        });
+    }
+    function newTab(locId, path) {
+        var old = S.tabs[S.tab];
+        if (old) { old.focus = curName(); old.back = S.back; old.fwd = S.fwd; }
+        S.tabs.splice(S.tab + 1, 0, { loc: locId, path: path || '', name: '', lock: '' });
+        S.tab = S.tab + 1;
+        S.back = []; S.fwd = [];
+        drawTabs();
+        return go(locId, path || '', { nohist: true, tabSwitch: true });
+    }
+    function closeTab(i) {
+        var t = S.tabs[i];
+        if (!t || S.tabs.length < 2) return;
+        if (t.lock) { flash('Unlock the tab first (tab menu › Tab options › Normal).'); return; }
+        S.tabs.splice(i, 1);
+        if (i < S.tab) { S.tab--; drawTabs(); saveSettings(); return; }
+        if (i > S.tab) { drawTabs(); saveSettings(); return; }
+        S.tab = Math.min(i, S.tabs.length - 1);
+        var n = S.tabs[S.tab];
+        S.back = n.back || []; S.fwd = n.fwd || [];
+        go(n.loc, n.path, { nohist: true, tabSwitch: true, focus: n.focus, quiet: true });
+    }
+    function closeTabs(which) {
+        var cur = S.tabs[S.tab], seen = {};
+        S.tabs.forEach(function (t) { if (t === cur || t.lock) seen[t.loc + '|' + t.path] = 1; });
+        S.tabs = S.tabs.filter(function (t) {
+            if (t === cur || t.lock) return true;
+            if (which === 'others') return false;
+            var k = t.loc + '|' + t.path;
+            if (seen[k]) return false;
+            seen[k] = 1;
+            return true;
+        });
+        S.tab = S.tabs.indexOf(cur);
+        drawTabs();
+        saveSettings();
+    }
+    function isFav(locId, path) { return (S.set.favs || []).some(function (f) { return f.loc === locId && f.path === path; }); }
+    function toggleFav(locId, path) {
+        var f = S.set.favs || [];
+        if (isFav(locId, path)) S.set.favs = f.filter(function (x) { return !(x.loc === locId && x.path === path); });
+        else { f.push({ loc: locId, path: path }); S.set.favs = f.slice(-50); }
+        saveSettings(true);
+        drawLocs();
+    }
+    function tabMenu(x, y, i) {
+        var t = S.tabs[i], it = i === S.tab ? itemAt(S.cur) : null, here = { id: t.loc, path: t.path };
+        var lockItem = function (v, label) { return { label: label, checked: (t.lock || '') === v, run: function () { t.lock = v; drawTabs(); saveSettings(); } }; };
+        var favs = (S.set.favs || []).filter(function (f) { return locById(f.loc); });
+        menuShow([
+            { label: 'New tab', icon: 'tab', run: function () { newTab(here.id, here.path); } },
+            { label: 'Open folder in a new tab', icon: 'share', disabled: !(it && it.d), run: function () { newTab(S.loc.id, (S.path ? S.path + '/' : '') + it.n); } },
+            { label: 'Rename tab...', icon: 'rename', run: function () {
+                prompt('Rename tab', 'Name (empty: the folder\'s name)', t.name || tabTitle(t), 'Rename', function () { return ''; }).then(function (n) {
+                    if (n === null) return;
+                    t.name = n.slice(0, 60); drawTabs(); saveSettings();
+                });
+            } },
+            '-',
+            { label: 'Close tab', icon: 'x', disabled: S.tabs.length < 2 || !!t.lock, run: function () { closeTab(i); } },
+            { label: 'Close all other tabs', icon: 'blank', disabled: S.tabs.length < 2, run: function () { if (i !== S.tab) switchTab(i).then(function () { closeTabs('others'); }); else closeTabs('others'); } },
+            { label: 'Close duplicate tabs', icon: 'blank', disabled: S.tabs.length < 2, run: function () { closeTabs('dups'); } },
+            '-',
+            { label: 'Tab options', icon: 'lock', sub: [lockItem('', 'Normal'), lockItem('locked', 'Locked'), lockItem('dirs', 'Locked with folder changes allowed'),
+                lockItem('newtab', 'Locked with folders opened in new tabs')] },
+            '-',
+            { label: 'Switch to next tab', icon: 'fwd', disabled: S.tabs.length < 2, run: function () { switchTab((S.tab + 1) % S.tabs.length); } },
+            { label: 'Switch to previous tab', icon: 'back', disabled: S.tabs.length < 2, run: function () { switchTab((S.tab - 1 + S.tabs.length) % S.tabs.length); } },
+            '-',
+            { label: isFav(here.id, here.path) ? 'Remove this folder from favourites' : 'Add this folder to favourites', icon: 'star', run: function () { toggleFav(here.id, here.path); } },
+            { label: 'Favourite folders', icon: 'star', disabled: !favs.length, sub: favs.map(function (f) {
+                return { label: placeLabel(f.loc, f.path), icon: 'share', run: function () { go(f.loc, f.path); } };
+            }) }
+        ], x, y);
+    }
+    function favMenu(x, y, i) {
+        var f = (S.set.favs || [])[i];
+        if (!f) return;
+        menuShow([
+            { label: 'Open', icon: 'share', run: function () { go(f.loc, f.path); } },
+            { label: 'Open in a new tab', icon: 'tab', run: function () { newTab(f.loc, f.path); } },
+            '-',
+            { label: 'Remove from favourites', icon: 'x', run: function () { toggleFav(f.loc, f.path); } }
+        ], x, y);
+    }
+
+    // --- cut / copy / paste inside the File Browser -------------------------------------------------------------
     function clipSet(op) {
         var t = targets();
         if (!t.length) return;
@@ -572,21 +882,8 @@ var FBX = (function () {
     function paste() {
         var c = S.clip;
         if (!c || !S.loc || S.loc.access !== 'rw' || rootTop()) return;
-        var op = c.op === 'cut' ? 'move' : 'copy', dest = { loc: S.loc.id, path: S.path };
-        var start = function (policy) {
-            api('job_start', { op: op, loc: c.loc, path: c.path, names: c.names, dest_loc: dest.loc, dest_path: dest.path, policy: policy }).then(function (r) {
-                if (!r.ok) return alertBox('Paste', r.error);
-                if (op === 'move') S.clip = null;
-                pollJobs(true);
-            });
-        };
-        api('conflicts', { dest_loc: dest.loc, dest_path: dest.path, names: c.names }).then(function (r) {
-            if (!r.ok) return alertBox('Paste', r.error);
-            if (!r.conflicts.length) return start('skip');
-            var l = r.conflicts.slice(0, 20).map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('');
-            choosePolicy('Already there', (r.conflicts.length === 1 ? '"' + esc(r.conflicts[0]) + '" is' : r.conflicts.length + ' items are') + ' already in this folder:<ul>' + l + '</ul>')
-                .then(function (p) { if (p) start(p); });
-        });
+        runCopyMove(c.op === 'cut' ? 'move' : 'copy', { loc: c.loc, path: c.path }, c.names, { loc: S.loc.id, path: S.path }, 'ask', '');
+        if (c.op === 'cut') S.clip = null;
     }
     function scrollToCur() {
         var rows = $('fbx-grid').querySelectorAll('.fbx-row');
@@ -604,7 +901,7 @@ var FBX = (function () {
         S.cur = i;
         if (rows[S.cur]) rows[S.cur].classList.add('fbx-cur');
         scrollToCur();
-        drawKeys();
+        if (S.pi === S.act) drawKeys();
     }
     function toggleTick(name) {
         if (S.ticked[name]) delete S.ticked[name]; else S.ticked[name] = 1;
@@ -613,7 +910,7 @@ var FBX = (function () {
         var row = $('fbx-grid').querySelectorAll('.fbx-row')[i + (S.path ? 1 : 0)];
         if (row) { row.classList.toggle('fbx-tick', !!S.ticked[name]); row.querySelector('input').checked = !!S.ticked[name]; }
         drawStatus();
-        drawKeys();
+        if (S.pi === S.act) drawKeys();
     }
     function openItem(it, how) {
         if (!it) { goUp(); return; }
@@ -623,6 +920,95 @@ var FBX = (function () {
         view(it);
     }
     function itemAt(i) { return S.path ? (i === 0 ? null : S.view[i - 1]) : S.view[i]; }
+
+    // --- quick filter: typing in the list filters it (the box at the bottom); Esc clears it -------------------
+    function qfOpen(ch) {
+        if (!S.qf) { S.qf = true; S.qfFrom = curName(); }
+        var i = $('fbx-qfi');
+        i.value = (S.filter || '') + (ch || '');
+        $('fbx-qf').hidden = false;
+        qfApply(i.value);
+        i.focus();
+        i.setSelectionRange(i.value.length, i.value.length);
+    }
+    function qfApply(v) {
+        S.filter = v;
+        S.cur = 0;
+        render();
+        if (S.path && S.view.length) setCur(1);              // the first match, not ".."
+    }
+    function qfClose(restore) {
+        var from = S.qfFrom;
+        S.qf = false; S.filter = ''; S.qfFrom = null;
+        $('fbx-qfi').value = '';
+        render(restore ? from : curName());
+        $('fbx-panel').focus({ preventScroll: true });
+    }
+
+    // --- + - * : tick by mask, untick by mask, invert (as in Double Commander) ---------------------------------
+    var MASKS = [['Pictures', '*.jpg;*.jpeg;*.png;*.gif;*.webp;*.heic;*.bmp;*.tif;*.tiff'], ['Videos', '*.mp4;*.mkv;*.avi;*.mov;*.wmv;*.m4v;*.webm;*.mpg'],
+        ['Music', '*.mp3;*.flac;*.wav;*.m4a;*.aac;*.ogg;*.wma'], ['Documents', '*.txt;*.pdf;*.doc;*.docx;*.xls;*.xlsx;*.odt;*.ods;*.ppt;*.pptx;*.csv;*.md'],
+        ['Archives', '*.zip;*.rar;*.7z;*.tar;*.gz;*.tgz;*.bz2;*.xz'], ['Programs and scripts', '*.exe;*.msi;*.bin;*.run;*.sh;*.py;*.bat;*.cmd;*.ps1']];
+    function maskRes(mask, cs) {
+        var parts = mask.split(';').map(function (m) { return m.trim(); }).filter(Boolean);
+        if (!parts.length) parts = ['*'];
+        return parts.map(function (m) { return new RegExp('^' + m.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$', cs ? '' : 'i'); });
+    }
+    function selectMask(on) {
+        var recent = S.masks || [];
+        modal({ title: on ? 'Select mask' : 'Unselect mask',
+            body: '<label class="fbx-field"><span>Input mask</span><input type="text" id="fbx-mask" list="fbx-masks" value="' + esc(S.lastMask || '*') + '" autofocus spellcheck="false"></label>' +
+                '<datalist id="fbx-masks">' + recent.map(function (m) { return '<option value="' + esc(m) + '">'; }).join('') + '</datalist>' +
+                '<label><input type="checkbox" id="fbx-mask-cs"' + (S.maskCs ? ' checked' : '') + '> Case sensitive</label>' +
+                '<label><input type="checkbox" id="fbx-mask-d"' + (S.maskDirs ? ' checked' : '') + '> Folders too (also for * invert)</label>' +
+                '<div class="fbx-sec">Or select a predefined type</div><div class="fbx-tree" style="height:auto;max-height:180px" id="fbx-mask-pre">' +
+                MASKS.map(function (m) { return '<button type="button" data-mask="' + esc(m[1]) + '"><b>' + esc(m[0]) + '</b> <span class="fbx-hint">' + esc(m[1]) + '</span></button>'; }).join('') + '</div>' +
+                '<div class="fbx-hint">* any characters, ? one character; several masks separated by ; (for example *.jpg;*.png).</div><div class="fbx-err" id="fbx-mask-err"></div>',
+            buttons: [{ label: 'Cancel', value: null }, { label: 'OK', cls: 'fbx-pri', action: function (m) {
+                var mask = m.querySelector('#fbx-mask').value.trim() || '*', cs = m.querySelector('#fbx-mask-cs').checked, dirs = m.querySelector('#fbx-mask-d').checked, res;
+                try { res = maskRes(mask, cs); } catch (e) { m.querySelector('#fbx-mask-err').textContent = 'This mask cannot be used: ' + e.message; return false; }
+                S.lastMask = mask; S.maskCs = cs; S.maskDirs = dirs;
+                S.masks = [mask].concat(recent.filter(function (x) { return x !== mask; })).slice(0, 12);
+                S.view.forEach(function (it) {
+                    if (it.d && !dirs) return;
+                    if (!res.some(function (re) { return re.test(it.n); })) return;
+                    if (on) S.ticked[it.n] = 1; else delete S.ticked[it.n];
+                });
+                render(curName());
+            } }],
+            onClick: function (e, m) { var b = e.target.closest('[data-mask]'); if (b) { m.querySelector('#fbx-mask').value = b.getAttribute('data-mask'); m.querySelector('#fbx-mask').focus(); } }
+        });
+    }
+    function invertTicks() {
+        S.view.forEach(function (it) { if (it.d && !S.maskDirs) return; if (S.ticked[it.n]) delete S.ticked[it.n]; else S.ticked[it.n] = 1; });
+        render(curName());
+    }
+
+    // --- full paths to the clipboard (administrators: the NAS's path; others: the network path) ----------------
+    function fullPath(name) {
+        if (S.me.admin && S.list && S.list.real) return (S.list.real === '/' ? '' : S.list.real) + '/' + name;
+        return '\\\\' + (S.me.host || 'NAS') + '\\' + S.loc.label + (S.path ? '\\' + S.path.split('/').join('\\') : '') + '\\' + name;
+    }
+    function copyText(text, done) {
+        var fallback = function () {
+            var ta = document.createElement('textarea'), ok = false;
+            ta.value = text;
+            ta.setAttribute('readonly', '');
+            ta.style.position = 'fixed'; ta.style.left = '-9999px';
+            document.body.appendChild(ta);
+            ta.select();
+            try { ok = document.execCommand('copy'); } catch (e) {}
+            ta.remove();
+            $('fbx-panel').focus({ preventScroll: true });
+            if (ok) done(); else alertBox('Copy', 'The browser did not allow copying. Here it is to copy by hand:\n\n' + text);
+        };
+        if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(done, fallback);
+        else fallback();
+    }
+    function copyPaths(names) {
+        var t = names.map(fullPath).join('\n');
+        copyText(t, function () { flash(names.length === 1 ? 'Copied: ' + t : 'Copied ' + names.length + ' paths'); });
+    }
 
     // --- dialogs -------------------------------------------------------------------------------------------
     var modalStack = [];
@@ -639,7 +1025,9 @@ var FBX = (function () {
             document.removeEventListener('keydown', onKey, true);
             modalStack.pop();
             if (o.onClose) o.onClose(v);
-            setTimeout(function () { $('fbx-panel').focus(); }, 0);
+            // back to the list - unless the closing opened another window
+            if (!modalStack.length) $('fbx-panel').focus({ preventScroll: true });
+            setTimeout(function () { if (!modalStack.length && !m.classList.contains('fbx-show')) $('fbx-panel').focus({ preventScroll: true }); }, 0);
         };
         var onKey = function (e) {
             if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (!o.beforeClose || o.beforeClose()) close(null); }
@@ -701,7 +1089,7 @@ var FBX = (function () {
     function cmd(c) {
         var t = targets(), it = itemAt(S.cur);
         if (c === 'view') { if (it && !it.d) view(it); else if (it) openItem(it); }
-        else if (rootTop() && c !== 'mkdir' && c !== 'download' && c !== 'info' && c !== 'paste') return;          // the top of the system is protected
+        else if (rootTop() && c !== 'mkdir' && c !== 'download' && c !== 'info' && c !== 'paste' && c !== 'cpath') return;          // the top of the system is protected
         else if (c === 'edit') { if (it && !it.d && S.loc.access === 'rw') edit(it.n); }
         else if (c === 'copy' || c === 'move') { if (t.length && (c === 'copy' || S.loc.access === 'rw')) copyMove(c, t); }
         else if (c === 'mkdir') { if (S.loc.access === 'rw') mkdir(); }
@@ -712,6 +1100,7 @@ var FBX = (function () {
         else if (c === 'info') { if (it) info(it.n); }
         else if (c === 'cut' || c === 'copyc') { if (cmdState()[c]) clipSet(c === 'cut' ? 'cut' : 'copy'); }
         else if (c === 'paste') paste();
+        else if (c === 'cpath') { if (t.length) copyPaths(t); }
     }
     function mkdir() {
         prompt('New folder', 'Name', 'New folder', 'Create', nameCheck).then(function (n) {
@@ -746,7 +1135,91 @@ var FBX = (function () {
             pollJobs(true);
         });
     }
+    // who copied / moved items belong to (administrators): the logged-in user, the target folder's owner, or a user
+    function ownerField(op) {
+        if (!S.me.admin || !S.me.owners || !S.me.owners.length) return '';
+        return '<label class="fbx-field"><span>Owner of the ' + (op === 'move' ? 'moved items' : 'copies') + '</span><select id="fbx-own-job" style="justify-self:start;min-width:240px">' +
+            (op === 'move' ? '<option value=":keep">unchanged (as they are now)</option>' : '') +
+            '<option value="' + esc(S.me.user) + '">as the logged-in user (' + esc(S.me.user) + ')</option>' +
+            '<option value=":target">as the target folder\'s owner</option><option disabled>──────────</option>' +
+            S.me.owners.map(function (u) { return '<option value="' + esc(u) + '">' + esc(u) + '</option>'; }).join('') + '</select></label>';
+    }
+    function ownerValue(m) {
+        var o = m.querySelector('#fbx-own-job');
+        return !o || o.value === ':keep' ? '' : o.value;
+    }
+    // copy / move with the conflicts asked first (unless a policy was chosen)
+    function runCopyMove(op, src, names, dest, pol, owner) {
+        var word = op === 'copy' ? 'Copy' : 'Move';
+        var start = function (policy) { startJob({ op: op, loc: src.loc, path: src.path, names: names, dest_loc: dest.loc, dest_path: dest.path, policy: policy, owner: owner || '' }); };
+        if (pol && pol !== 'ask') return start(pol);
+        api('conflicts', { dest_loc: dest.loc, dest_path: dest.path, names: names }).then(function (r) {
+            if (!r.ok) return alertBox(word, r.error);
+            if (!r.conflicts.length) return start('skip');
+            var l = r.conflicts.slice(0, 20).map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('');
+            choosePolicy('Already there', (r.conflicts.length === 1 ? '"' + esc(r.conflicts[0]) + '" is' : r.conflicts.length + ' items are') + ' already in the destination:<ul>' + l + '</ul>')
+                .then(function (p) { if (p) start(p); });
+        });
+    }
+    // Dual: F5 / F6 go to the folder of the other panel, after a confirmation
+    function copyMoveDual(op, names) {
+        var o = st(other()), word = op === 'copy' ? 'Copy' : 'Move';
+        if (!o.loc) return alertBox(word, 'The other panel has no folder open.');
+        if (o.loc.access !== 'rw') return alertBox(word, 'You can only read "' + o.loc.label + '" (the other panel).');
+        if (o.loc.kind === 'root' && !o.path) return alertBox(word, 'The top of the system (/) is protected. Open a folder in the other panel first.');
+        var src = { loc: S.loc.id, path: S.path }, dest = { loc: o.loc.id, path: o.path };
+        modal({ title: word + ' ' + (names.length === 1 ? '"' + names[0] + '"' : names.length + ' items') + '?',
+            body: '<div class="fbx-field"><span>From</span><div>' + esc(placeLabel(src.loc, src.path)) + '</div><span>To</span><div><b>' + esc(placeLabel(dest.loc, dest.path)) + '</b></div></div>' +
+                ownerField(op) + '<div class="fbx-hint">The NAS does it in the background; existing names are asked about.</div>',
+            buttons: [{ label: 'Cancel', value: null }, { label: 'OK', cls: 'fbx-pri', value: 'go', action: function (m) { S.dualOwner = ownerValue(m); } }],
+            onClose: function (v) { if (v === 'go') runCopyMove(op, src, names, dest, 'ask', S.dualOwner); } });
+    }
+    function applyDual() {
+        $('fbx').classList.toggle('fbx-dual', S.dual);
+        document.getElementById('fbx-panel-r').hidden = !S.dual;
+        $('fbx-pmode').querySelectorAll('[data-pm]').forEach(function (b) { b.setAttribute('aria-pressed', String((b.getAttribute('data-pm') === 'dual') === S.dual)); });
+        [0, 1].forEach(function (k) { document.getElementById(k ? 'fbx-panel-r' : 'fbx-panel').classList.toggle('fbx-act', S.dual && k === S.act); });
+    }
+    // open panel i at its tab (or where the other panel is)
+    function loadPanel(i) {
+        return withPanel(i, function () {
+            var o = st(i ? 0 : 1);
+            var f0 = S.locs.filter(function (l) { return l.kind === 'share'; })[0] || S.locs[0];
+            if (!S.tabs.length) { S.tabs = [{ loc: o.loc ? o.loc.id : f0.id, path: o.loc ? o.path : '', name: '', lock: '' }]; S.tab = 0; }
+            var t = S.tabs[S.tab] || S.tabs[0];
+            drawTabs();
+            return go(t.loc, t.path, { nohist: true, quiet: true, start: true }).then(function (ok) {
+                if (ok) return true;
+                return withPanel(i, function () {
+                    var f = S.locs.filter(function (l) { return l.kind === 'share'; })[0] || S.locs[0];
+                    t.loc = f.id; t.path = '';
+                    return go(f.id, '', { nohist: true, start: true });
+                });
+            });
+        });
+    }
+    function setDual(on) {
+        on = !!on;
+        if (on === S.dual) return;
+        S.dual = on;
+        if (!on) setActive(0);
+        applyDual();
+        if (on) loadPanel(1).then(function () { renderAll(); });
+        else renderAll();
+        drawKeys();
+        saveSettings();
+        $('fbx-panel').focus({ preventScroll: true });
+    }
+    // Ctrl+Left / Ctrl+Right: the folder under the cursor (or this folder) in the left / right panel
+    function showInOther(side) {
+        var it = itemAt(S.cur), locId = S.loc.id, path = it && it.d ? (S.path ? S.path + '/' : '') + it.n : S.path;
+        var target = side === S.act ? other() : side;
+        withPanel(target, function () { go(locId, path); });
+    }
+
     function copyMove(op, names) {
+        if (S.dual) return copyMoveDual(op, names);
+        var owner = '';
         var dest = { loc: S.loc.access === 'rw' && !rootTop() ? S.loc.id : null, path: S.path };
         var writable = S.locs.filter(function (l) { return l.access === 'rw'; });
         if (!writable.length) return alertBox(op === 'copy' ? 'Copy' : 'Move', 'You cannot write anywhere on this NAS.');
@@ -781,8 +1254,9 @@ var FBX = (function () {
                 '<div class="fbx-hint">Choose a folder (only places you can write to). Click a folder to choose it, click again to open or close it.</div>' +
                 '<div class="fbx-tree" id="fbx-tree"></div>' +
                 '<label class="fbx-field"><span>If a file exists</span><select id="fbx-pol"><option value="ask">Ask me</option><option value="overwrite">Overwrite</option><option value="skip">Skip</option><option value="rename">Keep both (rename)</option></select></label>' +
+                ownerField(op) +
                 '<div class="fbx-hint">The NAS does the ' + (op === 'copy' ? 'copying' : 'moving') + ', so it carries on if you close this page. Progress shows in the status bar.</div>',
-            buttons: [{ label: 'Cancel', value: null }, { label: word, cls: 'fbx-pri', value: 'go', action: function (m) { pol = m.querySelector('#fbx-pol').value; } }],
+            buttons: [{ label: 'Cancel', value: null }, { label: word, cls: 'fbx-pri', value: 'go', action: function (m) { pol = m.querySelector('#fbx-pol').value; owner = ownerValue(m); } }],
             init: function (m) {
                 m.querySelector('#fbx-pol').value = S.lastPol || 'ask';
                 var chain = Promise.resolve(), acc = '';
@@ -806,25 +1280,32 @@ var FBX = (function () {
             onClose: function (v) {
                 if (v !== 'go') return;
                 S.lastPol = pol;
-                var start = function (policy) { startJob({ op: op, loc: S.loc.id, path: S.path, names: names, dest_loc: dest.loc, dest_path: dest.path, policy: policy }); };
-                if (pol !== 'ask') return start(pol);
-                api('conflicts', { dest_loc: dest.loc, dest_path: dest.path, names: names }).then(function (r) {
-                    if (!r.ok) return alertBox(word, r.error);
-                    if (!r.conflicts.length) return start('skip');
-                    var l = r.conflicts.slice(0, 20).map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('');
-                    choosePolicy('Already there', (r.conflicts.length === 1 ? '"' + esc(r.conflicts[0]) + '" is' : r.conflicts.length + ' items are') + ' already in the destination:<ul>' + l + '</ul>')
-                        .then(function (p) { if (p) start(p); });
-                });
+                runCopyMove(op, { loc: S.loc.id, path: S.path }, names, dest, pol, owner);
             }
         });
     }
-    function download(names) {
+    function startDownload(url) {
         var a = document.createElement('a');
-        a.href = dlUrl(names, false);
+        a.href = url;
         a.download = '';
         document.body.appendChild(a);
         a.click();
         a.remove();
+    }
+    // one file downloads as it is; several, or a folder, as a tar - with a warning when it is over 2 GB
+    function download(names) {
+        if (!names.length) return;
+        var url = dlUrl(names, false), one = names.length === 1 && S.items.some(function (x) { return x.n === names[0] && !x.d; });
+        if (one) return startDownload(url);
+        api('tar_size', { loc: S.loc.id, path: S.path, names: names }).then(function (r) {
+            if (!r.ok) return alertBox('Download', r.error);
+            if (r.size <= 2 * 1073741824) return startDownload(url);
+            modal({ title: 'A large download',
+                body: '<div>The archive will be ' + (r.partial ? 'at least ' : '') + '<b>' + fmtSize(r.size, false) + '</b> (' + r.files + ' files' + (r.partial ? ' counted so far' : '') + ').</div>' +
+                    '<div class="fbx-hint">It is made while it downloads, so nothing is stored on the NAS, but your computer needs that much free space, and it takes a while. You can stop it in the browser\'s downloads.</div>',
+                buttons: [{ label: 'Cancel', value: null }, { label: 'Download', cls: 'fbx-pri', value: 1 }],
+                onClose: function (v) { if (v) startDownload(url); } });
+        });
     }
 
     // --- view and edit -------------------------------------------------------------------------------------
@@ -1044,7 +1525,7 @@ var FBX = (function () {
         if (U.stop || U.i >= U.list.length) {
             S.uploads = null;
             drawJob();
-            if (S.loc && S.loc.id === U.loc && S.path === U.path) refresh();
+            refreshAll();
             if (U.errors.length) alertBox('Upload', U.errors.join('\n'));
             return;
         }
@@ -1112,14 +1593,14 @@ var FBX = (function () {
             var running = S.jobs.filter(function (j) { return j.state === 'running' || j.state === 'queued'; });
             S.jobs.forEach(function (j) {
                 if (was.indexOf(j.id) >= 0 && running.indexOf(j) < 0) {
-                    refresh();
+                    refreshAll();
                     if (j.state === 'failed') alertBox(j.label + ': finished with problems', j.errors.join('\n'));
                 }
             });
             drawJob();
             if (running.length) pollT = setTimeout(pollJobs, 1000);
         });
-        if (soon) refresh();
+        if (soon) refreshAll();
     }
     function drawJob() {
         var el = $('fbx-job'), U = S.uploads;
@@ -1189,7 +1670,9 @@ var FBX = (function () {
                 '<span>Start in</span><select id="fbx-s-start">' + opt('last', s.start, 'The last folder I used') + S.locs.map(function (l) { return opt(l.id, s.start, l.label); }).join('') + '</select>' +
                 '<span>Double-click a file</span><select id="fbx-s-dbl">' + opt('view', s.dblclick, 'View it (F3)') + opt('download', s.dblclick, 'Download it') + opt('tick', s.dblclick, 'Tick it') + '</select>' +
                 '</div>' +
-                '<div class="fbx-hint">Keys: arrows move · Space or Insert ticks · Ctrl+A ticks all · Enter opens · Backspace goes up · Alt+Left/Right back and forward · F9 file info · Delete deletes. ' +
+                '<label><input type="checkbox" id="fbx-s-one"' + (s.oneClick ? ' checked' : '') + '> Open folders with one click (folder names look like links; files are not affected)</label>' +
+                '<div class="fbx-hint">Keys: arrows move · Space or Insert ticks · Ctrl+A ticks all · + / - tick or untick by mask · * inverts · typing filters the list (Esc clears) · Enter opens · Backspace goes up · ' +
+                'Alt+Left/Right back and forward · F9 file info · Alt+F7 find · Ctrl+D download · Ctrl+Shift+C copy full path · Delete deletes · Tab switches panels (Dual). ' +
                 'Hold Shift to show files as links; Shift+click opens one in a new browser tab.</div>',
             buttons: [{ label: 'Reset to defaults', cls: 'fbx-left', action: function () { resetSettings(); return true; } }, { label: 'Cancel', value: null }, { label: 'Save', cls: 'fbx-pri', action: function (m) {
                 m.querySelectorAll('[data-col]').forEach(function (c) { s.columns[c.getAttribute('data-col')] = c.checked; });
@@ -1202,13 +1685,14 @@ var FBX = (function () {
                 s.colors = colors;
                 s.start = m.querySelector('#fbx-s-start').value;
                 s.dblclick = m.querySelector('#fbx-s-dbl').value;
+                s.oneClick = m.querySelector('#fbx-s-one').checked;
                 saveSettings(true);
                 drawLocs();
-                render(curName());
+                renderAll();
             } }],
             init: function (m) { preview(m); },
             onClick: function (e, m) {
-                if (e.target.id === 'fbx-rw') { s.widths = {}; saveSettings(true); render(curName()); e.target.textContent = 'Widths reset'; }
+                if (e.target.id === 'fbx-rw') { s.widths = {}; saveSettings(true); renderAll(); e.target.textContent = 'Widths reset'; }
                 var c = e.target.closest('#fbx-s-col [data-v]');
                 if (c) { colors = c.getAttribute('data-v') === '1'; m.querySelectorAll('#fbx-s-col button').forEach(function (b) { b.setAttribute('aria-pressed', String(b === c)); }); }
                 if (e.target.id === 'fbx-s-allf') {
@@ -1233,7 +1717,217 @@ var FBX = (function () {
         ['#fbx-s-ff2', '#fbx-s-fst', '#fbx-s-fsz'].forEach(function (q) { d.el.querySelector(q).addEventListener('change', function () { preview(d.el); }); });
     }
     function resetSettings() {
-        api('settings', { settings: { window: S.set.window, float: S.set.float, last: S.set.last } }).then(function (r) { if (r.ok) { S.set = r.settings; drawLocs(); render(curName()); } });
+        syncPanels();
+        api('settings', { settings: { window: S.set.window, float: S.set.float, last: S.set.last, panels: S.set.panels, dual: S.set.dual, favs: S.set.favs } })
+            .then(function (r) { if (r.ok) { S.set = r.settings; drawLocs(); renderAll(); } });
+    }
+
+    // --- find files (Alt+F7): Standard, Advanced and Results, like Double Commander ----------------------------
+    function findDefaults() {
+        return { depth: '-1', mask: '*', part: true, re: false, xdirs: '', xfiles: '', links: false, tOn: false, text: '', notc: false, cs: false, tre: false, hex: false,
+            type: 'both', from: '', to: '', ageN: '', ageU: '86400', smin: '', smax: '', sU: '1048576', rights: '', owner: '' };
+    }
+    function findDlg() {
+        if (!S.loc) return;
+        var f = S.lastFind || findDefaults(), run = null, results = [], sort = { k: '', d: 1 }, cur = 0, ticked = {}, pollT = 0;
+        var where = { loc: S.loc.id, path: S.path };
+        var opt = function (v, cur0, label) { return '<option value="' + esc(v) + '"' + (String(v) === String(cur0) ? ' selected' : '') + '>' + esc(label) + '</option>'; };
+        var chk = function (id, on, label) { return '<label><input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + '> ' + label + '</label>'; };
+        var depths = [['-1', 'all (unlimited depth)'], ['0', 'current folder only']];
+        for (var n = 1; n <= 10; n++) depths.push([String(n), n + ' level' + (n > 1 ? 's' : '')]);
+        var std = '<div data-fp="std" class="fbx-fpage">' +
+            '<div class="fbx-sec">Folders</div>' +
+            '<div class="fbx-field"><span>Start in</span><div style="display:flex;gap:6px"><select id="ff-loc">' + S.locs.map(function (l) { return opt(l.id, where.loc, l.label); }).join('') + '</select>' +
+                '<input type="text" id="ff-path" style="flex:1" value="' + esc(where.path) + '" placeholder="folder inside it (empty: the top)" spellcheck="false"></div>' +
+            '<span>Exclude subfolders</span><input type="text" id="ff-xdirs" value="' + esc(f.xdirs) + '" placeholder="for example: .git;node_modules" spellcheck="false">' +
+            '<span>Search subfolders</span><select id="ff-depth" style="justify-self:start">' + depths.map(function (d) { return opt(d[0], f.depth, d[1]); }).join('') + '</select></div>' +
+            chk('ff-links', f.links, 'Follow links to folders') +
+            '<div class="fbx-sec">Files</div>' +
+            '<div class="fbx-field"><span>File mask</span><input type="text" id="ff-mask" value="' + esc(f.mask) + '" spellcheck="false" autofocus>' +
+            '<span></span><div style="display:flex;gap:16px;flex-wrap:wrap">' + chk('ff-part', f.part, 'Search for part of the file name') + chk('ff-re', f.re, 'Regular expression') + '</div>' +
+            '<span>Exclude files</span><input type="text" id="ff-xfiles" value="' + esc(f.xfiles) + '" placeholder="for example: *.tmp;*.bak" spellcheck="false"></div>' +
+            '<div class="fbx-sec">Find data</div>' +
+            '<div class="fbx-field"><span>' + chk('ff-ton', f.tOn, 'Find text in file') + '</span><input type="text" id="ff-text" value="' + esc(f.text) + '" spellcheck="false">' +
+            '<span></span><div style="display:flex;gap:16px;flex-wrap:wrap">' + chk('ff-notc', f.notc, 'Find files NOT containing the text') + chk('ff-cs', f.cs, 'Case sensitive') +
+                chk('ff-tre', f.tre, 'Regular expression') + chk('ff-hex', f.hex, 'Hexadecimal') + '</div></div>' +
+            '<div class="fbx-hint">Masks: * any characters, ? one character, several separated by ; (for example *.jpg;*.png). Names are matched without case. ' +
+                'Text is searched in every file that matches, so a search with text takes longer.</div></div>';
+        var units = [['60', 'minutes'], ['3600', 'hours'], ['86400', 'days'], ['604800', 'weeks'], ['2592000', 'months'], ['31536000', 'years']];
+        var sizes = [['1', 'bytes'], ['1024', 'KB'], ['1048576', 'MB'], ['1073741824', 'GB']];
+        var adv = '<div data-fp="adv" class="fbx-fpage" hidden>' +
+            '<div class="fbx-field"><span>Find</span><select id="ff-type" style="justify-self:start">' + opt('both', f.type, 'files and folders') + opt('files', f.type, 'files only') + opt('dirs', f.type, 'folders only') + '</select>' +
+            '<span>Modified from</span><input type="datetime-local" id="ff-from" value="' + esc(f.from) + '" style="justify-self:start">' +
+            '<span>Modified to</span><input type="datetime-local" id="ff-to" value="' + esc(f.to) + '" style="justify-self:start">' +
+            '<span>Not older than</span><div style="display:flex;gap:6px"><input type="number" id="ff-agen" min="0" value="' + esc(f.ageN) + '" style="width:90px"><select id="ff-ageu">' + units.map(function (u) { return opt(u[0], f.ageU, u[1]); }).join('') + '</select></div>' +
+            '<span>File size</span><div style="display:flex;gap:6px;align-items:center">from <input type="number" id="ff-smin" min="0" step="any" value="' + esc(f.smin) + '" style="width:90px"> to ' +
+                '<input type="number" id="ff-smax" min="0" step="any" value="' + esc(f.smax) + '" style="width:90px"><select id="ff-su">' + sizes.map(function (u) { return opt(u[0], f.sU, u[1]); }).join('') + '</select></div>' +
+            '<span>Rights</span><input type="text" id="ff-rights" value="' + esc(f.rights) + '" maxlength="10" placeholder="like ?rwx??????  (? = any)" class="fbx-mono" style="justify-self:start;width:180px">' +
+            '<span>Owner</span><input type="text" id="ff-owner" value="' + esc(f.owner) + '" placeholder="user name" style="justify-self:start;width:180px" spellcheck="false"></div>' +
+            '<div class="fbx-hint">Empty fields are not used. A file size only finds files.</div></div>';
+        var res = '<div data-fp="res" class="fbx-fpage" hidden style="flex:1;min-height:0;display:flex;flex-direction:column;gap:6px">' +
+            '<div class="fbx-fres" id="ff-res" tabindex="0"></div></div>';
+        var body = '<div class="fbx-ftabs" role="tablist"><button type="button" data-ft="std" aria-pressed="true">Standard</button><button type="button" data-ft="adv" aria-pressed="false">Advanced</button>' +
+            '<button type="button" data-ft="res" aria-pressed="false">Results <span id="ff-count"></span></button></div>' + std + adv + res +
+            '<div class="fbx-hint" id="ff-prog"></div>';
+        var d = modal({ title: 'Find files', wide: true, enter: false, body: body,
+            buttons: [{ label: 'New search', cls: 'fbx-left', action: function (m) { stop(); S.lastFind = null; d.close(); setTimeout(findDlg, 0); return false; } },
+                { label: 'Copy paths', action: function () { copyResults(); return false; } },
+                { label: 'Go to file', action: function () { goTo(); return false; } },
+                { label: 'Stop', action: function () { stop(); return false; } },
+                { label: 'Close', value: null },
+                { label: 'Start', cls: 'fbx-pri', action: function (m) { startFind(m); return false; } }],
+            onKey: function (e) {
+                if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); startFind(d.el); }
+                else if (e.target.id === 'ff-res') resKey(e);
+            },
+            onClick: function (e, m) {
+                var t = e.target.closest('[data-ft]');
+                if (t) showPage(t.getAttribute('data-ft'));
+                var h = e.target.closest('[data-fsort]');
+                if (h) { var k = h.getAttribute('data-fsort'); sort = { k: k, d: sort.k === k ? -sort.d : 1 }; sortRes(); drawRes(); return; }
+                var r = e.target.closest('[data-fr]');
+                if (r) {
+                    var i = +r.getAttribute('data-fr'), x = results[i];
+                    if (e.shiftKey && x) { e.preventDefault(); openNewTab(x); return; }
+                    cur = i;
+                    if (e.target.tagName === 'INPUT') { if (ticked[i]) delete ticked[i]; else ticked[i] = 1; }
+                    drawRes();
+                    m.querySelector('#ff-res').focus();
+                }
+            },
+            onClose: function () { stop(); } });
+        d.el.querySelector('#ff-res').addEventListener('dblclick', function (e) { var r = e.target.closest('[data-fr]'); if (r && !e.shiftKey && e.target.tagName !== 'INPUT') { cur = +r.getAttribute('data-fr'); goTo(); } });
+        function showPage(k) {
+            d.el.querySelectorAll('[data-ft]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-ft') === k)); });
+            d.el.querySelectorAll('[data-fp]').forEach(function (p) { p.hidden = p.getAttribute('data-fp') !== k; });
+            if (k === 'res') d.el.querySelector('#ff-res').focus();
+        }
+        function val(id) { return d.el.querySelector('#' + id).value; }
+        function on(id) { return d.el.querySelector('#' + id).checked; }
+        function form() {
+            return { depth: val('ff-depth'), mask: val('ff-mask'), part: on('ff-part'), re: on('ff-re'), xdirs: val('ff-xdirs'), xfiles: val('ff-xfiles'), links: on('ff-links'),
+                tOn: on('ff-ton'), text: val('ff-text'), notc: on('ff-notc'), cs: on('ff-cs'), tre: on('ff-tre'), hex: on('ff-hex'),
+                type: val('ff-type'), from: val('ff-from'), to: val('ff-to'), ageN: val('ff-agen'), ageU: val('ff-ageu'), smin: val('ff-smin'), smax: val('ff-smax'), sU: val('ff-su'),
+                rights: val('ff-rights'), owner: val('ff-owner') };
+        }
+        function startFind() {
+            stop();
+            f = form();
+            S.lastFind = f;
+            where = { loc: val('ff-loc'), path: val('ff-path').replace(/^\/+|\/+$/g, '') };
+            var ts = function (v) { var t = v ? new Date(v).getTime() : 0; return t ? Math.floor(t / 1000) : 0; };
+            var q = { loc: where.loc, path: where.path, depth: f.depth, mask: f.mask || '*', part: f.part, re: f.re, xdirs: f.xdirs, xfiles: f.xfiles, links: f.links,
+                text: f.tOn ? f.text : '', notc: f.notc, cs: f.cs, tre: f.tre, hex: f.hex, type: f.type, from: ts(f.from), to: ts(f.to),
+                newer: f.ageN ? Math.round(+f.ageN * +f.ageU) : 0, smin: f.smin === '' ? -1 : +f.smin * +f.sU, smax: f.smax === '' ? -1 : +f.smax * +f.sU,
+                rights: f.rights, owner: f.owner };
+            results = []; ticked = {}; cur = 0; sort = { k: '', d: 1 };
+            drawRes();
+            prog('Starting...');
+            api('search_start', q).then(function (r) {
+                if (!r.ok) { prog(''); return alertBox('Find files', r.error); }
+                run = { id: r.id, next: 0, loc: where.loc };
+                showPage('res');
+                poll();
+            });
+        }
+        function poll() {
+            if (!run) return;
+            var me = run;
+            api('search_status', { id: me.id, from: me.next }).then(function (r) {
+                if (run !== me) return;
+                if (!r.ok) { prog(r.error); run = null; return; }
+                me.next = r.next;
+                r.results.forEach(function (x) { x.loc = me.loc; results.push(x); });
+                if (sort.k) sortRes();
+                drawRes();
+                var done = r.state === 'done' || r.state === 'cancelled' || r.state === 'failed' || r.state === 'stalled';
+                prog((done ? (r.state === 'cancelled' ? 'Stopped. ' : r.state === 'stalled' ? 'The search stopped answering. ' : 'Finished. ') : 'Searching... ') +
+                    fmtSize(r.dirs, true) + ' folders, ' + fmtSize(r.files, true) + ' files looked at, ' + fmtSize(r.found, true) + ' found' +
+                    (r.limit ? ' (the first 10 000 only)' : '') + (!done && r.current ? ' · ' + r.current : ''));
+                if (done && me.next >= r.found) { run = null; return; }
+                pollT = setTimeout(poll, done ? 100 : 700);
+            });
+        }
+        function stop() {
+            clearTimeout(pollT);
+            if (run) { api('job_cancel', { id: run.id }); prog('Stopped.'); }
+            run = null;
+        }
+        function prog(t) { var p = d.el.querySelector('#ff-prog'); if (p) p.textContent = t; }
+        function sortRes() {
+            var k = sort.k, dd = sort.d, key = {
+                name: function (x) { return x.n.toLowerCase(); }, path: function (x) { return (x.p + '/' + x.n).toLowerCase(); }, size: function (x) { return x.s; },
+                date: function (x) { return x.m; }, tick: function (x) { return ticked[results.indexOf(x)] ? 0 : 1; }
+            }[k];
+            if (!key) return;
+            var tk = {};
+            var keep = results.map(function (x, i) { return { x: x, t: !!ticked[i], c: i === cur }; });
+            keep.sort(function (a, b) { var p = key(a.x), q2 = key(b.x); return (p < q2 ? -1 : p > q2 ? 1 : 0) * dd; });
+            results = keep.map(function (o) { return o.x; });
+            keep.forEach(function (o, i) { if (o.t) tk[i] = 1; if (o.c) cur = i; });
+            ticked = tk;
+        }
+        function drawRes() {
+            var box = d.el.querySelector('#ff-res');
+            if (!box) return;
+            d.el.querySelector('#ff-count').textContent = results.length ? '(' + results.length + ')' : '';
+            var arrow = function (k) { return sort.k === k ? (sort.d > 0 ? ' ▲' : ' ▼') : ''; };
+            var h = '<div class="fbx-fgrid"><div class="fbx-th"><button type="button" data-fsort="tick">✓' + arrow('tick') + '</button></div>' +
+                [['name', 'Name'], ['path', 'Folder'], ['size', 'Size'], ['date', 'Modified']].map(function (c) {
+                    return '<div class="fbx-th"><button type="button" data-fsort="' + c[0] + '"' + (c[0] === 'size' ? ' class="fbx-r"' : '') + '>' + c[1] + arrow(c[0]) + '</button></div>';
+                }).join('');
+            results.forEach(function (x, i) {
+                h += '<div class="fbx-frow' + (i === cur ? ' fbx-cur' : '') + (ticked[i] ? ' fbx-tick' : '') + '" data-fr="' + i + '" style="display:contents">' +
+                    '<div class="fbx-c"><input type="checkbox" tabindex="-1"' + (ticked[i] ? ' checked' : '') + ' aria-label="Tick"></div>' +
+                    '<div class="fbx-n">' + (x.d ? FOLDER : FILE) + '<span>' + esc(x.n) + '</span></div><div>' + esc(placeLabel(x.loc, x.p)) + '</div>' +
+                    '<div class="fbx-r">' + (x.d ? '&lt;DIR&gt;' : fmtSize(x.s)) + '</div><div>' + fmtDate(x.m) + '</div></div>';
+            });
+            if (!results.length) h += '<div class="fbx-empty" style="grid-column:1/-1">' + (run ? 'Nothing found yet.' : 'No results.') + '</div>';
+            box.innerHTML = h + '</div>';
+            var c = box.querySelector('.fbx-frow.fbx-cur');
+            if (c && c.children[1]) {
+                var cell = c.children[1], top = cell.offsetTop;
+                if (top - 30 < box.scrollTop) box.scrollTop = top - 30;
+                else if (top + cell.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = top + cell.offsetHeight - box.clientHeight;
+            }
+        }
+        function resKey(e) {
+            var k = e.key, page = 10;
+            if (k === 'ArrowDown') cur = Math.min(results.length - 1, cur + 1);
+            else if (k === 'ArrowUp') cur = Math.max(0, cur - 1);
+            else if (k === 'PageDown') cur = Math.min(results.length - 1, cur + page);
+            else if (k === 'PageUp') cur = Math.max(0, cur - page);
+            else if (k === 'Home') cur = 0;
+            else if (k === 'End') cur = Math.max(0, results.length - 1);
+            else if (k === ' ' || k === 'Insert') { if (results[cur]) { if (ticked[cur]) delete ticked[cur]; else ticked[cur] = 1; cur = Math.min(results.length - 1, cur + 1); } }
+            else if (k === 'Enter') { goTo(); }
+            else return;
+            e.preventDefault();
+            drawRes();
+        }
+        function chosen() { var t = Object.keys(ticked).map(Number).sort(function (a, b) { return a - b; }).map(function (i) { return results[i]; }); return t.length ? t : (results[cur] ? [results[cur]] : []); }
+        function goTo() {
+            var x = results[cur];
+            if (!x) return;
+            stop();
+            d.close();
+            go(x.loc, x.p, { focus: x.n });
+        }
+        function openNewTab(x) {
+            var full = (x.p ? x.p + '/' : '') + x.n;
+            if (x.d) window.open(BASE + 'index.php' + (S.as ? '?as=' + encodeURIComponent(S.as) : '') + '#' + encodeURIComponent(x.loc) + ':' + encodeURIComponent(full), '_blank', 'noopener');
+            else window.open(BASE + 'dl.php?loc=' + encodeURIComponent(x.loc) + '&path=' + encodeURIComponent(x.p) + '&name=' + encodeURIComponent(x.n) + '&inline=1' + (S.as ? '&as=' + encodeURIComponent(S.as) : ''), '_blank', 'noopener');
+        }
+        function copyResults() {
+            var list = chosen();
+            if (!list.length) return;
+            var t = list.map(function (x) {
+                var l = locById(x.loc);
+                if (S.me.admin && l && l.real) return (l.real === '/' ? '' : l.real) + '/' + (x.p ? x.p + '/' : '') + x.n;
+                return '\\\\' + (S.me.host || 'NAS') + '\\' + (l ? l.label : x.loc) + (x.p ? '\\' + x.p.split('/').join('\\') : '') + '\\' + x.n;
+            }).join('\n');
+            copyText(t, function () { flash(list.length === 1 ? 'Copied: ' + t : 'Copied ' + list.length + ' paths'); });
+        }
     }
 
     // --- file info (F9) -------------------------------------------------------------------------------------
@@ -1340,7 +2034,7 @@ var FBX = (function () {
         var modes = S.standalone ? [['docked', 'Page', 'dock'], ['floating', 'Floating', 'float'], ['full', 'Full screen', 'full']] : [['docked', 'Dashboard', 'dock'], ['floating', 'Floating', 'float'], ['full', 'Full screen', 'full']];
         $('fbx-modes').innerHTML = modes.map(function (m) { return '<button type="button" data-mode="' + m[0] + '" aria-pressed="' + (m[0] === mode) + '">' + svg(m[2], 14) + m[1] + '</button>'; }).join('');
         if (!nosave) saveSettings();
-        if (S.list) render(curName());                                    // the dashboard pane shows fewer columns
+        renderAll();                                                      // the dashboard pane shows fewer columns
         setTimeout(scrollToCur, 0);
     }
     function dragFloat(e, resize) {
@@ -1363,23 +2057,188 @@ var FBX = (function () {
 
     // --- events -------------------------------------------------------------------------------------------
     function rowIndex(el) { var r = el.closest('.fbx-row'); if (!r) return null; var rows = Array.prototype.indexOf.call($('fbx-grid').querySelectorAll('.fbx-row'), r); return rows; }
-    function bind() {
-        $('fbx-back').innerHTML = svg('back'); $('fbx-fwd').innerHTML = svg('fwd'); $('fbx-up').innerHTML = svg('up');
-        $('fbx-refresh').innerHTML = svg('refresh'); $('fbx-settings').innerHTML = svg('gear');
-        $('fbx-back').onclick = function () { histGo(S.back, S.fwd); };
-        $('fbx-fwd').onclick = function () { histGo(S.fwd, S.back); };
-        $('fbx-up').onclick = goUp;
-        $('fbx-refresh').onclick = function () { refresh(); pollJobs(); };
-        $('fbx-settings').onclick = settingsDlg;
-        $('fbx-hidden').onclick = function () { S.set.hidden = !S.set.hidden; saveSettings(); drawLocs(); render(curName()); };
-        $('fbx-filter').addEventListener('input', function () { S.filter = this.value; S.cur = 0; render(); });
-        $('fbx-filter').addEventListener('keydown', function (e) {
-            if (e.key === 'Escape') { this.value = ''; S.filter = ''; render(); $('fbx-panel').focus(); }
-            if (e.key === 'Enter' || e.key === 'ArrowDown') { e.preventDefault(); $('fbx-panel').focus(); }
-            e.stopPropagation();
+    function renderAll() { [0, 1].forEach(function (i) { if (i === 0 || S.dual) withPanel(i, function () { if (S.list) render(curName()); }); }); }
+    // the keys of the list (also used from the quick filter box)
+    function panelKey(e, fromQf) {
+        var k = e.key, total = S.view.length + (S.path ? 1 : 0), page = Math.max(1, Math.floor($('fbx-list').clientHeight / rowMetrics().row) - 1), it = itemAt(S.cur);
+        var ctrl = e.ctrlKey || e.metaKey, code = e.code || '';
+        if (fromQf && k.length === 1 && !ctrl && !e.altKey) return false;
+        if (k === 'ArrowDown') setCur(S.cur + 1);
+        else if (k === 'ArrowUp') setCur(S.cur - 1);
+        else if (k === 'PageDown') setCur(S.cur + page);
+        else if (k === 'PageUp') setCur(S.cur - page);
+        else if (k === 'Home' && !fromQf) setCur(0);
+        else if (k === 'End' && !fromQf) setCur(total - 1);
+        else if (k === 'Enter') openItem(it, 'view');
+        else if (k === 'Backspace' && !fromQf) goUp();
+        else if (k === 'Tab' && !ctrl && !e.altKey && S.dual) { setActive(other()); $('fbx-panel').focus({ preventScroll: true }); }
+        else if (k === 'ArrowLeft' && e.altKey) histGo(S.back, S.fwd);
+        else if (k === 'ArrowRight' && e.altKey) histGo(S.fwd, S.back);
+        else if ((k === 'ArrowLeft' || k === 'ArrowRight') && ctrl && S.dual) showInOther(k === 'ArrowLeft' ? 0 : 1);
+        else if (k === 'F7' && e.altKey) findDlg();
+        else if ((k === ' ' && !fromQf) || k === 'Insert') { if (it) toggleTick(it.n); setCur(S.cur + 1); }
+        else if (code === 'NumpadAdd' || (k === '+' && !fromQf && !ctrl)) selectMask(true);
+        else if (code === 'NumpadSubtract' || (k === '-' && !fromQf && !ctrl)) selectMask(false);
+        else if (code === 'NumpadMultiply' || (k === '*' && !fromQf && !ctrl)) invertTicks();
+        else if (ctrl && (k === 'a' || k === 'A') && !fromQf) {
+            var all = S.view.every(function (x) { return S.ticked[x.n]; });
+            S.ticked = {};
+            if (!all) S.view.forEach(function (x) { S.ticked[x.n] = 1; });
+            render(curName());
+        }
+        else if (ctrl && (k === 'r' || k === 'R')) refreshAll();
+        else if (ctrl && e.shiftKey && (k === 'c' || k === 'C')) cmd('cpath');
+        else if (ctrl && (k === 'c' || k === 'C') && !fromQf) cmd('copyc');
+        else if (ctrl && (k === 'x' || k === 'X') && !fromQf) cmd('cut');
+        else if (ctrl && (k === 'v' || k === 'V') && !fromQf) cmd('paste');
+        else if (ctrl && (k === 'd' || k === 'D')) cmd('download');
+        else if (k === 'ContextMenu' || (k === 'F10' && e.shiftKey)) {
+            var row = $('fbx-grid').querySelectorAll('.fbx-row')[S.cur], rc = row && row.children[1] ? row.children[1].getBoundingClientRect() : $('fbx-list').getBoundingClientRect();
+            ctxMenu(rc.left + 30, rc.bottom);
+        }
+        else if (k === 'Escape' && S.qf) qfClose(true);
+        else if (k === 'Escape' && S.clip) { S.clip = null; render(curName()); }
+        else if (k === 'F2') cmd('rename');
+        else if (k === 'F3') cmd('view');
+        else if (k === 'F4') cmd('edit');
+        else if (k === 'F5') cmd('copy');
+        else if (k === 'F6') cmd('move');
+        else if (k === 'F7') cmd('mkdir');
+        else if (k === 'F8' || (k === 'Delete' && !fromQf)) cmd('delete');
+        else if (k === 'F9') cmd('info');
+        else if (k === 'Escape' && S.set.window === 'full') setWindow('docked');
+        else if (k.length === 1 && !ctrl && !e.altKey && !fromQf) qfOpen(k);
+        else return false;
+        return true;
+    }
+    function bindPanel(pi) {
+        withPanel(pi, function () {
+            var panel = $('fbx-panel'), grid = $('fbx-grid'), list = $('fbx-list'), tabs = $('fbx-tabs'), qfi = $('fbx-qfi');
+            var act = function () { if (S.act !== pi) setActive(pi); };
+            panel.addEventListener('mousedown', act, true);
+            panel.addEventListener('focusin', act);
+            $('fbx-back').innerHTML = svg('back'); $('fbx-fwd').innerHTML = svg('fwd'); $('fbx-up').innerHTML = svg('up');
+            $('fbx-back').onclick = function () { histGo(S.back, S.fwd); };
+            $('fbx-fwd').onclick = function () { histGo(S.fwd, S.back); };
+            $('fbx-up').onclick = goUp;
+            $('fbx-path').onclick = function (e) { var b = e.target.closest('[data-p]'); if (b) go(S.loc.id, b.getAttribute('data-p')); };
+
+            grid.addEventListener('click', function (e) {
+                var s = e.target.closest('[data-sort]');
+                if (s) {
+                    var k = s.getAttribute('data-sort');
+                    S.sort = { k: k, d: S.sort.k === k ? -S.sort.d : 1 };
+                    render(curName());
+                    return;
+                }
+                var i = rowIndex(e.target);
+                if (i === null) return;
+                var it = itemAt(i);
+                if (e.shiftKey && it) {                                   // Shift+click: open in a new browser tab
+                    e.preventDefault();
+                    if (it.d) window.open(BASE + 'index.php' + (S.as ? '?as=' + encodeURIComponent(S.as) : '') + '#' + encodeURIComponent(S.loc.id) + ':' + encodeURIComponent((S.path ? S.path + '/' : '') + it.n), '_blank', 'noopener');
+                    else window.open(dlUrl([it.n], true), '_blank', 'noopener');
+                    return;
+                }
+                setCur(i);
+                if (e.target.tagName === 'INPUT' && it) { e.target.checked = !e.target.checked; toggleTick(it.n); }
+                else if (S.set.oneClick && it && it.d && e.target.closest('.fbx-n span')) { openItem(it); return; }   // folder names as links
+                if (!S.qf) panel.focus({ preventScroll: true });
+            });
+            grid.addEventListener('dblclick', function (e) {
+                var i = rowIndex(e.target);
+                if (i === null || e.shiftKey || e.target.tagName === 'INPUT') return;
+                var it = itemAt(i);
+                if (S.set.oneClick && it && it.d) return;
+                openItem(it, S.set.dblclick);
+            });
+            grid.addEventListener('mousedown', function (e) {
+                var h = e.target.closest('[data-rs]');
+                if (!h) return;
+                e.preventDefault();
+                var k = h.getAttribute('data-rs'), cell = h.parentNode, w0 = cell.getBoundingClientRect().width, x0 = e.clientX;
+                var mv = function (ev) {
+                    S.set.widths[k] = Math.max(40, Math.round(w0 + ev.clientX - x0));
+                    withPanel(pi, function () { grid.style.setProperty('--fbx-cols', colTemplate(shownCols(), rowMetrics(), docked())); });
+                };
+                var up = function () { document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up); saveSettings(); renderAll(); };
+                document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up);
+            });
+            list.addEventListener('contextmenu', function (e) {
+                e.preventDefault();
+                act();
+                var i = rowIndex(e.target);
+                if (i !== null && i >= 0) {
+                    var it = itemAt(i);
+                    if (it && !S.ticked[it.n] && tickedNames().length) { S.ticked = {}; render(it.n); }        // right-click on an unticked row: that row
+                    else setCur(i);
+                }
+                ctxMenu(e.clientX, e.clientY, i === null || i < 0);         // below the rows: only what is for the folder (Paste)
+            });
+            list.addEventListener('scroll', function () { menuClose(true); });
+
+            // tabs
+            tabs.addEventListener('click', function (e) {
+                act();
+                var x = e.target.closest('[data-tclose]');
+                if (x) { closeTab(+x.getAttribute('data-tclose')); return; }
+                var t = e.target.closest('[data-tab]');
+                if (t) switchTab(+t.getAttribute('data-tab'));
+            });
+            tabs.addEventListener('auxclick', function (e) { var t = e.target.closest('[data-tab]'); if (t && e.button === 1) { e.preventDefault(); act(); closeTab(+t.getAttribute('data-tab')); } });
+            tabs.addEventListener('dblclick', function (e) { if (!e.target.closest('[data-tab]') && S.loc) { act(); newTab(S.loc.id, S.path); } });
+            tabs.addEventListener('contextmenu', function (e) {
+                e.preventDefault();
+                act();
+                if (!S.loc) return;
+                var t = e.target.closest('[data-tab]');
+                tabMenu(e.clientX, e.clientY, t ? +t.getAttribute('data-tab') : S.tab);
+            });
+
+            // the quick filter box
+            qfi.addEventListener('input', function () { act(); qfApply(qfi.value); });
+            qfi.addEventListener('keydown', function (e) {
+                act();
+                if (e.key === 'Escape') { e.preventDefault(); qfClose(true); }
+                else if (e.key === 'Backspace' && !qfi.value) { e.preventDefault(); qfClose(true); }
+                else if (e.key === 'Tab') { e.preventDefault(); panel.focus({ preventScroll: true }); }
+                else if (panelKey(e, true)) e.preventDefault();
+                e.stopPropagation();
+            });
+
+            panel.addEventListener('keydown', function (e) {
+                if (e.target !== panel || modalStack.length) return;
+                if (panelKey(e, false)) e.preventDefault();
+            });
+
+            // drag and drop from the computer: upload
+            var depth = 0;
+            panel.addEventListener('dragenter', function (e) { if (!e.dataTransfer || Array.prototype.indexOf.call(e.dataTransfer.types, 'Files') < 0) return; depth++; withPanel(pi, function () { if (S.loc && S.loc.access === 'rw') $('fbx-drop').classList.add('fbx-show'); }); });
+            panel.addEventListener('dragleave', function () { if (--depth <= 0) { depth = 0; withPanel(pi, function () { $('fbx-drop').classList.remove('fbx-show'); }); } });
+            panel.addEventListener('dragover', function (e) { if (e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types, 'Files') >= 0) e.preventDefault(); });
+            panel.addEventListener('drop', function (e) {
+                depth = 0;
+                if (!e.dataTransfer || !e.dataTransfer.files.length) return;
+                e.preventDefault();
+                act();
+                $('fbx-drop').classList.remove('fbx-show');
+                if (!S.loc || S.loc.access !== 'rw') return alertBox('Upload', 'You can only read "' + S.loc.label + '".');
+                if (rootTop()) return alertBox('Upload', 'The top of the system (/) is protected. Open a folder first.');
+                upload(e.dataTransfer.files);
+            });
         });
+    }
+    function bind() {
+        $('fbx-refresh').innerHTML = svg('refresh'); $('fbx-settings').innerHTML = svg('gear');
+        $('fbx-find').innerHTML = svg('find', 15) + 'Find <span class="fbx-hint">Alt+F7</span>';
+        $('fbx-find').onclick = function () { findDlg(); };
+        $('fbx-refresh').onclick = function () { refreshAll(); pollJobs(); };
+        $('fbx-settings').onclick = settingsDlg;
+        $('fbx-hidden').onclick = function () { S.set.hidden = !S.set.hidden; saveSettings(); drawLocs(); renderAll(); $('fbx-hidden').setAttribute('aria-pressed', String(!!S.set.hidden)); };
+        $('fbx-pmode').onclick = function (e) { var b = e.target.closest('[data-pm]'); if (b) setDual(b.getAttribute('data-pm') === 'dual'); };
         $('fbx-locs').onclick = function (e) { var b = e.target.closest('[data-id]'); if (b) go(b.getAttribute('data-id'), ''); };
-        $('fbx-path').onclick = function (e) { var b = e.target.closest('[data-p]'); if (b) go(S.loc.id, b.getAttribute('data-p')); };
+        $('fbx-favs').onclick = function (e) { var b = e.target.closest('[data-fav]'); if (b) { var f = S.set.favs[+b.getAttribute('data-fav')]; if (f) go(f.loc, f.path); } };
+        $('fbx-favs').addEventListener('contextmenu', function (e) { var b = e.target.closest('[data-fav]'); if (!b) return; e.preventDefault(); favMenu(e.clientX, e.clientY, +b.getAttribute('data-fav')); });
         $('fbx-keys').onclick = function (e) { var b = e.target.closest('[data-cmd]'); if (b && !b.disabled) { $('fbx-panel').focus({ preventScroll: true }); cmd(b.getAttribute('data-cmd')); } };
         $('fbx-modes').onclick = function (e) { var b = e.target.closest('[data-mode]'); if (b) setWindow(b.getAttribute('data-mode')); };
         $('fbx-job').onclick = function (e) {
@@ -1394,146 +2253,22 @@ var FBX = (function () {
         $('fbx-head').addEventListener('mousedown', function (e) { dragFloat(e, false); });
         $('fbx-head').addEventListener('dblclick', function (e) { if (S.set.window === 'floating' && !e.target.closest('button')) setWindow('full'); });
         $('fbx-grip').addEventListener('mousedown', function (e) { dragFloat(e, true); });
-
-        var grid = $('fbx-grid');
-        grid.addEventListener('click', function (e) {
-            var s = e.target.closest('[data-sort]');
-            if (s) {
-                var k = s.getAttribute('data-sort');
-                S.sort = { k: k, d: S.sort.k === k ? -S.sort.d : 1 };
-                render(curName());
-                return;
-            }
-            var i = rowIndex(e.target);
-            if (i === null) return;
-            var it = itemAt(i);
-            if (e.shiftKey && it) {                                   // Shift+click: open in a new tab
-                e.preventDefault();
-                if (it.d) window.open(BASE + 'index.php' + (S.as ? '?as=' + encodeURIComponent(S.as) : '') + '#' + encodeURIComponent(S.loc.id) + ':' + encodeURIComponent((S.path ? S.path + '/' : '') + it.n), '_blank', 'noopener');
-                else window.open(dlUrl([it.n], true), '_blank', 'noopener');
-                return;
-            }
-            setCur(i);
-            if (e.target.tagName === 'INPUT' && it) { e.target.checked = !e.target.checked; toggleTick(it.n); }
-            $('fbx-panel').focus({ preventScroll: true });
-        });
-        grid.addEventListener('dblclick', function (e) {
-            var i = rowIndex(e.target);
-            if (i === null || e.shiftKey || e.target.tagName === 'INPUT') return;
-            openItem(itemAt(i), S.set.dblclick);
-        });
-        grid.addEventListener('mousedown', function (e) {
-            var h = e.target.closest('[data-rs]');
-            if (!h) return;
-            e.preventDefault();
-            var k = h.getAttribute('data-rs'), cell = h.parentNode, w0 = cell.getBoundingClientRect().width, x0 = e.clientX;
-            var mv = function (ev) {
-                S.set.widths[k] = Math.max(40, Math.round(w0 + ev.clientX - x0));
-                grid.style.setProperty('--fbx-cols', colTemplate(shownCols(), rowMetrics(), docked()));
-            };
-            var up = function () { document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up); saveSettings(); };
-            document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up);
-        });
-
-        $('fbx-list').addEventListener('contextmenu', function (e) {
-            e.preventDefault();
-            var i = rowIndex(e.target);
-            if (i !== null && i >= 0) {
-                var it = itemAt(i);
-                if (it && !S.ticked[it.n] && tickedNames().length) { S.ticked = {}; render(it.n); }        // right-click on an unticked row: that row
-                else setCur(i);
-            }
-            ctxMenu(e.clientX, e.clientY, i === null || i < 0);         // below the rows: only what is for the folder (Paste)
-        });
-        var ctx = $('fbx-ctx');
-        ctx.addEventListener('click', function (e) { var b = e.target.closest('[data-ctx]'); if (b) { var c = b.getAttribute('data-ctx'); ctxClose(); cmd(c); } });
-        ctx.addEventListener('contextmenu', function (e) { e.preventDefault(); });
-        ctx.addEventListener('keydown', function (e) {
-            var items = Array.prototype.slice.call(ctx.querySelectorAll('button')), i = items.indexOf(document.activeElement);
-            if (e.key === 'Escape') ctxClose();
-            else if (e.key === 'ArrowDown') items[(i + 1) % items.length].focus();
-            else if (e.key === 'ArrowUp') items[(i - 1 + items.length) % items.length].focus();
-            else if (e.key === 'Home') items[0].focus();
-            else if (e.key === 'End') items[items.length - 1].focus();
-            else if (e.key === 'Tab') ctxClose();
-            else return;
-            e.preventDefault(); e.stopPropagation();
-        });
-        document.addEventListener('mousedown', function (e) { if (!ctx.hidden && !ctx.contains(e.target)) ctx.hidden = true; }, true);
-        window.addEventListener('blur', function () { ctx.hidden = true; });
-        window.addEventListener('resize', function () { ctx.hidden = true; });
-        $('fbx-list').addEventListener('scroll', function () { ctx.hidden = true; });
-
-        var panel = $('fbx-panel');
-        panel.addEventListener('keydown', function (e) {
-            if (e.target !== panel || modalStack.length) return;
-            var k = e.key, total = S.view.length + (S.path ? 1 : 0), page = Math.max(1, Math.floor($('fbx-list').clientHeight / rowMetrics().row) - 1), it = itemAt(S.cur);
-            var handled = true;
-            if (k === 'ArrowDown') setCur(S.cur + 1);
-            else if (k === 'ArrowUp') setCur(S.cur - 1);
-            else if (k === 'PageDown') setCur(S.cur + page);
-            else if (k === 'PageUp') setCur(S.cur - page);
-            else if (k === 'Home') setCur(0);
-            else if (k === 'End') setCur(total - 1);
-            else if (k === 'Enter') openItem(it, 'view');
-            else if (k === 'Backspace') goUp();
-            else if (k === 'ArrowLeft' && e.altKey) histGo(S.back, S.fwd);
-            else if (k === 'ArrowRight' && e.altKey) histGo(S.fwd, S.back);
-            else if (k === ' ' || k === 'Insert') { if (it) toggleTick(it.n); setCur(S.cur + 1); }
-            else if ((e.ctrlKey || e.metaKey) && (k === 'a' || k === 'A')) {
-                var all = S.view.every(function (x) { return S.ticked[x.n]; });
-                S.ticked = {};
-                if (!all) S.view.forEach(function (x) { S.ticked[x.n] = 1; });
-                render(curName());
-            }
-            else if ((e.ctrlKey || e.metaKey) && (k === 'r' || k === 'R')) refresh();
-            else if ((e.ctrlKey || e.metaKey) && (k === 'c' || k === 'C')) cmd('copyc');
-            else if ((e.ctrlKey || e.metaKey) && (k === 'x' || k === 'X')) cmd('cut');
-            else if ((e.ctrlKey || e.metaKey) && (k === 'v' || k === 'V')) cmd('paste');
-            else if (k === 'ContextMenu' || (k === 'F10' && e.shiftKey)) {
-                var row = $('fbx-grid').querySelectorAll('.fbx-row')[S.cur], rc = row && row.children[1] ? row.children[1].getBoundingClientRect() : $('fbx-list').getBoundingClientRect();
-                ctxMenu(rc.left + 30, rc.bottom);
-            }
-            else if (k === 'Escape' && S.clip) { S.clip = null; render(curName()); }
-            else if (k === 'F2') cmd('rename');
-            else if (k === 'F3') cmd('view');
-            else if (k === 'F4') cmd('edit');
-            else if (k === 'F5') cmd('copy');
-            else if (k === 'F6') cmd('move');
-            else if (k === 'F7') cmd('mkdir');
-            else if (k === 'F8' || k === 'Delete') cmd('delete');
-            else if (k === 'F9') cmd('info');
-            else if (k === 'Escape' && S.set.window === 'full') setWindow('docked');
-            else if (k.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {        // type to jump to a name
-                var now = Date.now();
-                S.typed = (now - (S.typedT || 0) < 900 ? (S.typed || '') : '') + k.toLowerCase();
-                S.typedT = now;
-                for (var i = 0; i < S.view.length; i++) if (S.view[i].n.toLowerCase().indexOf(S.typed) === 0) { setCur(i + (S.path ? 1 : 0)); break; }
-            }
-            else handled = false;
-            if (handled) e.preventDefault();
-        });
-        var shift = function (e) { $('fbx').classList.toggle('fbx-shift', e.shiftKey); };
+        bindMenu($('fbx-ctx'));
+        bindMenu($('fbx-ctx2'));
+        document.addEventListener('mousedown', function (e) {
+            if (!e.target.closest('.fbx-ctx')) { $('fbx-ctx').hidden = true; $('fbx-ctx2').hidden = true; }
+        }, true);
+        window.addEventListener('blur', function () { menuClose(true); });
+        window.addEventListener('resize', function () { menuClose(true); });
+        bindPanel(0);
+        bindPanel(1);
+        var shift = function (e) { $('fbx').classList.toggle('fbx-shift', e.shiftKey); $('fbx-modal').classList.toggle('fbx-shift', e.shiftKey); };
         document.addEventListener('keydown', shift);
         document.addEventListener('keyup', shift);
         window.addEventListener('blur', function () { $('fbx').classList.remove('fbx-shift'); });
         document.addEventListener('keydown', function (e) {
-            if (e.key === 'Escape' && S.set && S.set.window === 'full' && !modalStack.length && document.activeElement && $('fbx').contains(document.activeElement)) setWindow('docked');
-        });
-
-        // drag and drop from the computer: upload
-        var depth = 0;
-        panel.addEventListener('dragenter', function (e) { if (!e.dataTransfer || Array.prototype.indexOf.call(e.dataTransfer.types, 'Files') < 0) return; depth++; if (S.loc && S.loc.access === 'rw') $('fbx-drop').classList.add('fbx-show'); });
-        panel.addEventListener('dragleave', function () { if (--depth <= 0) { depth = 0; $('fbx-drop').classList.remove('fbx-show'); } });
-        panel.addEventListener('dragover', function (e) { if (e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types, 'Files') >= 0) e.preventDefault(); });
-        panel.addEventListener('drop', function (e) {
-            depth = 0;
-            $('fbx-drop').classList.remove('fbx-show');
-            if (!e.dataTransfer || !e.dataTransfer.files.length) return;
-            e.preventDefault();
-            if (!S.loc || S.loc.access !== 'rw') return alertBox('Upload', 'You can only read "' + S.loc.label + '".');
-            if (rootTop()) return alertBox('Upload', 'The top of the system (/) is protected. Open a folder first.');
-            upload(e.dataTransfer.files);
+            if (e.key === 'Escape' && S.set && S.set.window === 'full' && !modalStack.length && document.activeElement && $('fbx').contains(document.activeElement)
+                && !S.qf && document.activeElement.closest && !document.activeElement.closest('.fbx-panel')) setWindow('docked');
         });
         window.addEventListener('beforeunload', function (e) { if (S.uploads) { e.preventDefault(); e.returnValue = ''; } });
     }
@@ -1626,25 +2361,42 @@ var FBX = (function () {
             $('fbx').style.display = '';
             if (!S.bound) { bind(); S.bound = true; }
             drawUser();
-            if (!keepPlace) setWindow(S.set.window || 'docked', true);
-            var here = keepPlace && S.loc ? { loc: S.loc.id, path: S.path } : null;
-            S.loc = null;
-            drawLocs();
+            if (!keepPlace) { setWindow(S.set.window || 'docked', true); S.dual = !!S.set.dual; }
+            $('fbx-hidden').setAttribute('aria-pressed', String(!!S.set.hidden));
+            applyDual();
             if (!S.locs.length) {
-                S.list = null; S.items = []; S.view = [];
+                setActive(0);
+                drawLocs();
+                S.list = null; S.items = []; S.view = []; S.loc = null;
                 $('fbx-grid').innerHTML = '<div class="fbx-empty" style="grid-column:1/-1">' + (S.as ? esc(S.as) + ' has no access to any share on this NAS.' : 'You have no access to any share on this NAS.') + '</div>';
-                $('fbx-path').innerHTML = ''; $('fbx-note').hidden = true; drawKeys();
+                $('fbx-path').innerHTML = ''; $('fbx-tabs').innerHTML = ''; $('fbx-note').hidden = true; drawKeys();
                 return;
             }
-            var want = null;
-            var m = S.standalone && !keepPlace && location.hash.match(/^#([^:]*):(.*)$/);
-            if (here) want = here;
-            else if (m) want = { loc: decodeURIComponent(m[1]), path: decodeURIComponent(m[2]) };
-            else if (S.set.start === 'last' && S.set.last && S.set.last.loc) want = S.set.last;
-            else if (S.set.start !== 'last') want = { loc: S.set.start, path: '' };
-            var first = S.locs.filter(function (l) { return l.kind === 'share'; })[0] || S.locs[0];
-            var p = want && locById(want.loc) ? go(want.loc, want.path, { nohist: true, quiet: true }) : Promise.resolve(false);
-            p.then(function (ok) { if (!ok) go(first.id, '', { nohist: true }); $('fbx-panel').focus({ preventScroll: true }); });
+            // each panel's tabs: kept from before (working as someone else), or from the settings
+            var saved = S.set.panels || [];
+            [0, 1].forEach(function (i) {
+                withPanel(i, function () {
+                    var src = keepPlace ? S.tabs : ((saved[i] && saved[i].tabs) || []);
+                    var at = keepPlace ? S.tab : ((saved[i] && saved[i].tab) || 0);
+                    S.tabs = src.filter(function (t) { return locById(t.loc); }).map(function (t) { return { loc: t.loc, path: t.path || '', name: t.name || '', lock: t.lock || '' }; });
+                    S.tab = Math.max(0, Math.min(at, S.tabs.length - 1));
+                    S.loc = null; S.back = []; S.fwd = []; S.ticked = {}; S.filter = ''; S.qf = false;
+                });
+            });
+            // where the left panel starts: a link (#place), "Start in" a location, or else its tabs (the last folder)
+            var m = S.standalone && !keepPlace && location.hash.match(/^#([^:]*):(.*)$/), want = null;
+            if (m) want = { loc: decodeURIComponent(m[1]), path: decodeURIComponent(m[2]) };
+            else if (!keepPlace && S.set.start !== 'last') want = { loc: S.set.start, path: '' };
+            else if (!keepPlace && !saved.length && S.set.last && S.set.last.loc) want = S.set.last;
+            if (want && locById(want.loc)) {
+                var t0 = S.tabs[S.tab];
+                if (!t0) { S.tabs = [{ loc: want.loc, path: want.path || '', name: '', lock: '' }]; S.tab = 0; }
+                else if (!t0.lock) { t0.loc = want.loc; t0.path = want.path || ''; }
+            }
+            setActive(keepPlace ? S.act : 0);
+            var loads = [loadPanel(0)];
+            if (S.dual) loads.push(loadPanel(1));
+            Promise.all(loads).then(function () { drawLocs(); drawKeys(); $('fbx-panel').focus({ preventScroll: true }); });
             pollJobs();
         });
     }

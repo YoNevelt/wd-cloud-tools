@@ -241,15 +241,15 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   // the context menu instead of the browser's, and cut / copy / paste
   await p.click('#fbx-grid .fbx-row .fbx-n span:text-is("notes.txt")', { button: 'right' });
   await p.waitForSelector('#fbx-ctx:not([hidden])');
-  const menuItems = await p.$$eval('#fbx-ctx > *', els => els.map(e => e.tagName === 'HR' ? '-' : e.querySelector('span').textContent + '=' + e.querySelector('kbd').textContent));
-  assert(menuItems.join('|') === 'View=F3|Edit=F4|-|Cut=Ctrl+X|Copy=Ctrl+C|-|Copy to...=F5|Move to...=F6|-|Delete=F8|Rename=F2|-|Properties=F9', 'context menu: ' + menuItems.join('|'));
-  assert(await p.$$eval('#fbx-ctx button', b => b.every(x => x.firstElementChild.tagName.toLowerCase() === 'svg')), 'an icon on every line');
+  const menuItems = await p.$$eval('#fbx-ctx > *', els => els.map(e => e.classList.contains('fbx-sep') ? '-' : e.querySelector('span').textContent + '=' + e.querySelector('kbd').textContent));
+  assert(menuItems.join('|') === 'View=F3|Edit=F4|-|Cut=Ctrl+X|Copy=Ctrl+C|-|Copy to...=F5|Move to...=F6|-|Delete=F8|Rename=F2|-|Download=Ctrl+D|Copy full path=Ctrl+Shift+C|-|Properties=F9', 'context menu: ' + menuItems.join('|'));
+  assert(await p.$$eval('#fbx-ctx .fbx-mi', b => b.every(x => x.firstElementChild.tagName.toLowerCase() === 'svg' && getComputedStyle(x).borderBottomWidth === '0px')), 'an icon on every line, no lines inside a group');
   await p.click('#fbx-ctx [data-ctx=copyc]');
   assert(/notes\.txt" to copy/.test(await p.textContent('#fbx-sel')), 'Copy: on the clipboard (status bar)');
   await openLoc('FbtPublic');
   await p.click('#fbx-list', { button: 'right', position: { x: 300, y: 400 } });
   await p.waitForSelector('#fbx-ctx:not([hidden])');
-  assert((await p.$$eval('#fbx-ctx button span', b => b.map(x => x.textContent))).join('|') === 'Paste', 'right-click below the rows: only Paste');
+  assert((await p.$$eval('#fbx-ctx .fbx-mi span', b => b.map(x => x.textContent))).join('|') === 'Paste', 'right-click below the rows: only Paste');
   await p.click('#fbx-ctx [data-ctx=paste]');
   await waitList(() => Array.from(document.querySelectorAll('#fbx-grid .fbx-n span')).some(e => e.textContent === 'notes.txt'), 'copied by paste');
   await openLoc('FbtShare');
@@ -330,7 +330,165 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await p.click('#fbx-userbtn');
   await p.click('#fbx-menu [data-as=fbtadmin]');
   await p.waitForFunction(() => !/working as/.test(document.querySelector('#fbx-who').textContent));
+  await p.waitForFunction(() => document.querySelector('#fbx-note').hidden, null, { timeout: 5000 }).catch(() => {});
   assert(await p.isHidden('#fbx-note'), 'back to fbtadmin: full access again');
+
+  // the upload window's name box takes the width
+  await openLoc('FbtShare');
+  await p.setInputFiles('#fbx-file', { name: 'w.txt', mimeType: 'text/plain', buffer: Buffer.from('w') });
+  await p.waitForSelector('#fbx-up-name');
+  const wd = await p.evaluate(() => [document.querySelector('#fbx-up-name').getBoundingClientRect().width, document.querySelector('#fbx-modal .fbx-db').getBoundingClientRect().width]);
+  assert(wd[0] > wd[1] - 200, 'upload: the name box fills the width (' + Math.round(wd[0]) + ' of ' + Math.round(wd[1]) + ')');
+  await p.click('#fbx-modal button:has-text("Cancel")');
+
+  // Copy full path (Ctrl+Shift+C), and the warning before a tar over 2 GB
+  await p.click('#fbx-grid .fbx-row .fbx-n span:text-is("readme.txt")');
+  await key('Control+Shift+C');
+  await p.waitForSelector('#fbx-toast:not([hidden])');
+  assert(/Copied: \/mnt\/HD\/HD_a2\/FbtShare\/readme\.txt/.test(await p.textContent('#fbx-toast')), 'Ctrl+Shift+C: the full path is copied: ' + await p.textContent('#fbx-toast'));
+  await p.route('**/apps/filebrowser/api.php', async route => {
+    const b = JSON.parse(route.request().postData() || '{}');
+    if (b.action !== 'tar_size') return route.continue();
+    route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, size: 3 * 1073741824, files: 12345, partial: false }) });
+  });
+  await p.click('#fbx-grid .fbx-row .fbx-n span:text-is("Docs")');
+  await key('Control+d');
+  await p.waitForSelector('#fbx-modal.fbx-show');
+  assert(/3\.0 GB/.test(await p.textContent('#fbx-modal')) && /large download/i.test(await p.textContent('#fbx-modal h2')), 'a tar over 2 GB: asks first');
+  await p.click('#fbx-modal button:has-text("Cancel")');
+  await p.unroute('**/apps/filebrowser/api.php');
+
+  // typing filters the list (box at the bottom); Esc clears it and the cursor goes back
+  await p.click('#fbx-grid .fbx-row .fbx-n span:text-is("Docs")');
+  await key('r'); await key('e'); await key('a');
+  assert(await p.isVisible('#fbx-qf') && (await p.inputValue('#fbx-qfi')) === 'rea' && (await names()).join('|') === 'readme.txt', 'typing: the filter box at the bottom, the list filtered');
+  await key('Escape');
+  assert(await p.isHidden('#fbx-qf') && (await names()).length >= 2 && await cur() === 'Docs', 'Esc: filter gone, the cursor back where it was');
+
+  // + tick by mask, * invert, - untick
+  await p.dblclick('#fbx-grid .fbx-row .fbx-n span:text-is("Docs")');
+  await waitList(() => /Docs/.test(document.querySelector('#fbx-path').textContent), 'Docs (mask)');
+  await p.focus('#fbx-panel');
+  await key('NumpadAdd');
+  await p.waitForSelector('#fbx-mask');
+  await p.fill('#fbx-mask', '*.txt;*.sh');
+  await p.click('#fbx-modal .fbx-pri');
+  const tk = await p.$$eval('#fbx-grid .fbx-row.fbx-tick .fbx-n span', e => e.map(x => x.textContent).sort().join(','));
+  assert(tk === 'notes.txt,run.sh', '+ ticks by mask: ' + tk);
+  await key('NumpadMultiply');
+  const tk2 = await p.$$eval('#fbx-grid .fbx-row.fbx-tick .fbx-n span', e => e.map(x => x.textContent));
+  assert(!tk2.includes('notes.txt') && tk2.includes('blob.dat'), '* inverts (files): ' + tk2.join(','));
+  await key('NumpadSubtract');
+  await p.fill('#fbx-mask', '*');
+  await p.click('#fbx-modal .fbx-pri');
+  assert((await p.$$eval('#fbx-grid .fbx-row.fbx-tick', e => e.length)) === 0, '- unticks by mask');
+
+  // tabs: double-click an empty place for a new tab, the tab menu, locked tabs, favourites
+  await key('Backspace');
+  await waitList(() => document.querySelector('#fbx-path').querySelectorAll('button').length === 1, 'FbtShare (tabs)');
+  const tb = await p.$eval('#fbx-tabs', e => { const r = e.getBoundingClientRect(); return { x: r.right - 20, y: r.top + r.height / 2 }; });
+  await p.mouse.dblclick(tb.x, tb.y);
+  await p.waitForFunction(() => document.querySelectorAll('#fbx-tabs .fbx-tab').length === 2);
+  assert((await p.$$eval('#fbx-tabs .fbx-tab span', e => e.map(x => x.textContent))).join('|') === 'FbtShare|FbtShare', 'double-click: a new tab of the same folder');
+  await p.dblclick('#fbx-grid .fbx-row .fbx-n span:text-is("Docs")');
+  await waitList(() => document.querySelector('#fbx-tabs .fbx-tab.fbx-on span').textContent === 'Docs', 'tab follows the folder');
+  await p.click('#fbx-tabs .fbx-tab.fbx-on', { button: 'right' });
+  await p.waitForSelector('#fbx-ctx:not([hidden])');
+  const tm = await p.$$eval('#fbx-ctx .fbx-mi span', e => e.map(x => x.textContent));
+  assert(['New tab', 'Rename tab...', 'Close tab', 'Close all other tabs', 'Close duplicate tabs', 'Tab options', 'Add this folder to favourites'].every(x => tm.includes(x)), 'the tab menu: ' + tm.join(' / '));
+  await p.hover('#fbx-ctx .fbx-mi:has-text("Tab options")');
+  await p.waitForSelector('#fbx-ctx2:not([hidden])');
+  await p.click('#fbx-ctx2 .fbx-mi:has-text("Locked with folders opened in new tabs")');
+  await p.focus('#fbx-panel');
+  await key('Backspace');
+  await p.waitForFunction(() => document.querySelectorAll('#fbx-tabs .fbx-tab').length === 3);
+  assert((await p.$$eval('#fbx-tabs .fbx-tab span', e => e.map(x => x.textContent))).join('|') === 'FbtShare|Docs|FbtShare' && await p.$('#fbx-tabs .fbx-tab:nth-child(2) svg') !== null, 'a tab locked "folders open in new tabs": going up opened a new tab');
+  await p.click('#fbx-tabs .fbx-tab:nth-child(2)', { button: 'right' });
+  await p.click('#fbx-ctx .fbx-mi:has-text("Add this folder to favourites")');
+  await p.waitForSelector('#fbx-favs .fbx-loc');
+  assert(/Docs/.test(await p.textContent('#fbx-favs')), 'favourites in the locations list');
+  await p.click('#fbx-tabs .fbx-tab:nth-child(3)', { button: 'right' });
+  await p.click('#fbx-ctx .fbx-mi:has-text("Close duplicate tabs")');
+  await sleep(300);
+  assert((await p.$$eval('#fbx-tabs .fbx-tab', e => e.length)) === 2, 'close duplicate tabs (FbtShare twice)');
+
+  // Alt+F7: find files - a name, text in files, hexadecimal
+  await key('Alt+F7');
+  await p.waitForSelector('#ff-mask');
+  await p.selectOption('#ff-loc', 's:FbtShare'); await p.fill('#ff-path', '');
+  await p.fill('#ff-mask', 'notes');
+  await p.click('#fbx-modal .fbx-pri');
+  await p.waitForFunction(() => /Finished/.test((document.querySelector('#ff-prog') || {}).textContent || ''), null, { timeout: 15000 });
+  const fr = await p.$$eval('#ff-res .fbx-frow .fbx-n span', e => e.map(x => x.textContent));
+  assert(fr.join('|') === 'notes.txt', 'find "notes" (part of the name): ' + fr.join('|'));
+  await p.click('[data-ft=std]');
+  await p.fill('#ff-mask', '*');
+  await p.check('#ff-ton'); await p.fill('#ff-text', 'hello-string'); 
+  await p.click('#fbx-modal .fbx-pri');
+  await p.waitForFunction(() => /Finished/.test((document.querySelector('#ff-prog') || {}).textContent || ''), null, { timeout: 15000 });
+  assert((await p.$$eval('#ff-res .fbx-frow .fbx-n span', e => e.map(x => x.textContent))).join('|') === 'blob.dat', 'find text in files (no case)');
+  await p.click('[data-ft=std]');
+  await p.check('#ff-hex'); await p.fill('#ff-text', '48 45 4C 4C 4F 2D');
+  await p.click('#fbx-modal .fbx-pri');
+  await p.waitForFunction(() => /Finished/.test((document.querySelector('#ff-prog') || {}).textContent || ''), null, { timeout: 15000 });
+  assert((await p.$$eval('#ff-res .fbx-frow .fbx-n span', e => e.map(x => x.textContent))).join('|') === 'blob.dat', 'find hexadecimal bytes');
+  await p.click('[data-ft=adv]');
+  await p.click('[data-ft=std]');
+  await p.uncheck('#ff-ton'); await p.uncheck('#ff-hex');
+  await p.click('[data-ft=adv]');
+  await p.selectOption('#ff-type', 'dirs');
+  await p.click('#fbx-modal .fbx-pri');
+  await p.waitForFunction(() => /Finished/.test((document.querySelector('#ff-prog') || {}).textContent || ''), null, { timeout: 15000 });
+  const dirsFound = await p.$$eval('#ff-res .fbx-frow .fbx-n span', e => e.map(x => x.textContent));
+  assert(dirsFound.includes('Docs') && !dirsFound.includes('readme.txt'), 'Advanced: folders only: ' + dirsFound.join('|'));
+  await p.click('#ff-res .fbx-frow .fbx-n span:text-is("Docs")');
+  await key('Enter');
+  await waitList(() => !document.querySelector('#fbx-modal.fbx-show') && /FbtShare/.test(document.querySelector('#fbx-path').textContent), 'go to file');
+  assert(await cur() === 'Docs', 'Go to file: the panel shows it with the cursor on it');
+
+  // Dual: two panels; F5 copies to the other one after a confirmation with the owner
+  await p.click('#fbx-pmode [data-pm=dual]');
+  await p.waitForSelector('#fbx-panel-r:not([hidden]) #fbx-grid-r .fbx-row');
+  assert(await p.$eval('#fbx', e => e.classList.contains('fbx-dual')) && await p.$eval('#fbx-panel', e => e.classList.contains('fbx-act')), 'Dual: two panels, the left one active');
+  await p.click('#fbx-panel-r .fbx-tools');
+  await p.click('#fbx-locs .fbx-loc:has-text("FbtPublic")');
+  await p.waitForFunction(() => document.querySelector('#fbx-path-r button').textContent === 'FbtPublic');
+  assert(await p.$eval('#fbx-panel-r', e => e.classList.contains('fbx-act')) && (await p.$eval('#fbx-path', e => e.querySelector('button').textContent)) === 'FbtShare', 'the locations list acts on the active panel');
+  await p.focus('#fbx-panel-r');
+  await key('Tab');
+  assert(await p.$eval('#fbx-panel', e => e.classList.contains('fbx-act')), 'Tab switches to the other panel');
+  await p.click('#fbx-grid .fbx-row .fbx-n span:text-is("readme.txt")');
+  await key('F5');
+  await p.waitForSelector('#fbx-own-job');
+  const ow = await p.$$eval('#fbx-own-job option', o => o.map(x => x.textContent));
+  assert(/as the logged-in user/.test(ow[0]) && /target folder/.test(ow[1]) && ow.includes('fbtuser') && /FbtPublic/.test(await p.textContent('#fbx-modal')), 'Dual F5: confirm, to the other panel, owner choice: ' + ow.slice(0, 3).join(' / '));
+  await p.selectOption('#fbx-own-job', 'fbtuser');
+  await p.click('#fbx-modal .fbx-pri');
+  await p.waitForFunction(() => Array.from(document.querySelectorAll('#fbx-grid-r .fbx-n span')).some(e => e.textContent === 'readme.txt'), null, { timeout: 8000 });
+  assert(true, 'copied to the other panel, which shows it');
+  await key('F5');
+  await p.click('#fbx-modal .fbx-pri');
+  await p.waitForSelector('#fbx-modal button:has-text("Keep both")');
+  await p.click('#fbx-modal button:has-text("Keep both")');
+  await p.waitForFunction(() => Array.from(document.querySelectorAll('#fbx-grid-r .fbx-n span')).some(e => e.textContent === 'readme (2).txt'), null, { timeout: 8000 });
+  assert(true, 'again: the name exists, Keep both makes readme (2).txt');
+  // Ctrl+Right: the folder under the cursor in the right panel
+  await p.click('#fbx-grid .fbx-row .fbx-n span:text-is("Docs")');
+  await key('Control+ArrowRight');
+  await p.waitForFunction(() => /Docs/.test(document.querySelector('#fbx-path-r').textContent));
+  assert(true, 'Ctrl+Right shows Docs in the right panel');
+  await p.click('#fbx-pmode [data-pm=single]');
+  assert(await p.isHidden('#fbx-panel-r'), 'Single again');
+
+  // one click opens folders (setting)
+  await p.click('#fbx-settings');
+  await p.check('#fbx-s-one');
+  await p.click('#fbx-modal .fbx-pri');
+  assert(await p.$eval('#fbx-grid .fbx-row.fbx-dir .fbx-n span', e => getComputedStyle(e).color) === 'rgb(0, 103, 166)', 'one click: folder names look like links');
+  await p.click('#fbx-grid .fbx-row.fbx-dir .fbx-n span:text-is("Docs")');
+  await waitList(() => /Docs/.test(document.querySelector('#fbx-path').textContent), 'one click opened Docs');
+  await p.click('#fbx-grid .fbx-row .fbx-n span:text-is("notes.txt")');
+  assert(await p.isHidden('#fbx-modal.fbx-show') && await cur() === 'notes.txt', 'one click on a file only selects it');
   await sleep(1800);
   await ctx.close();
 

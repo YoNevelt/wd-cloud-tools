@@ -41,17 +41,45 @@ checks the password against the NAS's own user list (`/etc/shadow`), so there is
   theirs (e.g. *2 shares: 1 read/write, 1 read only*); choosing one makes the panel **work as that user**, with
   exactly their rights: their shares only, read only where they are, new files theirs. Choose yourself to go
   back. (It is not remembered: a new page starts as you.)
-* **Toolbar**: back, forward, up, the path as clickable parts (administrators also see the real folder,
-  e.g. `/mnt/HD/HD_a2/Public`), a filter (`*` and `?` work), **Hidden files**, refresh and **Panel settings**.
+* **Favourites** under the locations: folders you added from the tab menu. Click one to open it; right-click
+  to open it in a new tab or remove it.
+* **The bar above the panels**: **Find** (Alt+F7), **Single | Dual**, **Hidden files**, refresh and **Panel
+  settings** - these work for both panels.
+* **Each panel**: back, forward, up and the path as clickable parts (administrators also see the real folder,
+  e.g. `/mnt/HD/HD_a2/Public`), then its **tabs**, the list, and its status line.
 * **The list**: a tick column, then Name, Ext, Size, Modified, Owner and Rights. Inside the dashboard's pane,
   which is narrow, only Name and Ext are shown and the name column takes the width that is left, so nothing
 scrolls sideways; Floating and Full screen show the columns you chose. Click a header to sort by
   it (again to reverse; the tick column sorts ticked/unticked), drag a header's edge to change its width.
   Folders stay on top; `..` goes up.
-* **Status bar**: how many are ticked and their size, free space, and the progress of a copy, move,
-  delete or upload, with **Stop**.
+* **Status line**: how many are ticked and their size, and the free space. Above the function keys: the
+  progress of a copy, move, delete or upload, with **Stop**.
 * **Function keys** at the bottom, also clickable: F3 View, F4 Edit, F5 Copy, F6 Move, F7 New folder,
   F8 Delete, F2 Rename, F9 Info, **Upload** and **Download**. Keys that would change a read-only share are greyed out.
+  They work on the active panel.
+
+### Single and Dual
+
+**Dual** shows two panels side by side, like Double Commander; **Single** one. The active panel has a blue
+frame: click in a panel or press **Tab** to switch. The locations and favourites on the left open in the
+active panel; Hidden files, refresh and the settings are for both.
+
+In Dual, **F5 / F6** (and Copy to... / Move to...) copy or move to the folder of the **other panel**, after a
+confirmation. Administrators also choose who the copies belong to: *as the logged-in user*, *as the target
+folder's owner*, or any NAS user (for a move also *unchanged*). Existing names are asked about as usual.
+**Ctrl+Left / Ctrl+Right** show the folder under the cursor (or this folder) in the left / right panel.
+Single mode, the tabs of both panels and the active tab of each are kept in your settings.
+
+### Tabs
+
+Each panel has tabs above the column names. **Double-click an empty place** in the tab bar for a new tab of the
+same folder; click a tab to switch, click its × or middle-click it to close it. **Right-click** a tab for the
+tab menu: New tab, Open folder in a new tab, Rename tab, Close tab, Close all other tabs, Close duplicate
+tabs, **Tab options** (Normal, Locked, Locked with folder changes allowed, Locked with folders opened in new
+tabs), switch to the next / previous tab, add or remove the folder in **favourites**, and the favourite folders.
+A locked tab cannot be closed; *Locked* keeps its folder, *... folders opened in new tabs* opens any other
+folder in a new tab. The tabs are kept in your settings, so they are there next time. (The browser's own tab
+shortcuts are left alone.)
 
 ### Keys and mouse
 
@@ -63,21 +91,30 @@ scrolls sideways; Floating and Full screen show the columns you chose. Click a h
 | Enter | open a folder, view a file |
 | Backspace | up one folder |
 | Alt+Left / Alt+Right | back / forward |
-| typing letters | jump to a name |
+| typing | filters the list: a box opens at the bottom (`*` and `?` work); Esc clears it and the cursor goes back |
+| + / - (number pad, or the keys when not filtering) | tick / untick by mask (`*.jpg;*.png`, or a predefined type) |
+| * | invert the ticks (files; also folders if ticked in the mask window) |
 | F2 F3 F4 F5 F6 F7 F8 F9, Delete | as on the key bar |
+| Alt+F7 | find files |
+| Ctrl+C / Ctrl+X / Ctrl+V | copy / cut / paste |
+| Ctrl+D | download |
+| Ctrl+Shift+C | copy the full path (administrators: the NAS path, e.g. `/mnt/HD/HD_a2/Public/a.txt`; others: the network path, e.g. `\\NAS\Public\a.txt`) - in some browsers this key opens the developer tools instead; the menu always works |
+| Tab | the other panel (Dual) |
+| Ctrl+Left / Ctrl+Right | show a folder in the left / right panel (Dual) |
 | Ctrl+R | refresh |
-| Esc | close a window; leave full screen |
+| Esc | close a window; clear the filter or the clipboard; leave full screen |
 
 Commands work on the ticked items, or on the current row when nothing is ticked.
 
 **Right-click** (or the Menu key, Shift+F10) opens the File Browser's own menu instead of the browser's: View,
-Edit · Cut, Copy, Paste · Copy to..., Move to... · Delete, Rename · Properties - only what can be done right
-there. Right-clicking below the rows offers Paste. **Ctrl+C / Ctrl+X / Ctrl+V** copy or cut the ticked items
+Edit · Cut, Copy, Paste · Copy to..., Move to... · Delete, Rename · Download, Copy full path · Properties - only
+what can be done right there. Right-clicking below the rows offers Paste. **Ctrl+C / Ctrl+X / Ctrl+V** copy or cut the ticked items
 (or the current one) and paste them into another folder; cut items are shown dimmed until they are pasted, and
 the status bar shows what is waiting. Esc empties the clipboard.
 
 A **double-click** on a file views it (or downloads or ticks it - see Panel settings); it never opens a new
-browser tab. Hold **Shift** and the row under the mouse shows as a link; **Shift+click** opens the file (or
+browser tab. With **Open folders with one click** (Panel settings) folder names look like links and one click
+opens them; files are not affected. Hold **Shift** and the row under the mouse shows as a link; **Shift+click** opens the file (or
 folder) in a new tab.
 
 ### Copy, move and delete
@@ -94,6 +131,26 @@ recycle bin) and always asks first.
 New files and folders belong to the user who made them, as when they are made over the network, with the
 rights Samba gives them (0777) - except in the system (Root), where new folders get 0755, new files 0644, and
 copies keep the rights and owner of the original (like `cp -p`). Devices, pipes and sockets are not copied.
+
+### Find files (Alt+F7)
+
+Like Double Commander's, with three pages:
+
+* **Standard**: where to start (a location and a folder in it), subfolders to leave out, how deep (all, the
+  current folder only, or 1-10 levels), follow links to folders; the file mask (`*.jpg;*.png`; *Search for part
+  of the file name* finds `notes` in `my notes.txt`; or a regular expression) and files to leave out; text in
+  the files - or files *not* containing it - case sensitive or not, as a regular expression, or as
+  hexadecimal bytes (`4D 5A 90 00`).
+* **Advanced**: files and / or folders, modified between two dates, not older than so many minutes / hours /
+  days / weeks / months / years, the file size between two values, the rights (`?rwx??????`, `?` = any) and the
+  owner.
+* **Results**: the files found (up to 10 000) with their folder, size and date - sortable, with ticks.
+  **Go to file** (or Enter, or a double-click) opens its folder in the active panel with the cursor on it;
+  **Copy paths** copies the full paths of the ticked ones; Shift+click opens one in a new browser tab.
+
+The search runs on the NAS in the background with progress (folders and files looked at, found so far);
+**Stop** ends it. It sees exactly what you see in the panel: other users never find hidden names or anything
+outside their shares.
 
 ### File info (F9)
 
@@ -131,12 +188,13 @@ their names). Keep the page open until
 the upload finishes; a cut-off upload leaves only a hidden part file, which **Stop** removes at once
 and the app clears away within a day otherwise.
 
-**Download**: one file downloads as it is (and can be resumed). Several ticked items, or a folder, come as
+**Download** (Ctrl+D): one file downloads as it is (and can be resumed). Several ticked items, or a folder, come as
 one `.tar` file that is made while it downloads: nothing is written on the NAS (no temporary copy, so no free
 space is needed and nothing is left behind), the download starts at once, and the browser shows the exact
 size and the time left, because the app adds up the size first. Cancel it in the browser's downloads and the
 NAS stops. It is not compressed (`.tar.gz`): photos, videos and music are compressed already, and gzip on the
 NAS's ARM processor would usually be slower than a home network. Windows 11, macOS and Linux open `.tar` files.
+Before an archive of more than 2 GB the File Browser shows its size and asks first.
 
 ### Window
 
@@ -203,8 +261,9 @@ tool is downloaded into `tools/` the first time. The app is PHP only - no progra
 
 ## Tests
 
-* `test/test.sh` - the app's functions against a fake NAS folder: users, groups and passwords, working as
-  another user, Root, file info and rights, the share
+* `test/test.sh` - the app's functions against a fake NAS folder (with `fnmatch` and `ctype` switched off, as on
+  the NAS): users, groups and passwords, working as another user, Root, file info and rights, search, owners of
+  copies, tabs and favourites in the settings, the share
   rights as Samba reads them (including the dashboard's exact `smb.conf` lines), paths and links, listing,
   changes, uploads in pieces, background copy / move / delete, settings and the `.tar` download (checked with
   GNU tar and Python).

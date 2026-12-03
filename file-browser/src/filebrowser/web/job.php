@@ -33,6 +33,8 @@ function fbj_error($msg)
     if (count($job['errors']) < 50) $job['errors'][] = $msg;
 }
 
+if ($job['op'] === 'search') { require __DIR__ . '/search.php'; exit(0); }
+
 function fbj_rel($p)
 {
     global $job;
@@ -105,12 +107,14 @@ function fbj_owner($p, $st, $isLink)
     global $job;
     if (!empty($job['keep']) && $st) {
         if (!$isLink) @chmod($p, $st['mode'] & 07777);
-        @lchown($p, $st['uid']);
-        @lchgrp($p, $st['gid']);
+        $o = !empty($job['own']) ? $job['own'] : array($st['uid'], $st['gid']);
+        @lchown($p, $o[0]);
+        @lchgrp($p, $o[1]);
         return;
     }
     if (!$isLink) @chmod($p, 0777);
-    fb_give($p, $job['user']);
+    if (!empty($job['own'])) { @lchown($p, $job['own'][0]); @lchgrp($p, $job['own'][1]); }
+    else fb_give($p, $job['user']);
 }
 
 // copies $src to $dst (which may exist: merge folders, policy for files)
@@ -166,6 +170,17 @@ function fbj_copy($src, $dst, $top)
     return $ok;
 }
 
+// a moved item gets the owner an administrator chose (it keeps its rights)
+function fbj_chown_tree($p, $own)
+{
+    @lchown($p, $own[0]);
+    @lchgrp($p, $own[1]);
+    if (is_dir($p) && !is_link($p)) {
+        $d = @scandir($p);
+        if ($d) foreach ($d as $n) if ($n !== '.' && $n !== '..') fbj_chown_tree($p . '/' . $n, $own);
+    }
+}
+
 function fbj_skip($p)
 {
     global $job;
@@ -203,6 +218,7 @@ try {
                 $job['current'] = basename($src);
                 if (@rename($src, $dst)) {                            // same disk: instant
                     $before = $job['filesDone'];
+                    if (!empty($job['own'])) fbj_chown_tree($dst, $job['own']);
                     fbj_skip($dst);
                     continue;
                 }

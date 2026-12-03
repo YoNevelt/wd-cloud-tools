@@ -8,7 +8,7 @@
 ini_set('display_errors', '0');
 require __DIR__ . '/lib.php';
 // PHP may still have older copies of these files in its cache right after an update: then drop them
-if (!defined('FB_BUILD') || FB_BUILD !== 3) {
+if (!defined('FB_BUILD') || FB_BUILD !== 4) {
     if (function_exists('opcache_invalidate')) foreach (glob(__DIR__ . '/*.php') ?: array() as $f) @opcache_invalidate($f, true);
     http_response_code(503);
     header('Content-Type: text/plain; charset=utf-8');
@@ -104,12 +104,6 @@ function fb_tar_long($kind, $s)
     $d = $s . "\0";
     echo fb_tar_header('././@LongLink', $kind, strlen($d), 0, 0644, '');
     echo str_pad($d, (int)ceil(strlen($d) / 512) * 512, "\0");
-}
-
-// bytes a GNU long name or link entry takes
-function fb_tar_long_size($s)
-{
-    return strlen($s) > 100 ? 512 + (int)ceil((strlen($s) + 1) / 512) * 512 : 0;
 }
 
 // what goes into the tar, and its size; false when there are too many entries to keep in memory

@@ -148,6 +148,8 @@ if [ -n "${PW:-}" ] && [ -d "$PW/node_modules/playwright" ]; then
     check "downloaded file is the same" 'cmp -s /tmp/fb-dl/readme.txt "$V/FbtShare/readme.txt"'
     check "downloaded several as a tar" 'tar -tf /tmp/fb-dl/several.tar | grep -q "Docs/notes.txt"'
     check "Ctrl+C / Ctrl+V copied notes.txt; Ctrl+X / Ctrl+V moved archive.zip" '[ -f "$V/FbtPublic/notes.txt" ] && [ -f "$V/FbtShare/Docs/notes.txt" ] && [ -f "$V/FbtPublic/archive.zip" ] && [ ! -e "$V/FbtShare/Docs/archive.zip" ]'
+    check "Dual F5 copied readme.txt to the other panel, owned by the chosen user" '[ -f "$V/FbtPublic/readme.txt" ] && [ "$(stat -c %U "$V/FbtPublic/readme.txt")" = fbtuser ] && [ "$(stat -c %U "$V/FbtPublic/readme (2).txt")" = fbtadmin ]'
+    check "tabs, favourites and Dual kept in the settings" 'grep -q "\"favs\":\[{\"loc\":\"s:FbtShare\",\"path\":\"Docs\"}" "$DATA/users/fbtadmin.json" && grep -q "\"lock\":\"newtab\"" "$DATA/users/fbtadmin.json"'
     check "edited text saved" 'grep -q "edited in the browser" "$V/FbtShare/Docs/notes.txt"'
     check "settings saved per user" 'grep -q "\"owner\":false" "$DATA/users/fbtadmin.json"'
 else

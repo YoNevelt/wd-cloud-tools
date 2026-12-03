@@ -320,6 +320,59 @@ $s6 = fopen('php://memory', 'r+'); fwrite($s6, 'z'); rewind($s6);
 fb_upload_chunk('yonevelt', $u['id'], 0, $s6, $e);
 ok(fb_upload_finish('yonevelt', $u['id'], $e) && (fileperms("$R/srv/up.conf") & 0777) === 0644, 'uploaded into the system: 0644');
 if ($root) ok(fileowner("$R/srv/up.conf") === 0, '... and belongs to root');
+
+echo "search (Alt+F7)\n";
+$find = function ($u, $q) use (&$e) {
+    $r = fb_search_start($u, $q + array('loc' => 's:Public', 'path' => ''), $e);
+    if ($r === null) return $e;
+    $st = fb_search_status($u, $r['id'], 0, $e);
+    $n = array_map(function ($x) { return ($x['p'] !== '' ? $x['p'] . '/' : '') . $x['n']; }, $st['results']);
+    sort($n);
+    return $st['state'] . ':' . implode(',', $n);
+};
+file_put_contents("$V/Public/Docs/Deep/needle.bin", "\x00\x01Some Needle here\xff");
+ok($find('fbtest', array('mask' => 'notes', 'part' => 1)) === 'done:Docs/notes.txt', 'part of the name, in subfolders: ' . $find('fbtest', array('mask' => 'notes', 'part' => 1)));
+ok($find('fbtest', array('mask' => '*.txt;*.bin', 'depth' => 0)) === 'done:o.bin,readme.txt', 'masks, current folder only: ' . $find('fbtest', array('mask' => '*.txt;*.bin', 'depth' => 0)));
+ok($find('fbtest', array('mask' => '*', 'depth' => 1, 'type' => 'dirs')) === 'done:Docs,Docs/Deep', 'folders only, one level: ' . $find('fbtest', array('mask' => '*', 'depth' => 1, 'type' => 'dirs')));
+ok(strpos($find('fbtest', array('mask' => '*')), 'wdmc') === false && strpos($find('fbtest', array('mask' => '*')), 'secret') === false, 'users: hidden names and links out of the share are not searched');
+ok(strpos($find('yonevelt', array('mask' => 't.jpg')), '.wdmc/t.jpg') !== false, 'administrators: hidden names too');
+ok($find('fbtest', array('mask' => '*', 'text' => 'some needle')) === 'done:Docs/Deep/needle.bin', 'text in files (no case)');
+ok($find('fbtest', array('mask' => '*', 'text' => 'some needle', 'cs' => 1)) === 'done:', 'text, case sensitive: none');
+ok($find('fbtest', array('mask' => '*', 'text' => '4e 65 65 64 6c 65', 'hex' => 1)) === 'done:Docs/Deep/needle.bin', 'hexadecimal');
+ok($find('fbtest', array('mask' => '*', 'text' => 'N[e]+dle', 'tre' => 1)) === 'done:Docs/Deep/needle.bin', 'regular expression in the text');
+ok(strpos($find('fbtest', array('mask' => '*.bin', 'text' => 'Needle', 'notc' => 1)), 'needle.bin') === false, 'NOT containing');
+ok($find('fbtest', array('mask' => '*', 'smin' => 2000000, 'smax' => -1)) === 'done:Docs/big.bin', 'size from 2 MB');
+ok($find('fbtest', array('mask' => 'read*', 'xfiles' => '*(2)*', 'depth' => -1)) === 'done:readme.txt', 'exclude files');
+ok($find('fbtest', array('mask' => '*.txt', 'xdirs' => 'Docs')) === 'done:readme.txt', 'exclude subfolders');
+ok($find('fbtest', array('mask' => '^read', 're' => 1, 'depth' => 0)) === 'done:readme.txt', 'regular expression mask');
+ok(strpos($find('fbtest', array('mask' => '[', 're' => 1)), 'not a valid') !== false && strpos($find('fbtest', array('mask' => '*', 'text' => 'zz', 'hex' => 1)), 'Hexadecimal') !== false, 'bad patterns refused');
+ok(fb_search_status('fbtest2', 'abcdefabcdefabcd', 0, $e) === null, "someone else's search: no");
+ok(fb_jobs('fbtest') === array_values(array_filter(fb_jobs('fbtest'), function ($j) { return $j['op'] !== 'search'; })), 'searches are not in the jobs list');
+
+echo "copies for an owner the administrator chose\n";
+mkdir("$V/Public/own");
+$j = fb_job_start('yonevelt', array('op' => 'copy', 'loc' => 's:Public', 'path' => '', 'names' => array('readme.txt'), 'dest_loc' => 's:Public', 'dest_path' => 'own', 'owner' => 'fbtest2'), $e);
+ok($j !== null && is_file("$V/Public/own/readme.txt"), 'copied ' . $e);
+if ($root) ok(fileowner("$V/Public/own/readme.txt") === 1008, '... belongs to fbtest2');
+ok(fb_job_start('fbtest', array('op' => 'copy', 'loc' => 's:Public', 'path' => '', 'names' => array('readme.txt'), 'dest_loc' => 's:Public', 'dest_path' => 'own', 'owner' => 'fbtest2', 'policy' => 'rename'), $e) === null && strpos($e, 'Only administrators') === 0, 'users cannot choose');
+if ($root) {
+    chown("$V/Public/own", 1009);
+    fb_job_start('yonevelt', array('op' => 'copy', 'loc' => 's:Public', 'path' => '', 'names' => array('readme.txt'), 'dest_loc' => 's:Public', 'dest_path' => 'own', 'owner' => ':target', 'policy' => 'rename'), $e);
+    ok(fileowner("$V/Public/own/readme (2).txt") === 1009, 'as the target folder\'s owner');
+    file_put_contents("$V/Public/mv.txt", 'm');
+    fb_job_start('yonevelt', array('op' => 'move', 'loc' => 's:Public', 'path' => '', 'names' => array('mv.txt'), 'dest_loc' => 's:Public', 'dest_path' => 'own', 'owner' => 'fbtest'), $e);
+    ok(fileowner("$V/Public/own/mv.txt") === 1007, 'moved (same disk) and given to fbtest');
+}
+
+echo "tar size\n";
+$t = fb_tar_size('fbtest', 's:Public', '', array('Docs', 'readme.txt'), $e);
+ok($t && $t['files'] >= 5 && $t['size'] % 512 === 0 && $t['size'] > 3000000 && !$t['partial'], 'size of a tar (' . json_encode($t) . ')');
+
+echo "tabs and favourites in the settings\n";
+$s = fb_save_settings('fbtest', array('dual' => true, 'oneClick' => true, 'panels' => array(array('tabs' => array(array('loc' => 's:Public', 'path' => 'Docs', 'name' => 'mine', 'lock' => 'newtab'), array('loc' => 'evil', 'path' => 'x'), array('loc' => 'v:HD_a2', 'path' => '', 'lock' => 'bad')), 'tab' => 9)),
+    'favs' => array(array('loc' => 's:Public', 'path' => 'Docs'), 'junk')));
+ok($s['dual'] && $s['oneClick'] && count($s['panels'][0]['tabs']) === 2 && $s['panels'][0]['tabs'][0]['lock'] === 'newtab' && $s['panels'][0]['tabs'][1]['lock'] === '' && $s['panels'][0]['tab'] === 1, 'tabs cleaned and kept');
+ok($s['favs'] === array(array('loc' => 's:Public', 'path' => 'Docs')), 'favourites cleaned and kept');
 exit($fails ? 1 : 0);
 EOF
 
