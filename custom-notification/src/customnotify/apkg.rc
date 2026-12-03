@@ -1,0 +1,20 @@
+Package:  customnotify
+Section:  Apps
+Version:  1.00
+Packager:  YoNevelt
+Email:  none@example.invalid
+Homepage:  https://github.com/YoNevelt/wd-cloud-tools
+Description:  Sends the NAS's alerts to Telegram or a web service by setting up the NAS's own SMS sender for it. Click Configure.
+Icon:  customnotify.png
+AddonShowName:  Custom Notification
+AddonIndexPage:  index.php
+AddonUsedPort:
+InstDepend:
+InstConflict:
+StartDepend:
+StartConflict:
+CenterType:  1
+UserControl:  1
+MinFWVer:  5.00.194
+MaxFWVer:
+IndividualFlag:
