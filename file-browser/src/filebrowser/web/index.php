@@ -5,7 +5,7 @@
 ini_set('display_errors', '0');
 require __DIR__ . '/lib.php';
 // PHP may still have older copies of these files in its cache right after an update: then drop them
-if (!defined('FB_BUILD') || FB_BUILD !== 8) {
+if (!defined('FB_BUILD') || FB_BUILD !== 9) {
     if (function_exists('opcache_invalidate')) foreach (glob(__DIR__ . '/*.php') ?: array() as $f) @opcache_invalidate($f, true);
     header('Cache-Control: no-store');
     echo '<div style="font:14px Arial;padding:20px">The File Browser was just updated. Please reload the page.</div>';
@@ -752,6 +752,15 @@ var FBX = (function () {
             '<button type="button" data-nk="' + nk + '" data-never="1" title="Turn this warning off (Panel settings › Behaviour › Warnings)">Don\'t show again</button>' +
             '<button type="button" class="fbx-nx" data-nk="' + nk + '" title="Close (it shows again after a reload)" aria-label="Close">×</button>';
         scrollToCur();
+        keepFocus();
+    }
+    // the keys stay with the panel: when what had the focus went away (the filter box closed as Enter opened a
+    // folder, a location button drawn again), the active panel takes it - unless the user was busy elsewhere
+    var LASTIN = false;
+    function keepFocus() {
+        if (S.pi !== S.act || modalStack.length || !LASTIN) return;
+        var a = document.activeElement;
+        if (!a || a === document.body || !document.contains(a) || (a.offsetParent === null && $('fbx').contains(a))) $('fbx-panel').focus({ preventScroll: true });
     }
     function drawPath() {
         var h = '<button type="button" data-p="">' + esc(S.loc.label) + '</button>', acc = [];
@@ -2506,7 +2515,7 @@ var FBX = (function () {
                 else NOTEX[k + ':' + S.loc.id] = 1;
                 renderAll();
             };
-            $('fbx-path').onclick = function (e) { var b = e.target.closest('[data-p]'); if (b) go(S.loc.id, b.getAttribute('data-p')); };
+            $('fbx-path').onclick = function (e) { var b = e.target.closest('[data-p]'); if (b) { panel.focus({ preventScroll: true }); go(S.loc.id, b.getAttribute('data-p')); } };
 
             grid.addEventListener('click', function (e) {
                 var s = e.target.closest('[data-sort]');
@@ -2622,8 +2631,9 @@ var FBX = (function () {
         $('fbx-settings').onclick = function () { settingsDlg(); };
         $('fbx-hidden').onclick = function () { S.set.hidden = !S.set.hidden; saveSettings(); drawLocs(); renderAll(); $('fbx-hidden').setAttribute('aria-pressed', String(!!S.set.hidden)); };
         $('fbx-pmode').onclick = function (e) { var b = e.target.closest('[data-pm]'); if (b) setDual(b.getAttribute('data-pm') === 'dual'); };
-        $('fbx-locs').onclick = function (e) { var b = e.target.closest('[data-id]'); if (b) go(b.getAttribute('data-id'), ''); };
-        $('fbx-favs').onclick = function (e) { var b = e.target.closest('[data-fav]'); if (b) { var f = S.set.favs[+b.getAttribute('data-fav')]; if (f) go(f.loc, f.path); } };
+        // a location or a favourite opens in the active panel, which then has the keys (as Double Commander's drive buttons)
+        $('fbx-locs').onclick = function (e) { var b = e.target.closest('[data-id]'); if (b) { $('fbx-panel').focus({ preventScroll: true }); go(b.getAttribute('data-id'), ''); } };
+        $('fbx-favs').onclick = function (e) { var b = e.target.closest('[data-fav]'); if (b) { var f = S.set.favs[+b.getAttribute('data-fav')]; $('fbx-panel').focus({ preventScroll: true }); if (f) go(f.loc, f.path); } };
         $('fbx-favs').addEventListener('contextmenu', function (e) { var b = e.target.closest('[data-fav]'); if (!b) return; e.preventDefault(); favMenu(e.clientX, e.clientY, +b.getAttribute('data-fav')); });
         $('fbx-keys').onclick = function (e) {
             var b = e.target.closest('[data-cmd]');
@@ -2663,6 +2673,9 @@ var FBX = (function () {
                 && !S.qf && document.activeElement.closest && !document.activeElement.closest('.fbx-panel')) setWindow('docked');
         });
         window.addEventListener('beforeunload', function (e) { if (S.uploads) { e.preventDefault(); e.returnValue = ''; } });
+        var inFb = function (e) { LASTIN = !!(e.target && e.target.closest && e.target.closest('#fbx, #fbx-modal, .fbx-ctx')); };
+        document.addEventListener('mousedown', inFb, true);
+        document.addEventListener('keydown', inFb, true);
         // leaving the page with a save still waiting (a column dragged a moment ago): send it on the way out
         window.addEventListener('pagehide', function () {
             if (!SAVE.set) return;

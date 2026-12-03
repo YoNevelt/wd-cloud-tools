@@ -457,6 +457,15 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   assert(await p.isVisible('#fbx-qf') && (await p.inputValue('#fbx-qfi')) === 'rea' && (await names()).join('|') === 'readme.txt', 'typing: the filter box at the bottom, the list filtered');
   await key('Escape');
   assert(await p.isHidden('#fbx-qf') && (await names()).length >= 2 && await cur() === 'Docs', 'Esc: filter gone, the cursor back where it was');
+  const focused = () => p.evaluate(() => document.activeElement.id);
+  assert(await focused() === 'fbx-panel', 'Esc: the panel has the keys again');
+  await openLoc('FbtShare');
+  assert(await focused() === 'fbx-panel', 'after clicking a location the panel has the keys');
+  await key('D'); await key('o'); await key('Enter');
+  await waitList(() => /Docs/.test(document.querySelector('#fbx-path').textContent), 'filter + Enter opened Docs');
+  assert(await focused() === 'fbx-panel' && await p.isHidden('#fbx-qf'), 'filter + Enter on a folder: opened, the panel keeps the keys');
+  await key('Backspace');
+  await waitList(() => !/Docs/.test(document.querySelector('#fbx-path').textContent), 'Backspace: up again');
 
   // + tick by mask, * invert, - untick
   await p.dblclick('#fbx-grid .fbx-row .fbx-n span:text-is("Docs")');
