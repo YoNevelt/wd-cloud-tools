@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# The File Browser installed into a fake NAS: the App Server's install / enable / disable / remove scripts, the
+# API through PHP's web server with a real dashboard session (administrator) and the app's own sign-in (other
+# users, checked against /etc/shadow), and - when Playwright is installed - the page in a browser.
+#
+# Changes the machine it runs on (users fbtadmin, fbtuser, fbtro, fbtdeny; /etc/samba/smb.conf, put back
+# afterwards; /mnt/HD/HD_a2/...; /var/www/apps/filebrowser), so run it in a throwaway container, as root,
+# with jquery.js in /var/www.   Usage: [PW=/folder/with/node_modules] ./test/test_nas.sh
+set -u
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+NP=/mnt/HD/HD_a2/Nas_Prog
+APP="$NP/filebrowser"
+DATA="$NP/custom/filebrowser"
+V=/mnt/HD/HD_a2
+PORT=8099
+S=/tmp/fb-sess
+FAILS=0
+check() { if eval "$2"; then echo "  ok    $1"; else echo "  FAIL  $1"; FAILS=$((FAILS + 1)); fi; }
+[ "$(id -u)" = 0 ] || { echo "run as root (in a throwaway container)"; exit 1; }
+[ -e /var/www/jquery.js ] || { echo "put jquery.js into /var/www first"; exit 1; }
+
+cleanup() {
+    [ -n "${WWW:-}" ] && kill "$WWW" 2>/dev/null
+    [ -x "$APP/clean.sh" ] && sh "$APP/clean.sh"
+    rm -rf "$APP" "$DATA" "$S" "$V/FbtShare" "$V/FbtPublic" /var/www/fb-dash.html /tmp/fb-up.bin /tmp/fb-dl
+    [ -f /tmp/fb-smb.conf.bak ] && mv /tmp/fb-smb.conf.bak /etc/samba/smb.conf
+    for u in fbtadmin fbtuser fbtro fbtdeny; do userdel "$u" 2>/dev/null; done
+}
+trap cleanup EXIT
+
+# --- users with SHA-512 passwords, as OS 5 keeps them -------------------------------------------------------
+grep -q '^administrators:' /etc/group || groupadd administrators
+grep -q '^users:' /etc/group || groupadd users
+for u in fbtadmin fbtuser fbtro fbtdeny; do
+    id "$u" >/dev/null 2>&1 || useradd -M -g users "$u"
+    usermod -p "$(php -r 'echo crypt($argv[1], "\$6\$" . bin2hex(random_bytes(8)) . "\$");' "pw-$u")" "$u"
+done
+usermod -a -G administrators fbtadmin
+mkdir -p "$S" /var/www/apps /etc/samba
+printf 'username|s:8:"fbtadmin";' > "$S/sess_fbadmin1"
+cp "$HERE/test/dash.html" /var/www/fb-dash.html
+
+# --- shares, written the way the dashboard writes them -------------------------------------------------------
+[ -f /etc/samba/smb.conf ] && cp /etc/samba/smb.conf /tmp/fb-smb.conf.bak
+cat > /etc/samba/smb.conf <<'EOF'
+[global]
+veto files = /:2eDS_Store/.bin/Network Trash Folder/.systemfile/lost+found/Nas_Prog/mirrored/uploaded/.wdmc/.wdtmp/.AppleDouble/
+
+[FbtPublic]
+path = /mnt/HD/HD_a2/FbtPublic
+browseable = yes
+public = yes
+available = yes
+guest ok = yes
+writable = yes
+
+[FbtShare]
+path = /mnt/HD/HD_a2/FbtShare
+browseable = yes
+public = no
+available = yes
+read list = "fbtro"
+write list = "@administrators","fbtuser"
+invalid users = "nobody","fbtdeny"
+valid users = "@administrators","fbtuser","fbtro"
+EOF
+rm -rf "$V/FbtShare" "$V/FbtPublic"
+mkdir -p "$V/FbtShare/Docs" "$V/FbtPublic/Music" "$V/FbtShare/.wdmc"
+printf 'hello from the share\n' > "$V/FbtShare/readme.txt"
+printf 'line 1\nline 2\n' > "$V/FbtShare/Docs/notes.txt"
+head -c 200000 /dev/urandom > "$V/FbtShare/Docs/photo.jpg"
+echo "thumb" > "$V/FbtShare/.wdmc/x"
+echo "pub" > "$V/FbtPublic/public.txt"
+chmod -R 777 "$V/FbtShare" "$V/FbtPublic"
+
+echo "install (the App Server's steps)"
+rm -rf "$APP" "$DATA" /tmp/fb-pkg; cp -a "$HERE/src/filebrowser" /tmp/fb-pkg
+sh /tmp/fb-pkg/install.sh /tmp/fb-pkg "$APP"
+check "installed into Nas_Prog" '[ -f "$APP/web/lib.php" ] && [ ! -e /tmp/fb-pkg ]'
+sh "$APP/init.sh" "$APP"
+check "page linked" '[ "$(readlink /var/www/apps/filebrowser)" = "$APP/web" ]'
+
+php -d session.save_path="$S" -S "127.0.0.1:$PORT" -t /var/www > /tmp/fb-www.log 2>&1 & WWW=$!
+sleep 1
+B="http://127.0.0.1:$PORT"
+J=/tmp/fb-cookies
+api() { # cookiejar json
+    curl -s -b "$1" -c "$1" -H 'X-FileBrowser: 1' -H "Origin: $B" -H 'Content-Type: application/json' -d "$2" "$B/apps/filebrowser/api.php"
+}
+jq_() { python3 -c "import json,sys; d=json.load(sys.stdin); print(eval(sys.argv[1]))" "$1"; }
+
+echo "API: who may do what"
+rm -f $J.*
+check "no X-FileBrowser header: refused" 'curl -s -d "{\"action\":\"whoami\"}" "$B/apps/filebrowser/api.php" | grep -q "Request refused"'
+check "other site (Origin): refused" 'curl -s -H "X-FileBrowser: 1" -H "Origin: http://evil.example" -d "{\"action\":\"whoami\"}" "$B/apps/filebrowser/api.php" | grep -q "Request refused"'
+check "nobody signed in: no user" '[ "$(api $J.none "{\"action\":\"whoami\"}" | jq_ "d[\"user\"]")" = "" ]'
+check "nobody signed in: listing refused" 'api $J.none "{\"action\":\"list\",\"loc\":\"s:FbtPublic\",\"path\":\"\"}" | grep -q "sign-in has expired"'
+check "nobody signed in: download refused" '[ "$(curl -s -o /dev/null -w "%{http_code}" "$B/apps/filebrowser/dl.php?loc=s:FbtPublic&path=&name=public.txt")" = 403 ]'
+echo "PHPSESSID=fbadmin1" > /dev/null
+printf '127.0.0.1\tFALSE\t/\tFALSE\t0\tPHPSESSID\tfbadmin1\n' > $J.admin
+check "dashboard session: administrator, every volume and share" 'api $J.admin "{\"action\":\"whoami\"}" | jq_ "(d[\"user\"], d[\"admin\"], d[\"how\"], [l[\"id\"] for l in d[\"locations\"]][:1])" | grep -q "('"'"'fbtadmin'"'"', True, '"'"'dashboard'"'"', \['"'"'v:HD_a2'"'"'\])"'
+check "wrong password: refused" 'api $J.user "{\"action\":\"signin\",\"user\":\"fbtuser\",\"pass\":\"nope\"}" | grep -q "Wrong user name or password"'
+check "right password: signed in" 'api $J.user "{\"action\":\"signin\",\"user\":\"fbtuser\",\"pass\":\"pw-fbtuser\"}" | grep -q "\"ok\":true" && grep -q fb_auth $J.user'
+check "cookie: HttpOnly, SameSite=Strict" 'curl -s -D - -o /dev/null -H "X-FileBrowser: 1" -H "Content-Type: application/json" -d "{\"action\":\"signin\",\"user\":\"fbtro\",\"pass\":\"pw-fbtro\"}" "$B/apps/filebrowser/api.php" | grep -i "set-cookie: fb_auth" | grep -qi "httponly.*samesite=strict"'
+api $J.ro '{"action":"signin","user":"fbtro","pass":"pw-fbtro"}' > /dev/null
+api $J.deny '{"action":"signin","user":"fbtdeny","pass":"pw-fbtdeny"}' > /dev/null
+check "fbtuser: FbtPublic + FbtShare (read/write)" '[ "$(api $J.user "{\"action\":\"whoami\"}" | jq_ "[(l[\"id\"], l[\"access\"]) for l in d[\"locations\"]]")" = "[('"'"'s:FbtPublic'"'"', '"'"'rw'"'"'), ('"'"'s:FbtShare'"'"', '"'"'rw'"'"')]" ]'
+check "fbtro: FbtShare read only" 'api $J.ro "{\"action\":\"whoami\"}" | jq_ "[(l[\"id\"], l[\"access\"]) for l in d[\"locations\"]]" | grep -q "('"'"'s:FbtShare'"'"', '"'"'ro'"'"')"'
+check "fbtdeny: no FbtShare" '! api $J.deny "{\"action\":\"whoami\"}" | grep -q FbtShare'
+check "fbtdeny: listing FbtShare refused" 'api $J.deny "{\"action\":\"list\",\"loc\":\"s:FbtShare\",\"path\":\"\"}" | grep -q "not available to you"'
+check "fbtdeny: download from FbtShare refused" '[ "$(curl -s -b $J.deny -o /dev/null -w "%{http_code}" "$B/apps/filebrowser/dl.php?loc=s:FbtShare&path=&name=readme.txt")" = 404 ]'
+check "fbtro: new folder refused" 'api $J.ro "{\"action\":\"mkdir\",\"loc\":\"s:FbtShare\",\"path\":\"\",\"name\":\"x\"}" | grep -q "only read"'
+check "fbtuser: .. refused" 'api $J.user "{\"action\":\"list\",\"loc\":\"s:FbtShare\",\"path\":\"../Nas_Prog\"}" | grep -q "not allowed"'
+check "fbtuser: hidden .wdmc not listed" '! api $J.user "{\"action\":\"list\",\"loc\":\"s:FbtShare\",\"path\":\"\"}" | grep -q wdmc'
+check "fbtuser: volume refused" 'api $J.user "{\"action\":\"list\",\"loc\":\"v:HD_a2\",\"path\":\"\"}" | grep -q "not available"'
+check "download with resume (Range)" '[ "$(curl -s -b $J.user -H "Range: bytes=6-9" "$B/apps/filebrowser/dl.php?loc=s:FbtShare&path=&name=readme.txt")" = "from" ]'
+check "inline text is text/plain, nosniff" 'curl -s -b $J.user -D - -o /dev/null "$B/apps/filebrowser/dl.php?loc=s:FbtShare&path=&name=readme.txt&inline=1" | grep -qi "content-type: text/plain"'
+check "an .html file is never shown as a page" 'echo "<script>x</script>" > "$V/FbtPublic/a.html"; curl -s -b $J.user -D - -o /dev/null "$B/apps/filebrowser/dl.php?loc=s:FbtPublic&path=&name=a.html&inline=1" | grep -qi "content-type: text/plain"'
+check "signed out: refused again" 'api $J.deny "{\"action\":\"signout\"}" >/dev/null; api $J.deny "{\"action\":\"whoami\"}" | jq_ "d[\"user\"]" | grep -qx ""'
+
+if [ -n "${PW:-}" ] && [ -d "$PW/node_modules/playwright" ]; then
+    echo "the page in a browser"
+    head -c 9500000 /dev/urandom > /tmp/fb-up.bin
+    mkdir -p /tmp/fb-dl
+    NODE_PATH="$PW/node_modules" node "$HERE/test/ui.test.js" "$B" || FAILS=$((FAILS + 1))
+    check "uploaded in pieces: same bytes, belongs to fbtadmin" 'cmp -s /tmp/fb-up.bin "$V/FbtShare/Docs/fb-up.bin" && [ "$(stat -c %U "$V/FbtShare/Docs/fb-up.bin")" = fbtadmin ] && ! ls -a "$V/FbtShare/Docs" | grep -q fb-upload'
+    check "copied by the background job" 'cmp -s "$V/FbtShare/readme.txt" "$V/FbtPublic/Music/readme.txt"'
+    check "downloaded file is the same" 'cmp -s /tmp/fb-dl/readme.txt "$V/FbtShare/readme.txt"'
+    check "downloaded several as a tar" 'tar -tf /tmp/fb-dl/several.tar | grep -q "Docs/notes.txt"'
+    check "edited text saved" 'grep -q "edited in the browser" "$V/FbtShare/Docs/notes.txt"'
+    check "settings saved per user" 'grep -q "\"owner\":false" "$DATA/users/fbtadmin.json"'
+else
+    echo "(browser test skipped: set PW to a folder with node_modules/playwright)"
+fi
+
+echo "disable / remove"
+sh "$APP/stop.sh"
+check "disabled: page gone" '[ ! -e /var/www/apps/filebrowser ]'
+sh "$APP/start.sh"
+check "enabled again" '[ -L /var/www/apps/filebrowser ]'
+sh "$APP/clean.sh"
+check "clean: page gone, settings kept" '[ ! -e /var/www/apps/filebrowser ] && [ -d "$DATA" ]'
+sh "$APP/remove.sh" "$APP"
+check "removed: app folder gone" '[ ! -e "$APP" ]'
+
+echo
+if [ "$FAILS" -eq 0 ]; then echo "All NAS tests passed."; else echo "$FAILS NAS test(s) failed."; exit 1; fi
