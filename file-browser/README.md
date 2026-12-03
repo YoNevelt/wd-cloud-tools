@@ -34,7 +34,7 @@ checks the password against the NAS's own user list (`/etc/shadow`), so there is
 * **Locations** on the left: volumes (administrators only) and shares. A lock marks a read-only share,
   and a yellow note above the list says so too. With **Hidden files** on, administrators also get **Root** at
   the top: the whole system from `/`. The top of the system itself (the folders directly in `/`, such as `lib`
-  or `usr`) is protected even for administrators: there only View (F3), New folder (F7), Info (F9) and Download
+  or `usr`) is protected even for administrators: there only View (F3), New folder (F7), Properties (Alt+Enter) and Download
   work - nothing in `/` is renamed, deleted, moved, edited, overwritten, uploaded into or has its rights changed.
   Inside those folders everything works as usual.
 * **Your name** at the top right shows what you can reach. For administrators it is a menu of all NAS users with
@@ -51,11 +51,13 @@ checks the password against the NAS's own user list (`/etc/shadow`), so there is
   which is narrow, only Name and Ext are shown and the name column takes the width that is left, so nothing
 scrolls sideways; Floating and Full screen show the columns you chose. Click a header to sort by
   it (again to reverse; the tick column sorts ticked/unticked), drag a header's edge to change its width.
+  **Right-click a header** to choose the columns: Name and Ext always stay (shown greyed), Size, Modified, Owner
+  and Rights can be ticked on and off, and **Panel settings...** is there too.
   Folders stay on top; `..` goes up.
 * **Status line**: how many are ticked and their size, and the free space. Above the function keys: the
   progress of a copy, move, delete or upload, with **Stop**.
 * **Function keys** at the bottom, also clickable: F3 View, F4 Edit, F5 Copy, F6 Move, F7 New folder,
-  F8 Delete, F2 Rename, F9 Info, **Upload** and **Download**. Keys that would change a read-only share are greyed out.
+  F8 Delete, F2 Rename, Alt+Enter Properties, **Upload** and **Download**. Keys that would change a read-only share are greyed out.
   They work on the active panel.
 
 ### Single and Dual
@@ -94,7 +96,8 @@ shortcuts are left alone.)
 | typing | filters the list: a box opens at the bottom (`*` and `?` work); Esc clears it and the cursor goes back |
 | + / - (number pad, or the keys when not filtering) | tick / untick by mask (`*.jpg;*.png`, or a predefined type) |
 | * | invert the ticks (files; also folders if ticked in the mask window) |
-| F2 F3 F4 F5 F6 F7 F8 F9, Delete | as on the key bar |
+| F2 F3 F4 F5 F6 F7 F8, Delete | as on the key bar |
+| Alt+Enter | properties (again to close them) |
 | Alt+F7 | find files |
 | Ctrl+C / Ctrl+X / Ctrl+V | copy / cut / paste |
 | Ctrl+D | download |
@@ -152,7 +155,7 @@ The search runs on the NAS in the background with progress (folders and files lo
 **Stop** ends it. It sees exactly what you see in the panel: other users never find hidden names or anything
 outside their shares.
 
-### File info (F9)
+### Properties (Alt+Enter)
 
 Everything about the item under the cursor: where it is (administrators also see the real path), type (a link
 shows where it points), size and space used on disk (for a folder: how many files and folders are inside and
@@ -223,7 +226,8 @@ The buttons at the top right:
 
 * **Dashboard** - inside the dashboard's app pane, using its full height.
 * **Floating** - a window of its own over the dashboard: drag it by its title bar, resize it at the bottom
-  right corner. Double-click the title bar for full screen.
+  right corner. Double-click the title bar for full screen; double-click anywhere outside the window to put it
+  back into the dashboard (not while another window, such as Copy or the settings, is open).
 * **Full screen** - the whole browser window. Esc goes back.
 
 The choice, the floating window's place and size, the columns and widths, and the last folder are saved for
@@ -231,12 +235,25 @@ each user.
 
 ### Panel settings
 
-Columns shown, hidden files, folders first, sizes (short or exact bytes), date format, row height (the icons
-grow with it), the font of the list and the locations (family, style, size - the fonts this computer has from a list of common ones;
-Chrome and Edge over HTTPS can list every installed font), file type colours, where to start (the last folder
-or a chosen location), and what a double-click on a file does. Saved per user.
+Three pages, saved per user:
 
-**File type colours** (ON / OFF):
+* **Columns** - Size, Modified, Owner and Rights (Name and Ext are always shown), width reset, hidden files,
+  folders first.
+* **Style** - sizes (short or exact bytes), date format, row height (the icons grow with it), the font of the
+  list and the locations (family, style, size - the fonts this computer has from a list of common ones; Chrome
+  and Edge over HTTPS can list every installed font), and the colours, as in Double Commander's *File panels*
+  colours: text, background, background 2 (every other row), mark (ticked) text and background, cursor and
+  cursor text, inactive cursor and inactive mark (Dual), cursor border; **Use frame cursor** (only a frame in the
+  cursor colour - the File Browser's own look) or a filled cursor, optionally with a border; **Use inverted
+  selection** (ticked rows filled with the mark colour); **Use inactive selection colours** (the other panel's
+  cursor and marks in the inactive colours); the brightness of the inactive panel; and the current path's
+  text and background, active and inactive. A preview shows an active and an inactive panel as you change
+  them; **File Browser colours** and **Double Commander classic** fill in every colour at once.
+* **Behaviour** - where to start (the last folder or a chosen location), what a double-click on a file does,
+  and opening folders with one click.
+
+**File type colours** (ON / OFF, on the Style page): ON colours the names by type over the text colour (a
+ticked row or the cursor still uses its own colours); OFF uses the text colour only.
 
 | Colour | Files |
 |---|---|

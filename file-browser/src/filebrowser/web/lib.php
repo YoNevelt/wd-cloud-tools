@@ -13,7 +13,7 @@
 // resolving links. New files and folders are given to the signed-in user, as Samba does.
 
 define('FB_VERSION', '1.00');
-define('FB_BUILD', 5);                 // the same number in api.php, dl.php and index.php: all files from one package
+define('FB_BUILD', 6);                 // the same number in api.php, dl.php and index.php: all files from one package
 define('FB_NAME', 'File Browser');
 define('FB_PKG', 'filebrowser');
 define('FB_ADMIN_GROUP', 'administrators');
@@ -984,6 +984,7 @@ function fb_default_settings()
         'rows' => 'normal',
         'font' => array('family' => '', 'style' => 'regular', 'size' => 13),
         'colors' => true,
+        'theme' => array(),
         'oneClick' => false,
         'dual' => false,
         'panels' => array(),
@@ -1018,6 +1019,15 @@ function fb_clean_settings($in)
         foreach ($in['widths'] as $k => $v) if (in_array($k, array('name', 'ext', 'size', 'date', 'owner', 'perms'), true)) $o['widths'][$k] = max(40, min(900, (int)$v));
     }
     foreach (array('hidden', 'foldersFirst', 'colors', 'oneClick', 'dual') as $k) if (isset($in[$k])) $o[$k] = (bool)$in[$k];
+    // the panels' colours (Style): #rrggbb colours, switches, and the brightness of the inactive panel
+    if (isset($in['theme']) && is_array($in['theme'])) {
+        $o['theme'] = array();
+        foreach (array('text', 'bg', 'bg2', 'mark', 'markBg', 'cursor', 'cursorText', 'border', 'inCursor', 'inMark', 'pText', 'pBg', 'pInText', 'pInBg') as $k) {
+            if (isset($in['theme'][$k]) && is_string($in['theme'][$k]) && preg_match('/^#[0-9a-fA-F]{6}$/', $in['theme'][$k])) $o['theme'][$k] = strtolower($in['theme'][$k]);
+        }
+        foreach (array('frame', 'useBorder', 'inverted', 'inactiveSel') as $k) if (isset($in['theme'][$k])) $o['theme'][$k] = (bool)$in['theme'][$k];
+        if (isset($in['theme']['dim'])) $o['theme']['dim'] = max(40, min(100, (int)$in['theme']['dim']));
+    }
     $place = function ($t) {
         if (!is_array($t) || !isset($t['loc']) || !is_string($t['loc']) || !preg_match('/^(r:|[vs]:.{1,128})$/', $t['loc'])) return null;
         $path = isset($t['path']) && is_string($t['path']) ? substr($t['path'], 0, 4000) : '';

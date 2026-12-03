@@ -34,7 +34,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const modes = await p.$$eval('#fbx-modes button', els => els.map(e => e.textContent.trim()));
   assert(modes.join('|') === 'Dashboard|Floating|Full screen', 'window buttons: ' + modes.join('|'));
   const keys = await p.$$eval('#fbx-keys button', els => els.map(e => e.textContent.trim()));
-  assert(keys.join('|') === 'F3 View|F4 Edit|F5 Copy|F6 Move|F7 New folder|F8 Delete|F2 Rename|F9 Info|Upload|Download', 'function keys: ' + keys.join('|'));
+  assert(keys.join('|') === 'F3 View|F4 Edit|F5 Copy|F6 Move|F7 New folder|F8 Delete|F2 Rename|Alt+Enter Properties|Upload|Download', 'function keys: ' + keys.join('|'));
   assert(await p.$$eval('#fbx-keys [data-cmd=upload] svg, #fbx-keys [data-cmd=download] svg', e => e.length) === 2, 'Upload and Download have icons');
 
   await openLoc('FbtShare');
@@ -242,7 +242,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await p.click('#fbx-grid .fbx-row .fbx-n span:text-is("notes.txt")', { button: 'right' });
   await p.waitForSelector('#fbx-ctx:not([hidden])');
   const menuItems = await p.$$eval('#fbx-ctx > *', els => els.map(e => e.classList.contains('fbx-sep') ? '-' : e.querySelector('span').textContent + '=' + e.querySelector('kbd').textContent));
-  assert(menuItems.join('|') === 'View=F3|Edit=F4|-|Cut=Ctrl+X|Copy=Ctrl+C|-|Copy to...=F5|Move to...=F6|-|Delete=F8|Rename=F2|-|Download=Ctrl+D|Download from a URL (wget)...=Shift+Download|Copy full path=Ctrl+Shift+C|-|Properties=F9', 'context menu: ' + menuItems.join('|'));
+  assert(menuItems.join('|') === 'View=F3|Edit=F4|-|Cut=Ctrl+X|Copy=Ctrl+C|-|Copy to...=F5|Move to...=F6|-|Delete=F8|Rename=F2|-|Download=Ctrl+D|Download from a URL (wget)...=Shift+Download|Copy full path=Ctrl+Shift+C|-|Properties=Alt+Enter', 'context menu: ' + menuItems.join('|'));
   assert(await p.$$eval('#fbx-ctx .fbx-mi', b => b.every(x => x.firstElementChild.tagName.toLowerCase() === 'svg' && getComputedStyle(x).borderBottomWidth === '0px')), 'an icon on every line, no lines inside a group');
   await p.click('#fbx-ctx [data-ctx=copyc]');
   assert(/notes\.txt" to copy/.test(await p.textContent('#fbx-sel')), 'Copy: on the clipboard (status bar)');
@@ -267,28 +267,36 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await p.dblclick('#fbx-grid .fbx-row .fbx-n span:text-is("Docs")');
   await waitList(() => /Docs/.test(document.querySelector('#fbx-path').textContent), 'Docs (again)');
 
-  // F9: file info, rights changed by number
+  // Alt+Enter: properties, rights changed by number
   await key('Backspace');
   await waitList(() => document.querySelector('#fbx-path').querySelectorAll('button').length === 1, 'up to FbtShare');
   await p.click('#fbx-grid .fbx-row .fbx-n span:text-is("readme.txt")');
-  await key('F9');
+  await key('Alt+Enter');
   await p.waitForSelector('#fbx-i-oct');
   const inf = await p.textContent('#fbx-modal .fbx-info');
-  assert(/21 B \(21 bytes\)/.test(inf) && /fbtadmin|root/.test(inf) && /\/mnt\/HD\/HD_a2\/FbtShare\/readme\.txt/.test(inf), 'F9: size, owner, real path');
+  assert(/21 B \(21 bytes\)/.test(inf) && /fbtadmin|root/.test(inf) && /\/mnt\/HD\/HD_a2\/FbtShare\/readme\.txt/.test(inf), 'Alt+Enter: size, owner, real path');
   assert((await p.inputValue('#fbx-i-oct')) === '0777' && (await p.textContent('#fbx-i-str')) === '-rwxrwxrwx', 'rights as text and number');
   await p.fill('#fbx-i-oct', '0640');
   assert((await p.textContent('#fbx-i-str')) === '-rw-r-----' && !(await p.isChecked('[data-bit="4"]')) && await p.isChecked('[data-bit="32"]'), 'typing the number updates the ticks');
   await p.click('#fbx-modal .fbx-pri');
   await p.waitForFunction(() => !document.querySelector('#fbx-modal.fbx-show'));
   await p.click('#fbx-grid .fbx-row .fbx-n span:text-is("Docs")');
-  await key('F9');
+  await key('Alt+Enter');
   await p.waitForSelector('#fbx-modal .fbx-info');
-  assert(/[4-9] files, 0 folders/.test(await p.textContent('#fbx-modal .fbx-info')), 'F9 on a folder: what is inside');
-  await key('Escape');
+  assert(/[4-9] files, 0 folders/.test(await p.textContent('#fbx-modal .fbx-info')), 'Alt+Enter on a folder: what is inside');
+  await key('Alt+Enter');
+  await p.waitForFunction(() => !document.querySelector('#fbx-modal.fbx-show'));
+  assert(await cur() === 'Docs', 'Alt+Enter again closes the properties');
 
   // settings: hide the Owner column, row height, font (saved per user)
   await p.click('#fbx-settings');
+  const pages = await p.$$eval('#fbx-modal [data-ft]', e => e.map(x => x.textContent));
+  assert(pages.join('|') === 'Columns|Style|Behaviour', 'settings pages: ' + pages.join('|'));
+  assert(await p.isDisabled('#fbx-modal .fbx-cols .fbx-dim input') && await p.isVisible('#fbx-s-hidden') && await p.isVisible('#fbx-s-ff'), 'Columns: Name and Ext fixed, hidden files, folders first');
+  assert(!/Alt\+Left|Tab switches/.test(await p.textContent('#fbx-modal')), 'no keys note in the settings');
   await p.uncheck('[data-col=owner]');
+  await p.click('#fbx-modal [data-ft=style]');
+  assert(await p.isVisible('#fbx-s-rows') && await p.isVisible('[data-th=cursor]') && await p.isHidden('[data-col=size]'), 'Style page shown, Columns hidden');
   await p.selectOption('#fbx-s-rows', 'large');
   await p.selectOption('#fbx-s-fsz', '16');
   assert((await p.$$eval('#fbx-s-ff2 option', o => o.length)) >= 1, 'font families offered');
@@ -301,15 +309,63 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const fsz = await p.$eval('#fbx-grid .fbx-row .fbx-n span', e => getComputedStyle(e).fontSize);
   assert(ico >= 29 && fsz === '16px', 'Large rows, 16 px font: icons grow too (' + ico + ' px)');
 
+  // colours (Style): Double Commander classic, file type colours over the text colour, then OFF
+  const rowCss = n => p.$eval('#fbx-grid .fbx-row .fbx-n span:text-is("' + n + '")', e => { const c = getComputedStyle(e), d = getComputedStyle(e.closest('.fbx-row > div')); return c.color + ' on ' + d.backgroundColor; });
+  await p.click('#fbx-settings');
+  await p.click('#fbx-modal [data-ft=style]');
+  await p.click('#fbx-modal [data-preset=dc]');
+  assert(await p.inputValue('[data-th=bg]') === '#000080' && !(await p.isChecked('[data-thb=frame]')), 'preset fills the colour fields');
+  assert(await p.$eval('#fbx-s-pv .fbx-tpvr', e => getComputedStyle(e).backgroundColor) === 'rgb(0, 255, 255)', 'preview: the cursor in the cursor colour');
+  await p.click('#fbx-modal .fbx-pri');
+  await p.waitForFunction(() => !document.querySelector('#fbx-modal.fbx-show'));
+  await p.click('#fbx-grid .fbx-row .fbx-n span:text-is("Docs")');
+  assert(await rowCss('Docs') === 'rgb(0, 0, 128) on rgb(0, 255, 255)', 'filled cursor: ' + await rowCss('Docs'));
+  assert(await rowCss('readme.txt') === 'rgb(123, 58, 168) on rgb(0, 0, 128)', 'file type colour over the text colour: ' + await rowCss('readme.txt'));
+  await key('Insert');
+  assert(/rgb\(255, 255, 0\)/.test(await rowCss('Docs')), 'a ticked row in the mark colour: ' + await rowCss('Docs'));
+  await key('ArrowUp'); await key('Insert'); await key('ArrowUp');
+  await p.click('#fbx-settings');
+  await p.click('#fbx-modal [data-ft=style]');
+  await p.click('#fbx-s-col [data-v="0"]');
+  await p.click('#fbx-modal .fbx-pri');
+  await p.waitForFunction(() => !document.querySelector('#fbx-modal.fbx-show'));
+  assert(await rowCss('readme.txt') === 'rgb(0, 255, 255) on rgb(0, 0, 128)', 'colours OFF: the text colour: ' + await rowCss('readme.txt'));
+  await p.click('#fbx-settings');
+  await p.click('#fbx-modal [data-ft=style]');
+  await p.click('#fbx-s-col [data-v="1"]');
+  await p.click('#fbx-modal [data-preset=def]');
+  await p.click('#fbx-modal .fbx-pri');
+  await p.waitForFunction(() => !document.querySelector('#fbx-modal.fbx-show'));
+  assert(await rowCss('readme.txt') === 'rgb(123, 58, 168) on rgb(255, 255, 255)', 'back to the File Browser colours: ' + await rowCss('readme.txt'));
+
   // window modes
   await p.click('#fbx-modes [data-mode=floating]');
   assert((await heads()).join('|') === 'Name|Ext|Size|Modified|Rights', 'Floating: the columns from the settings (Owner hidden)');
+  // right-click on the headers: the columns
+  await p.click('#fbx-grid .fbx-th >> nth=0', { button: 'right' });
+  const cm = await p.$$eval('#fbx-ctx > div', els => els.map(e => e.classList.contains('fbx-sep') ? '-' : e.textContent.trim() + (e.classList.contains('fbx-dis') ? '(off)' : '')));
+  assert(cm.join('|') === '✓Name(off)|✓Ext(off)|-|✓Size|✓Modified|Owner|✓Rights|-|Panel settings...', 'header menu: ' + cm.join('|'));
+  await p.click('#fbx-ctx [data-ctx=col-size]');
+  assert((await heads()).join('|') === 'Name|Ext|Modified|Rights', 'Size hidden from the header menu');
+  await p.click('#fbx-grid .fbx-th >> nth=0', { button: 'right' });
+  await p.click('#fbx-ctx [data-ctx=col-size]');
+  assert((await heads()).join('|') === 'Name|Ext|Size|Modified|Rights', 'Size back');
+  await p.click('#fbx-grid .fbx-th >> nth=0', { button: 'right' });
+  await p.click('#fbx-ctx [data-ctx=settings]');
+  await p.waitForSelector('#fbx-modal.fbx-show [data-ft=cols]');
+  await p.dblclick('body', { position: { x: 3, y: 3 } });
+  assert(!(await p.$eval('#fbx', e => e.classList.contains('fbx-docked'))), 'a double-click outside does nothing while a window is open');
+  await key('Escape');
+  await p.waitForFunction(() => !document.querySelector('#fbx-modal.fbx-show'));
   const r1 = await p.$eval('#fbx', e => { const r = e.getBoundingClientRect(); return { pos: getComputedStyle(e).position, x: r.x, w: r.width }; });
   assert(r1.pos === 'fixed' && r1.w > 400, 'Floating: a window of its own');
   await p.mouse.move(r1.x + 300, (await p.$eval('#fbx-head', e => e.getBoundingClientRect().y)) + 15);
   await p.mouse.down(); await p.mouse.move(r1.x + 400, 80, { steps: 5 }); await p.mouse.up();
   const r2 = await p.$eval('#fbx', e => e.getBoundingClientRect().x);
   assert(Math.abs(r2 - (r1.x + 100)) < 3, 'Floating: dragged by its title');
+  const out = await p.$eval('#fbx', e => { const r = e.getBoundingClientRect(); return r.right + 8 < innerWidth ? { x: innerWidth - 4, y: innerHeight - 4 } : { x: 4, y: innerHeight - 4 }; });
+  await p.mouse.dblclick(out.x, out.y);
+  assert(await p.$eval('#fbx', e => e.classList.contains('fbx-docked')), 'a double-click outside the floating window puts it back into the dashboard');
   await p.click('#fbx-modes [data-mode=full]');
   const full = await p.$eval('#fbx', e => { const r = e.getBoundingClientRect(); return r.width === innerWidth && r.height === innerHeight; });
   assert(full, 'Full screen fills the window');
@@ -519,6 +575,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   // one click opens folders (setting)
   await p.click('#fbx-settings');
+  await p.click('#fbx-modal [data-ft=beh]');
   await p.check('#fbx-s-one');
   await p.click('#fbx-modal .fbx-pri');
   assert(await p.$eval('#fbx-grid .fbx-row.fbx-dir .fbx-n span', e => getComputedStyle(e).color) === 'rgb(0, 103, 166)', 'one click: folder names look like links');
