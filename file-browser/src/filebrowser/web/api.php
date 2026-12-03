@@ -88,7 +88,8 @@ if ($action === 'whoami') {
     }
     fb_reply(array('ok' => true, 'user' => $user, 'real' => $real, 'admin' => fb_user_is_admin($user), 'realAdmin' => $realAdmin,
         'how' => $how, 'version' => FB_VERSION, 'settings' => fb_settings($real), 'locations' => $locs, 'users' => $users,
-        'owners' => fb_user_is_admin($user) ? fb_owner_choices() : array(), 'maxPiece' => fb_max_piece()));
+        'owners' => fb_user_is_admin($user) ? fb_owner_choices() : array(), 'maxPiece' => fb_max_piece(),
+        'missing' => $realAdmin ? fb_missing_functions() : array()));
 }
 
 if ($real === '') fb_fail('Your sign-in has expired. Please sign in again.', 401);
@@ -172,7 +173,7 @@ switch ($action) {
 
     case 'upload_chunk':
         $id = isset($_GET['id']) ? (string)$_GET['id'] : '';
-        $off = isset($_GET['offset']) && ctype_digit((string)$_GET['offset']) ? (int)$_GET['offset'] : -1;
+        $off = isset($_GET['offset']) && preg_match('/^[0-9]{1,18}$/', (string)$_GET['offset']) ? (int)$_GET['offset'] : -1;
         if (isset($_FILES['chunk'])) {
             $f = $_FILES['chunk'];
             if (!isset($f['error']) || $f['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($f['tmp_name'])) {

@@ -314,8 +314,15 @@ exit($fails ? 1 : 0);
 EOF
 
 export APP V R FB_ROOT="$R" FB_NAS_PROG="$T/np" FB_JOB_SYNC=1
+# like the NAS's PHP, which is built without fnmatch(); the ctype extension may be missing too
+NASPHP="-d disable_functions=fnmatch,ctype_digit,ctype_alpha,ctype_alnum,mb_strlen,iconv"
 echo "server side (lib.php, job.php)"
-php "$T/t.php"; RC=$?
+php $NASPHP "$T/t.php"; RC=$?
+HERE_FB=$(cd "$(dirname "$0")/.." && pwd)
+php "$HERE_FB/test/functions.php" "$HERE_FB/src/filebrowser/web" | tr ' ' '\n' | grep -v -x -e opcache_invalidate -e posix_geteuid -e function_exists > "$T/scan.txt"
+php -r 'require getenv("APP") . "/web/lib.php"; echo implode("\n", fb_needed_functions()), "\n";' > "$T/list.txt"
+if diff "$T/scan.txt" "$T/list.txt" > "$T/fdiff.txt"; then echo "  ok    fb_needed_functions() lists every PHP function the app calls"
+else echo "  FAIL  fb_needed_functions() differs from what the app calls:"; cat "$T/fdiff.txt"; RC=1; fi
 
 echo "downloads as tar (dl.php)"
 cat > "$T/dl.php" <<'EOF'
@@ -329,11 +336,11 @@ mkdir -p "$T/x1" "$T/x2"
 longname=$(printf 'n%.0s' {1..120})
 mkdir -p "$V/Public/Docs/$longname"
 echo long > "$V/Public/Docs/$longname/f.txt"
-U=fbtest php "$T/dl.php" s:Public "" Docs .wdmc readme.txt > "$T/a.tar" 2>/dev/null
-U=fbtest php "$T/dl.php" s:Public "" Docs readme.txt > "$T/b.tar"
+U=fbtest php $NASPHP "$T/dl.php" s:Public "" Docs .wdmc readme.txt > "$T/a.tar" 2>/dev/null
+U=fbtest php $NASPHP "$T/dl.php" s:Public "" Docs readme.txt > "$T/b.tar"
 mkdir -p "$V/Public/Docs/.wdmc"; echo x > "$V/Public/Docs/.wdmc/thumb"
-U=fbtest php "$T/dl.php" s:Public "" Docs readme.txt > "$T/c.tar"
-U=yonevelt php "$T/dl.php" s:Public "" Docs > "$T/d.tar"
+U=fbtest php $NASPHP "$T/dl.php" s:Public "" Docs readme.txt > "$T/c.tar"
+U=yonevelt php $NASPHP "$T/dl.php" s:Public "" Docs > "$T/d.tar"
 check() { if eval "$2"; then echo "  ok    $1"; else echo "  FAIL  $1"; RC=1; fi; }
 check "hidden folder named: refused" "! tar -tf '$T/a.tar' >/dev/null 2>&1"
 check "tar readable by GNU tar, long names" "tar -xf '$T/b.tar' -C '$T/x1' && cmp -s '$T/x1/Docs/big.bin' '$V/Public/Docs/big.bin' && [ \"\$(cat '$T/x1/Docs/$longname/f.txt')\" = long ]"

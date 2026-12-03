@@ -1388,6 +1388,11 @@ var FBX = (function () {
             if (!r.user) { showSignIn(''); return; }
             S.me = r; S.set = r.settings; S.locs = r.locations;
             if (r.maxPiece) S.chunk = Math.min(S.chunk, r.maxPiece);
+            if (r.missing && r.missing.length && !S.warned) {
+                S.warned = true;
+                alertBox('PHP on this NAS', 'This NAS\'s PHP does not have these functions, which the File Browser uses: ' + r.missing.join(', ') +
+                    '.\nWhat needs them will not work. Please tell the developer.');
+            }
             $('fbx').style.display = '';
             if (!S.bound) { bind(); S.bound = true; }
             drawUser();

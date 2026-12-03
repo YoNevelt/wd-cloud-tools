@@ -84,7 +84,7 @@ check "installed into Nas_Prog" '[ -f "$APP/web/lib.php" ] && [ ! -e /tmp/fb-pkg
 sh "$APP/init.sh" "$APP"
 check "page linked" '[ "$(readlink /var/www/apps/filebrowser)" = "$APP/web" ]'
 
-php -d session.save_path="$S" -d upload_max_filesize=0 -d post_max_size=0 -S "127.0.0.1:$PORT" -t /var/www > /tmp/fb-www.log 2>&1 & WWW=$!
+php -d session.save_path="$S" -d upload_max_filesize=0 -d post_max_size=0 -d disable_functions=fnmatch,ctype_digit -S "127.0.0.1:$PORT" -t /var/www > /tmp/fb-www.log 2>&1 & WWW=$!
 sleep 1
 B="http://127.0.0.1:$PORT"
 J=/tmp/fb-cookies

@@ -428,10 +428,30 @@ function fb_veto_patterns()
     return $c;
 }
 
+// shell-style wildcards (* ? [abc] [!abc]), case-insensitive, as Samba matches "veto files".
+// Not fnmatch(): the NAS's PHP is built without it.
+function fb_wildcard($pat, $name)
+{
+    $re = '';
+    for ($i = 0, $n = strlen($pat); $i < $n; $i++) {
+        $c = $pat[$i];
+        if ($c === '*') $re .= '.*';
+        elseif ($c === '?') $re .= '.';
+        elseif ($c === '[' && $i + 2 < $n && ($j = strpos($pat, ']', $i + 2)) !== false) {
+            $set = substr($pat, $i + 1, $j - $i - 1);
+            $neg = $set !== '' && ($set[0] === '!' || $set[0] === '^');
+            if ($neg) $set = substr($set, 1);
+            $re .= '[' . ($neg ? '^' : '') . str_replace(array('\\', ']', '/'), array('\\\\', '\\]', '\\/'), $set) . ']';
+            $i = $j;
+        } else $re .= preg_quote($c, '/');
+    }
+    return (bool)@preg_match('/^' . $re . '$/is', $name);
+}
+
 function fb_is_vetoed($name)
 {
     foreach (fb_veto_patterns() as $pat) {
-        if (fnmatch($pat, $name, FNM_CASEFOLD) || strcasecmp($pat, $name) === 0) return true;
+        if (strcasecmp($pat, $name) === 0 || fb_wildcard($pat, $name)) return true;
     }
     return false;
 }
@@ -1094,6 +1114,7 @@ function fb_job_start($user, $in, &$error)
         }
     }
     $policy = isset($in['policy']) && in_array($in['policy'], array('overwrite', 'skip', 'rename'), true) ? $in['policy'] : 'skip';
+    if (!fb_can_exec()) { $error = 'This NAS\'s PHP is not allowed to start programs (exec), so copy, move and delete cannot run.'; return null; }
     $p = fb_paths();
     fb_mkdir_private($p['data']);
     fb_mkdir_private($p['jobs']);
@@ -1108,11 +1129,46 @@ function fb_job_start($user, $in, &$error)
     return $job;
 }
 
+// PHP functions the app calls (test/functions.php lists them; test.sh checks this list is complete).
+// The NAS's PHP is built without some (fnmatch), so the page warns administrators about any that are missing.
+function fb_needed_functions()
+{
+    return preg_split('/\s+/', trim('array_keys array_map array_merge array_pop array_replace_recursive array_unique array_unshift array_values  '
+        . 'basename bin2hex ceil chgrp chmod chown chr clearstatcache closedir connection_aborted count crypt decoct  '
+        . 'define defined dirname disk_free_space disk_total_space error_get_last escapeshellarg exec explode fclose feof  '
+        . 'file file_exists file_get_contents file_put_contents filemtime filesize floor flush fopen fread fseek fwrite  '
+        . 'getenv gethostname getmypid glob gmdate hash hash_equals header headers_sent htmlspecialchars  '
+        . 'http_response_code ignore_user_abort implode in_array ini_get ini_set is_array is_dir is_executable is_file  '
+        . 'is_int is_link is_scalar is_string is_uploaded_file json_decode json_encode lchgrp lchown lstat ltrim max  '
+        . 'microtime min mkdir mt_rand natcasesort ob_end_flush ob_get_level octdec opendir ord parse_url pathinfo pow  '
+        . 'preg_match preg_match_all preg_quote preg_replace preg_split random_bytes rawurlencode readdir readlink realpath  '
+        . 'register_shutdown_function rename rmdir round rtrim scandir session_name session_start session_status  '
+        . 'set_time_limit setcookie sleep sort stat str_ireplace str_pad str_repeat str_replace strcasecmp  '
+        . 'stream_copy_to_stream strlen strpos strrpos strtolower substr substr_replace symlink time touch trim ucfirst  '
+        . 'uksort unlink usort'));
+}
+
+function fb_missing_functions()
+{
+    $off = array_map('trim', explode(',', strtolower((string)ini_get('disable_functions'))));
+    $m = array();
+    foreach (fb_needed_functions() as $f) if (!function_exists($f) || in_array($f, $off, true)) $m[] = $f;
+    return $m;
+}
+
+// can PHP start programs here (exec, not in disable_functions)?
+function fb_can_exec()
+{
+    if (!function_exists('exec')) return false;
+    $off = array_map('trim', explode(',', strtolower((string)ini_get('disable_functions'))));
+    return !in_array('exec', $off, true);
+}
+
 function fb_job_spawn($id)
 {
     $php = 'php';
-    foreach (array('/usr/bin/php', '/usr/local/bin/php') as $c) {
-        if (is_executable($c)) { $php = $c; break; }
+    foreach (array(PHP_BINDIR . '/php', '/usr/bin/php', '/usr/local/bin/php', '/usr/sbin/php') as $c) {
+        if (@is_executable($c)) { $php = $c; break; }
     }
     $cmd = escapeshellarg($php) . ' -f ' . escapeshellarg(__DIR__ . '/job.php') . ' ' . escapeshellarg($id);
     if (fb_test_env('FB_JOB_SYNC') !== false) { exec($cmd); return; }
