@@ -5,7 +5,7 @@
 ini_set('display_errors', '0');
 require __DIR__ . '/lib.php';
 // PHP may still have older copies of these files in its cache right after an update: then drop them
-if (!defined('FB_BUILD') || FB_BUILD !== 14) {
+if (!defined('FB_BUILD') || FB_BUILD !== 15) {
     if (function_exists('opcache_invalidate')) foreach (glob(__DIR__ . '/*.php') ?: array() as $f) @opcache_invalidate($f, true);
     header('Cache-Control: no-store');
     echo '<div style="font:14px Arial;padding:20px">The File Browser was just updated. Please reload the page.</div>';
@@ -254,7 +254,7 @@ if (!$fragment) {
 #fbx-modal .fbx-fpage.fbx-off { visibility: hidden; }
 #fbx-modal .fbx-fpage.fbx-resp { height: 0; min-height: 100%; }
 /* Find: Conditions in two columns of frames */
-#fbx-modal .fbx-fcols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 0 16px; align-items: start; }
+#fbx-modal .fbx-fcols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 0 16px; align-items: stretch; }
 #fbx-modal .fbx-fcol { display: flex; flex-direction: column; min-width: 0; }
 #fbx-modal .fbx-chk2 { display: grid; grid-template-columns: var(--c2w, max-content) max-content; gap: 4px 20px; }
 #fbx-modal .fbx-chk2 > label { white-space: nowrap; }
@@ -268,7 +268,13 @@ if (!$fragment) {
 #fbx-modal .fbx-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
 #fbx-modal .fbx-pair3 { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; gap: 6px; align-items: center; }
 #fbx-modal .fbx-pair input, #fbx-modal .fbx-pair select, #fbx-modal .fbx-pair3 input, #fbx-modal .fbx-pair3 select { width: 100%; min-width: 0; }
-#fbx-modal .fbx-field > .fbx-top { align-self: start; padding-top: 4px; }
+/* Find › Properties › Rights: "Rights" in the label column, on the line of Read / Write / Execute; the boxes under the fields */
+#fbx-modal .fbx-rrow { grid-column: 1 / -1; }
+#fbx-modal #ff-rwx th:first-child { width: 150px; padding: 3px 0; }
+#fbx-modal #ff-rwx td:first-child { padding-left: 16px; }
+#fbx-modal #ff-rwx + .fbx-hint { padding-left: 150px; }
+/* the Properties frame as tall as the three frames beside it */
+#fbx-modal .fbx-fcol > .fbx-box:only-child { flex: 1; }
 /* a tick box with its text is clickable only as wide as it is, not across the window */
 #fbx-modal label:has(> input[type=checkbox]), #fbx-modal label:has(> input[type=radio]) { width: fit-content; max-width: 100%; align-self: flex-start; justify-self: start; }
 /* the folder chooser */
@@ -2419,7 +2425,7 @@ var FBX = (function () {
         // rights as in Properties, each box with three states: any (a dash), set (ticked), not set (empty)
         var rightsBoxes = function (pat) {
             var who = ['Owner', 'Group', 'Others'], letters = 'rwxrwxrwx';
-            return '<table class="fbx-rwx" id="ff-rwx"><tr><th></th><th>Read</th><th>Write</th><th>Execute</th></tr>' + who.map(function (w, r) {
+            return '<table class="fbx-rwx" id="ff-rwx"><tr><th>Rights</th><th>Read</th><th>Write</th><th>Execute</th></tr>' + who.map(function (w, r) {
                 return '<tr><td>' + w + '</td>' + [0, 1, 2].map(function (c) {
                     var i = r * 3 + c, ch = (pat || '').charAt(i + 1), st = ch === letters.charAt(i) ? 'y' : ch === '-' ? 'n' : '?';
                     return '<td><input type="checkbox" data-rb="' + i + '" data-st="' + st + '"' + (st === 'y' ? ' checked' : '') + ' aria-label="' + w + ' ' + ['read', 'write', 'execute'][c] + '"></td>';
@@ -2452,7 +2458,7 @@ var FBX = (function () {
                 '<span>File size from</span><div class="fbx-pair3"><input type="number" id="ff-smin" min="0" step="any" value="' + esc(f.smin) + '"><span>to</span>' +
                     '<input type="number" id="ff-smax" min="0" step="any" value="' + esc(f.smax) + '"><select id="ff-su">' + sizes.map(function (u) { return opt(u[0], f.sU, u[1]); }).join('') + '</select></div>' +
                 '<span>Owner</span><select id="ff-owner">' + opt('', f.owner, 'any') + ownerNames(f.owner).map(function (u) { return opt(u, f.owner, u); }).join('') + '</select>' +
-                '<span class="fbx-top">Rights</span><div>' + rightsBoxes(f.rights) + '</div></div>' +
+                '<div class="fbx-rrow">' + rightsBoxes(f.rights) + '</div></div>' +
                 '<div class="fbx-hint">Empty fields are not used. A file size only finds files.</div>') +
             '</div></div>' +
             '<div class="fbx-hint">Masks: * any characters, ? one character, several separated by ; (for example *.jpg;*.png). Names are matched without case. ' +
