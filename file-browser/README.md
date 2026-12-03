@@ -20,7 +20,7 @@ other users here as well, and nobody can leave a share by a `..` path or a link 
 
 ## Install
 
-1. Download `MyCloudEX2Ultra_filebrowser_1.12.bin` (the newest version) from the [Releases](../../releases) page (or `dist/`).
+1. Download `MyCloudEX2Ultra_filebrowser_1.13.bin` (the newest version) from the [Releases](../../releases) page (or `dist/`).
 2. In the NAS dashboard: **Apps → Install an app manually** → choose the `.bin` file.
 3. Click **Configure**.
 
@@ -140,16 +140,19 @@ copies keep the rights and owner of the original (like `cp -p`). Devices, pipes 
 Like Double Commander's, with two pages:
 
 * **Conditions**, in frames:
-  * **Folders** - where to start: **Current path** (the panel's folder), or a location's top, or any folder
-    chosen with **Browse...** (a folder chooser: double-click or Enter opens a folder, Backspace goes up);
+  * **Folders** - where to start: the panel's folder, or any folder chosen with **Browse...** (a folder chooser:
+    a location, **Current path** to go back, double-click or Enter opens a folder, Backspace goes up);
     how deep (all, the current folder only, or 1-10 levels), subfolders to leave out, follow links to folders.
   * **Files** - the file mask (`*.jpg;*.png`; *Search for part of the file name* finds `notes` in
     `my notes.txt`; or a regular expression) and files to leave out.
   * **Find text** - text in the files, or files *not* containing it, case sensitive or not, as a regular
     expression, or as hexadecimal bytes (`4D 5A 90 00`).
   * **Properties** - files and / or folders, modified between two dates, not older than so many minutes /
-    hours / days / weeks / months / years, the file size between two values, the rights (`?rwx??????`,
-    `?` = any) and the owner.
+    hours / days / weeks / months / years, the file size between two values, the owner (from a list), and the
+    rights as in Properties - each box *any* (a dash), *set* (ticked) or *not set* (empty), a click goes round.
+    With *Regular expression* ticked for the mask, `*` and `?` are not wildcards: `\.conf$` finds names
+    ending in `.conf`.
+* **Copy paths** and **Go to file** show on the Results page, **Stop** only while a search runs.
 * **Results** - shown once something is found, and opened by itself when the search is finished (if nothing
   matches, the line at the bottom says so): the files found (up to 10 000) with their folder, size and date -
   sortable, with ticks.

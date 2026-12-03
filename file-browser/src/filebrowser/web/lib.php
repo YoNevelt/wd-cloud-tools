@@ -12,8 +12,8 @@
 // The web server runs PHP as root, so every path is checked here: it must stay inside the location after
 // resolving links. New files and folders are given to the signed-in user, as Samba does.
 
-define('FB_VERSION', '1.12');
-define('FB_BUILD', 12);                 // the same number in api.php, dl.php and index.php: all files from one package
+define('FB_VERSION', '1.13');
+define('FB_BUILD', 13);                 // the same number in api.php, dl.php and index.php: all files from one package
 define('FB_NAME', 'File Browser');
 define('FB_PKG', 'filebrowser');
 define('FB_ADMIN_GROUP', 'administrators');
@@ -1483,7 +1483,7 @@ function fb_search_start($user, $in, &$error)
         'smin' => (float)$g('smin', '-1'), 'smax' => (float)$g('smax', '-1'),
         'rights' => substr($g('rights'), 0, 10), 'owner' => substr($g('owner'), 0, 64),
     );
-    if ($q['re'] && @preg_match('/' . str_replace('/', '\\/', $q['mask']) . '/i', '') === false) { $error = 'The file mask is not a valid regular expression.'; return null; }
+    if ($q['re'] && @preg_match('/' . str_replace('/', '\\/', $q['mask']) . '/i', '') === false) { $error = 'The file mask is not a valid regular expression. "Regular expression" is ticked for the mask, so * and ? are not wildcards there: .*\\.conf$ (or \\.conf$) finds names ending in .conf - or untick it to use *.conf.'; return null; }
     if ($q['text'] !== '' && $q['hex']) {
         $h = preg_replace('/[\s:,-]/', '', $q['text']);
         if ($h === '' || !preg_match('/^([0-9a-fA-F]{2})+$/', $h)) { $error = 'Hexadecimal text is pairs of digits 0-9 and a-f, like 4D 5A 90 00.'; return null; }

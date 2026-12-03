@@ -5,7 +5,7 @@
 ini_set('display_errors', '0');
 require __DIR__ . '/lib.php';
 // PHP may still have older copies of these files in its cache right after an update: then drop them
-if (!defined('FB_BUILD') || FB_BUILD !== 12) {
+if (!defined('FB_BUILD') || FB_BUILD !== 13) {
     if (function_exists('opcache_invalidate')) foreach (glob(__DIR__ . '/*.php') ?: array() as $f) @opcache_invalidate($f, true);
     header('Cache-Control: no-store');
     echo '<div style="font:14px Arial;padding:20px">The File Browser was just updated. Please reload the page.</div>';
@@ -184,7 +184,7 @@ if (!$fragment) {
 #fbx-modal .fbx-dlg { background: #fff; border: 1px solid #9fb0bb; border-radius: 4px; box-shadow: 0 12px 40px rgba(20, 40, 55, .3); width: min(560px, 94vw); max-height: 90vh; display: flex; flex-direction: column; }
 #fbx-modal .fbx-dlg.fbx-wide { width: min(1100px, 96vw); height: 90vh; }
 #fbx-modal .fbx-dlg.fbx-mid { width: min(760px, 96vw); }
-#fbx-modal .fbx-dlg.fbx-find { width: min(1000px, 96vw); max-height: 94vh; }
+#fbx-modal .fbx-dlg.fbx-find { width: min(1100px, 96vw); max-height: 94vh; }
 #fbx-modal .fbx-dh { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid #dde3e7; }
 #fbx-modal .fbx-dh h2 { margin: 0; font-size: 17px; font-weight: 400; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #fbx-modal .fbx-db { padding: 14px 16px; overflow: auto; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
@@ -234,11 +234,17 @@ if (!$fragment) {
 #fbx-modal .fbx-fpage.fbx-off { visibility: hidden; }
 #fbx-modal .fbx-fpage.fbx-resp { height: 0; min-height: 100%; }
 /* Find: Conditions in two columns of frames */
-#fbx-modal .fbx-fcols { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 0 16px; align-items: start; }
+#fbx-modal .fbx-fcols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 0 16px; align-items: start; }
 #fbx-modal .fbx-fcol { display: flex; flex-direction: column; min-width: 0; }
-#fbx-modal .fbx-chk2 { display: grid; grid-template-columns: repeat(2, max-content); gap: 4px 24px; }
+#fbx-modal .fbx-chk2 { display: grid; grid-template-columns: 230px max-content; gap: 4px 12px; }
 #fbx-modal .fbx-box .fbx-field { grid-template-columns: max-content minmax(0, 1fr); }
-#fbx-modal .fbx-fcols .fbx-field { grid-template-columns: 128px minmax(0, 1fr); }
+#fbx-modal .fbx-fcols .fbx-field { grid-template-columns: 140px minmax(0, 1fr); }
+#fbx-modal .fbx-fcols .fbx-field > input, #fbx-modal .fbx-fcols .fbx-field > select { width: 100%; justify-self: stretch; }
+#fbx-modal .fbx-fcols .fbx-field > span > label { white-space: nowrap; }
+#fbx-modal .fbx-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
+#fbx-modal .fbx-pair3 { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; gap: 6px; align-items: center; }
+#fbx-modal .fbx-pair input, #fbx-modal .fbx-pair select, #fbx-modal .fbx-pair3 input, #fbx-modal .fbx-pair3 select { width: 100%; min-width: 0; }
+#fbx-modal .fbx-field > .fbx-top { align-self: start; padding-top: 4px; }
 /* a tick box with its text is clickable only as wide as it is, not across the window */
 #fbx-modal label:has(> input[type=checkbox]), #fbx-modal label:has(> input[type=radio]) { width: fit-content; max-width: 100%; align-self: flex-start; justify-self: start; }
 /* the folder chooser */
@@ -1276,11 +1282,12 @@ var FBX = (function () {
     }
     // choose a folder of a location: double-click (or Enter) opens one, Backspace goes up; Choose takes the
     // highlighted folder, or the open one when none is highlighted
-    function folderPicker(locId, path) {
+    function folderPicker(locId, path, home) {
         return new Promise(function (done) {
             var cur = { loc: locId, path: path || '' }, dirs = [], sel = -1, sort = 1, out = null;
             var d = modal({ title: 'Choose a folder', size: 'mid', enter: false,
-                body: '<div class="fbx-field"><span>Location</span><select id="fp-loc" style="justify-self:start">' + S.locs.map(function (l) { return '<option value="' + esc(l.id) + '"' + (l.id === cur.loc ? ' selected' : '') + '>' + esc(l.label) + '</option>'; }).join('') + '</select></div>' +
+                body: '<div class="fbx-field"><span>Location</span><div class="fbx-row2"><select id="fp-loc">' + S.locs.map(function (l) { return '<option value="' + esc(l.id) + '"' + (l.id === cur.loc ? ' selected' : '') + '>' + esc(l.label) + '</option>'; }).join('') + '</select>' +
+                    (home ? '<button type="button" class="fbx-btn" id="fp-home" title="' + esc(placeLabel(home.loc, home.path)) + '">Current path</button>' : '') + '</div></div>' +
                     '<div class="fbx-fpath" id="fp-path"></div><div class="fbx-flist" id="fp-list" tabindex="0" role="listbox"></div><div class="fbx-hint" id="fp-sel"></div>',
                 buttons: [{ label: 'Cancel', value: null }, { label: 'Choose', cls: 'fbx-pri', action: function () { out = chosen(); } }],
                 onKey: function (e) {
@@ -1297,6 +1304,7 @@ var FBX = (function () {
                     mark();
                 },
                 onClick: function (e) {
+                    if (e.target.id === 'fp-home') { load(home); return; }
                     var h = e.target.closest('[data-fpsort]');
                     if (h) {
                         var b = cur.path ? 1 : 0, name = sel >= b ? dirs[sel - b] : null;
@@ -2327,33 +2335,50 @@ var FBX = (function () {
         var depths = [['-1', 'all (unlimited depth)'], ['0', 'current folder only']];
         for (var n = 1; n <= 10; n++) depths.push([String(n), n + ' level' + (n > 1 ? 's' : '')]);
         var box = function (title, body, cls) { return '<div class="fbx-box' + (cls ? ' ' + cls : '') + '"><div class="fbx-boxt">' + title + '</div>' + body + '</div>'; };
+        // the owners to choose from: administrators get the NAS users; others the names they can see around them
+        var ownerNames = function (cur) {
+            var seen = {}, out = [];
+            var add = function (u) { if (u && !seen[u]) { seen[u] = 1; out.push(u); } };
+            if (S.me.admin && S.me.owners) S.me.owners.forEach(add);
+            else { add(S.me.user); add('root'); (S.items || []).forEach(function (it) { add(it.o); }); }
+            add('nobody'); add(cur);
+            return out;
+        };
+        // rights as in Properties, each box with three states: any (a dash), set (ticked), not set (empty)
+        var rightsBoxes = function (pat) {
+            var who = ['Owner', 'Group', 'Others'], letters = 'rwxrwxrwx';
+            return '<table class="fbx-rwx" id="ff-rwx"><tr><th></th><th>Read</th><th>Write</th><th>Execute</th></tr>' + who.map(function (w, r) {
+                return '<tr><td>' + w + '</td>' + [0, 1, 2].map(function (c) {
+                    var i = r * 3 + c, ch = (pat || '').charAt(i + 1), st = ch === letters.charAt(i) ? 'y' : ch === '-' ? 'n' : '?';
+                    return '<td><input type="checkbox" data-rb="' + i + '" data-st="' + st + '"' + (st === 'y' ? ' checked' : '') + ' aria-label="' + w + ' ' + ['read', 'write', 'execute'][c] + '"></td>';
+                }).join('') + '</tr>';
+            }).join('') + '</table><div class="fbx-hint">Click a box: any (–), set (✓), not set (empty).</div>';
+        };
         var here = { loc: where.loc, path: where.path };              // "Current path": the panel's folder when Find was opened
         var units = [['60', 'minutes'], ['3600', 'hours'], ['86400', 'days'], ['604800', 'weeks'], ['2592000', 'months'], ['31536000', 'years']];
         var sizes = [['1', 'bytes'], ['1024', 'KB'], ['1048576', 'MB'], ['1073741824', 'GB']];
         var cond = '<div data-fp="std" class="fbx-fpage"><div class="fbx-fcols"><div class="fbx-fcol">' +
             box('Folders', '<div class="fbx-field">' +
-                '<span>Start in</span><select id="ff-loc" style="justify-self:start">' + opt('.cur', '.cur', 'Current path (' + placeLabel(here.loc, here.path) + ')') +
-                    S.locs.map(function (l) { return opt(l.id, '', l.label); }).join('') + '</select>' +
-                '<span>Folder</span><div class="fbx-row2"><input type="text" id="ff-path" readonly style="flex:1" value="' + esc(placeLabel(here.loc, here.path)) + '" title="Browse... chooses the folder">' +
+                '<span>Start in</span><div class="fbx-row2"><input type="text" id="ff-path" readonly style="flex:1" value="' + esc(placeLabel(here.loc, here.path)) + '" title="The current path - Browse... chooses another folder">' +
                     '<button type="button" class="fbx-btn" id="ff-browse">Browse...</button></div>' +
-                '<span>Search subfolders</span><select id="ff-depth" style="justify-self:start">' + depths.map(function (d) { return opt(d[0], f.depth, d[1]); }).join('') + '</select>' +
-                '<span>Exclude subfolders</span><input type="text" id="ff-xdirs" value="' + esc(f.xdirs) + '" placeholder="for example: .git;node_modules" spellcheck="false"></div>' +
-                chk('ff-links', f.links, 'Follow links to folders')) +
+                '<span>Search subfolders</span><select id="ff-depth">' + depths.map(function (d) { return opt(d[0], f.depth, d[1]); }).join('') + '</select>' +
+                '<span>Exclude subfolders</span><input type="text" id="ff-xdirs" value="' + esc(f.xdirs) + '" placeholder="for example: .git;node_modules" spellcheck="false">' +
+                '<span></span>' + chk('ff-links', f.links, 'Follow links to folders') + '</div>') +
             box('Files', '<div class="fbx-field"><span>File mask</span><input type="text" id="ff-mask" value="' + esc(f.mask) + '" spellcheck="false" autofocus>' +
-                '<span>Exclude files</span><input type="text" id="ff-xfiles" value="' + esc(f.xfiles) + '" placeholder="for example: *.tmp;*.bak" spellcheck="false"></div>' +
-                '<div class="fbx-chk2">' + chk('ff-part', f.part, 'Search for part of the file name') + chk('ff-re', f.re, 'Regular expression') + '</div>') +
-            box('Find text', '<div class="fbx-row2">' + chk('ff-ton', f.tOn, 'Find text in file') + '<input type="text" id="ff-text" value="' + esc(f.text) + '" spellcheck="false" style="flex:1"></div>' +
-                '<div class="fbx-chk2">' + chk('ff-notc', f.notc, 'Find files NOT containing the text') + chk('ff-cs', f.cs, 'Case sensitive') +
-                chk('ff-tre', f.tre, 'Regular expression') + chk('ff-hex', f.hex, 'Hexadecimal') + '</div>') +
+                '<span></span><div class="fbx-chk2">' + chk('ff-part', f.part, 'Search for part of the file name') + chk('ff-re', f.re, 'Regular expression') + '</div>' +
+                '<span>Exclude files</span><input type="text" id="ff-xfiles" value="' + esc(f.xfiles) + '" placeholder="for example: *.tmp;*.bak" spellcheck="false"></div>') +
+            box('Find text', '<div class="fbx-field"><span>' + chk('ff-ton', f.tOn, 'Find text in file') + '</span><input type="text" id="ff-text" value="' + esc(f.text) + '" spellcheck="false">' +
+                '<span></span><div class="fbx-chk2">' + chk('ff-notc', f.notc, 'Find files NOT containing the text') + chk('ff-cs', f.cs, 'Case sensitive') +
+                chk('ff-tre', f.tre, 'Regular expression') + chk('ff-hex', f.hex, 'Hexadecimal') + '</div></div>') +
             '</div><div class="fbx-fcol">' +
-            box('Properties', '<div class="fbx-field"><span>Find</span><select id="ff-type" style="justify-self:start">' + opt('both', f.type, 'files and folders') + opt('files', f.type, 'files only') + opt('dirs', f.type, 'folders only') + '</select>' +
-                '<span>Modified from</span><input type="datetime-local" id="ff-from" value="' + esc(f.from) + '" style="justify-self:start">' +
-                '<span>Modified to</span><input type="datetime-local" id="ff-to" value="' + esc(f.to) + '" style="justify-self:start">' +
-                '<span>Not older than</span><div style="display:flex;gap:6px"><input type="number" id="ff-agen" min="0" value="' + esc(f.ageN) + '" style="width:80px"><select id="ff-ageu">' + units.map(function (u) { return opt(u[0], f.ageU, u[1]); }).join('') + '</select></div>' +
-                '<span>File size from</span><div style="display:flex;gap:6px;align-items:center"><input type="number" id="ff-smin" min="0" step="any" value="' + esc(f.smin) + '" style="width:80px"> to ' +
-                    '<input type="number" id="ff-smax" min="0" step="any" value="' + esc(f.smax) + '" style="width:80px"><select id="ff-su">' + sizes.map(function (u) { return opt(u[0], f.sU, u[1]); }).join('') + '</select></div>' +
-                '<span>Rights</span><input type="text" id="ff-rights" value="' + esc(f.rights) + '" maxlength="10" placeholder="like ?rwx??????  (? = any)" class="fbx-mono" style="justify-self:start;width:180px">' +
-                '<span>Owner</span><input type="text" id="ff-owner" value="' + esc(f.owner) + '" placeholder="user name" style="justify-self:start;width:180px" spellcheck="false"></div>' +
+            box('Properties', '<div class="fbx-field fbx-props"><span>Find</span><select id="ff-type">' + opt('both', f.type, 'files and folders') + opt('files', f.type, 'files only') + opt('dirs', f.type, 'folders only') + '</select>' +
+                '<span>Modified from</span><input type="datetime-local" id="ff-from" value="' + esc(f.from) + '">' +
+                '<span>Modified to</span><input type="datetime-local" id="ff-to" value="' + esc(f.to) + '">' +
+                '<span>Not older than</span><div class="fbx-pair"><input type="number" id="ff-agen" min="0" value="' + esc(f.ageN) + '"><select id="ff-ageu">' + units.map(function (u) { return opt(u[0], f.ageU, u[1]); }).join('') + '</select></div>' +
+                '<span>File size from</span><div class="fbx-pair3"><input type="number" id="ff-smin" min="0" step="any" value="' + esc(f.smin) + '"><span>to</span>' +
+                    '<input type="number" id="ff-smax" min="0" step="any" value="' + esc(f.smax) + '"><select id="ff-su">' + sizes.map(function (u) { return opt(u[0], f.sU, u[1]); }).join('') + '</select></div>' +
+                '<span>Owner</span><select id="ff-owner">' + opt('', f.owner, 'any') + ownerNames(f.owner).map(function (u) { return opt(u, f.owner, u); }).join('') + '</select>' +
+                '<span class="fbx-top">Rights</span><div>' + rightsBoxes(f.rights) + '</div></div>' +
                 '<div class="fbx-hint">Empty fields are not used. A file size only finds files.</div>') +
             '</div></div>' +
             '<div class="fbx-hint">Masks: * any characters, ? one character, several separated by ; (for example *.jpg;*.png). Names are matched without case. ' +
@@ -2378,7 +2403,7 @@ var FBX = (function () {
                 var t = e.target.closest('[data-ft]');
                 if (t) showPage(t.getAttribute('data-ft'));
                 if (e.target.id === 'ff-browse') {
-                    folderPicker(pick.loc, pick.path).then(function (r) { if (r) setPick(r); });
+                    folderPicker(pick.loc, pick.path, here).then(function (r) { if (r) setPick(r); });
                     return;
                 }
                 var h = e.target.closest('[data-fsort]');
@@ -2399,22 +2424,48 @@ var FBX = (function () {
         var pick = { loc: here.loc, path: here.path };
         function setPick(p) {
             pick = { loc: p.loc, path: p.path };
-            d.el.querySelector('#ff-loc').value = p.loc === here.loc && p.path === here.path ? '.cur' : p.loc;
             d.el.querySelector('#ff-path').value = placeLabel(p.loc, p.path);
         }
-        d.el.querySelector('#ff-loc').addEventListener('change', function (e) { setPick(e.target.value === '.cur' ? here : { loc: e.target.value, path: '' }); });
         function showPage(k) {
             d.el.querySelectorAll('[data-ft]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-ft') === k)); });
             d.el.querySelectorAll('[data-fp]').forEach(function (p) { p.classList.toggle('fbx-off', p.getAttribute('data-fp') !== k); });
             if (k === 'res') d.el.querySelector('#ff-res').focus();
+            buttons();
+        }
+        // Copy paths and Go to file on the Results page; Stop only while a search runs
+        function buttons() {
+            var onRes = d.el.querySelector('[data-ft=res]').getAttribute('aria-pressed') === 'true';
+            d.el.querySelector('[data-b="1"]').hidden = !onRes;
+            d.el.querySelector('[data-b="2"]').hidden = !onRes;
+            d.el.querySelector('[data-b="3"]').hidden = !run;
         }
         function val(id) { return d.el.querySelector('#' + id).value; }
+        // the rights boxes as a pattern for the search: ?rwx?????? (? = any)
+        d.el.querySelectorAll('[data-rb]').forEach(function (b) { b.indeterminate = b.getAttribute('data-st') === '?'; });
+        d.el.querySelector('#ff-rwx').addEventListener('click', function (e) {
+            var b = e.target.closest('[data-rb]');
+            if (!b) return;
+            var st = { '?': 'y', y: 'n', n: '?' }[b.getAttribute('data-st')];
+            b.setAttribute('data-st', st);
+            b.checked = st === 'y';
+            b.indeterminate = st === '?';
+        });
+        buttons();
+        function rightsOf() {
+            var p = '?', letters = 'rwxrwxrwx', any = true;
+            d.el.querySelectorAll('[data-rb]').forEach(function (b) {
+                var st = b.getAttribute('data-st'), i = +b.getAttribute('data-rb');
+                p += st === 'y' ? letters.charAt(i) : st === 'n' ? '-' : '?';
+                if (st !== '?') any = false;
+            });
+            return any ? '' : p;
+        }
         function on(id) { return d.el.querySelector('#' + id).checked; }
         function form() {
             return { depth: val('ff-depth'), mask: val('ff-mask'), part: on('ff-part'), re: on('ff-re'), xdirs: val('ff-xdirs'), xfiles: val('ff-xfiles'), links: on('ff-links'),
                 tOn: on('ff-ton'), text: val('ff-text'), notc: on('ff-notc'), cs: on('ff-cs'), tre: on('ff-tre'), hex: on('ff-hex'),
                 type: val('ff-type'), from: val('ff-from'), to: val('ff-to'), ageN: val('ff-agen'), ageU: val('ff-ageu'), smin: val('ff-smin'), smax: val('ff-smax'), sU: val('ff-su'),
-                rights: val('ff-rights'), owner: val('ff-owner') };
+                rights: rightsOf(), owner: val('ff-owner') };
         }
         function startFind() {
             stop();
@@ -2432,6 +2483,7 @@ var FBX = (function () {
             api('search_start', q).then(function (r) {
                 if (!r.ok) { prog(''); return alertBox('Find files', r.error); }
                 run = { id: r.id, next: 0, loc: where.loc };
+                buttons();
                 poll();
             });
         }
@@ -2451,6 +2503,7 @@ var FBX = (function () {
                     (r.limit ? ' (the first 10 000 only)' : '') + (!done && r.current ? ' · ' + r.current : ''));
                 if (done && me.next >= r.found) {
                     run = null;
+                    buttons();
                     if (results.length) { if (r.state !== 'cancelled') showPage('res'); }       // finished: straight to the results
                     else if (r.state !== 'cancelled') prog('No match to the search parameters.');
                     return;
@@ -2462,6 +2515,7 @@ var FBX = (function () {
             clearTimeout(pollT);
             if (run) { api('job_cancel', { id: run.id }); prog('Stopped.'); }
             run = null;
+            if (d.el.querySelector('[data-b="3"]')) buttons();
         }
         function prog(t) { var p = d.el.querySelector('#ff-prog'); if (p) p.textContent = t; }
         function sortRes() {
