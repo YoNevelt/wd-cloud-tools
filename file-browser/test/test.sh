@@ -21,6 +21,7 @@ yonevelt:x:1001:2002::/home/yonevelt:/bin/sh
 fbtest:x:1007:2003::/home/fbtest:/bin/sh
 fbtest2:x:1008:2003::/home/fbtest2:/bin/sh
 nopass:x:1009:2003::/home/nopass:/bin/sh
+messagebus:x:501:501::/var/run/dbus:/bin/false
 EOF
 cat > "$R/etc/group" <<'EOF'
 root:x:0:
@@ -259,7 +260,7 @@ echo "administrators working as another user
 ok(fb_act_as('yonevelt', 'fbtest', $e) === 'fbtest' && fb_act_as('yonevelt', '', $e) === 'yonevelt', 'administrator works as fbtest');
 ok(fb_act_as('fbtest', 'yonevelt', $e) === '' && strpos($e, 'Only administrators') === 0, 'users cannot');
 ok(fb_act_as('yonevelt', 'root', $e) === '' && fb_act_as('yonevelt', 'nobody', $e) === '' && fb_act_as('yonevelt', 'ghost', $e) === '', 'not as root, system accounts or unknown users');
-ok(fb_sign_in_users() === array('admin', 'fbtest', 'fbtest2', 'nopass', 'yonevelt'), 'user list: ' . implode(',', fb_sign_in_users()));
+ok(fb_sign_in_users() === array('admin', 'fbtest', 'fbtest2', 'nopass', 'yonevelt'), 'user list, without system accounts (messagebus): ' . implode(',', fb_sign_in_users()));
 ok(fb_user_level('fbtest') === array('admin' => false, 'rw' => 2, 'ro' => 1) && fb_user_level('yonevelt')['admin'], 'levels: fbtest 2 read/write, 1 read only; yonevelt administrator');
 ok(fb_owner_choices()[0] === 'root' && in_array('fbtest2', fb_owner_choices(), true), 'owners an administrator can choose');
 
@@ -280,6 +281,15 @@ $d = fb_read_json(fb_job_file($j['id']));
 ok(is_file("$R/srv/conf.d/app.conf") && (fileperms("$R/srv/conf.d/app.conf") & 0777) === 0640, 'copy into the system keeps the rights (0640)');
 ok(!file_exists("$R/srv/conf.d/pipe") && $d['state'] === 'failed' && strpos(json_encode($d['errors']), 'special file') !== false, 'a pipe is not copied (it would wait for ever)');
 ok(fb_read_text('yonevelt', 'r:', 'srv', 'pipe', FB_TEXT_VIEW_MAX, $e) === null, 'a pipe is not read');
+ok(fb_job_start('yonevelt', array('op' => 'delete', 'loc' => 'r:', 'path' => '', 'names' => array('srv')), $e) === null && strpos($e, 'protected') !== false && is_dir("$R/srv"), 'top of the system: no delete (even for administrators)');
+ok(!fb_rename('yonevelt', 'r:', '', 'srv', 'srv2', $e) && is_dir("$R/srv"), '... no rename');
+ok(fb_job_start('yonevelt', array('op' => 'move', 'loc' => 'r:', 'path' => '', 'names' => array('srv'), 'dest_loc' => 'r:', 'dest_path' => 'mnt'), $e) === null, '... no move out');
+ok(fb_job_start('yonevelt', array('op' => 'copy', 'loc' => 'r:', 'path' => 'srv', 'names' => array('app.conf'), 'dest_loc' => 'r:', 'dest_path' => ''), $e) === null, '... nothing copied into it');
+ok(fb_upload_start('yonevelt', 'r:', '', 'x.bin', 1, '', $e) === null && strpos($e, 'protected') !== false, '... no uploads');
+ok(!fb_chattr('yonevelt', 'r:', '', 'srv', '0700', '', '', false, $e) && fb_info('yonevelt', 'r:', '', 'srv', $e)['canChange'] === false, '... no rights changes (info only)');
+ok(fb_save_text('yonevelt', 'r:', '', 'new.txt', 'x', null, $e) === false, '... no text files saved');
+ok(fb_mkdir('yonevelt', 'r:', '', 'newdir', $e) && is_dir("$R/newdir"), '... a new folder is fine');
+ok(fb_rename('yonevelt', 'r:', 'srv', 'made', 'made2', $e), 'one level down: changes work as usual');
 
 echo "file info and rights (F9)\n";
 $i = fb_info('fbtest', 's:Public', 'Docs', 'notes.txt', $e);

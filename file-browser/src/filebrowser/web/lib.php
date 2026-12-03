@@ -212,13 +212,27 @@ function fb_act_as($real, $as, &$error)
     return $as;
 }
 
+// names with an entry in /etc/shadow: NAS users have one; system accounts such as messagebus do not
+function fb_shadow_names()
+{
+    static $c = null;
+    if ($c !== null) return $c;
+    $c = array();
+    foreach (fb_lines(fb_paths()['shadow']) as $line) {
+        $f = explode(':', $line, 2);
+        if ($f[0] !== '') $c[$f[0]] = true;
+    }
+    return $c;
+}
+
 // NAS users that can use the app (sorted), for the administrators' user list
 function fb_sign_in_users()
 {
     static $c = null;
     if ($c !== null) return $c;
     $c = array();
-    foreach (fb_passwd() as $n => $ids) if (fb_user_may_sign_in($n)) $c[] = $n;
+    $sh = fb_shadow_names();
+    foreach (fb_passwd() as $n => $ids) if (fb_user_may_sign_in($n) && isset($sh[$n])) $c[] = $n;
     natcasesort($c);
     return $c = array_values($c);
 }
@@ -562,6 +576,14 @@ function fb_child($user, $dir, $name, $loc, &$error)
     return $p;
 }
 
+// The top of the system (Root, "/" itself) is protected even for administrators: only viewing, new folders
+// and info there - nothing in it is renamed, deleted, moved, overwritten or has its rights changed.
+define('FB_ROOT_TOP', 'The top of the system (/) is protected: here you can only view, make new folders and see info.');
+function fb_root_top($loc, $dir)
+{
+    return $loc && $loc['kind'] === 'root' && $dir === $loc['path'];
+}
+
 // permissions for something new: as Samba makes them on the data volume, the usual ones in the system (Root)
 function fb_new_mode($loc, $isDir)
 {
@@ -664,6 +686,7 @@ function fb_rename($user, $locId, $rel, $from, $to, &$error)
     $loc = null;
     $dir = fb_resolve_writable($user, $locId, $rel, $error, $loc);
     if ($dir === null) return false;
+    if (fb_root_top($loc, $dir)) { $error = FB_ROOT_TOP; return false; }
     $a = fb_child($user, $dir, $from, $loc, $error);
     if ($a === null) return false;
     $b = fb_child($user, $dir, $to, $loc, $error);
@@ -717,6 +740,7 @@ function fb_save_text($user, $locId, $rel, $name, $text, $mtime, &$error)
     if ($dir === null) return false;
     $p = fb_child($user, $dir, $name, $loc, $error);
     if ($p === null) return false;
+    if (fb_root_top($loc, $dir)) { $error = FB_ROOT_TOP; return false; }
     if (!is_string($text) || strlen($text) > FB_TEXT_EDIT_MAX) { $error = 'The text is larger than 1 MB.'; return false; }
     $exists = is_file($p);
     if ($exists) {
@@ -749,7 +773,7 @@ function fb_kind($mode)
     return isset($k[$t]) ? $k[$t] : 'unknown';
 }
 
-function fb_item($user, $locId, $rel, $name, &$error, &$loc = null)
+function fb_item($user, $locId, $rel, $name, &$error, &$loc = null, &$dir = null)
 {
     $dir = fb_resolve($user, $locId, $rel, $error, $loc);
     if ($dir === null) return null;
@@ -762,7 +786,8 @@ function fb_item($user, $locId, $rel, $name, &$error, &$loc = null)
 function fb_info($user, $locId, $rel, $name, &$error)
 {
     $loc = null;
-    $p = fb_item($user, $locId, $rel, $name, $error, $loc);
+    $dir = null;
+    $p = fb_item($user, $locId, $rel, $name, $error, $loc, $dir);
     if ($p === null) return null;
     clearstatcache();
     $l = lstat($p);
@@ -782,7 +807,7 @@ function fb_info($user, $locId, $rel, $name, &$error)
         'owner' => isset($uids[$l['uid']]) ? $uids[$l['uid']] : (string)$l['uid'],
         'group' => isset($gids[$l['gid']]) ? $gids[$l['gid']] : (string)$l['gid'],
         'mode' => $l['mode'] & 07777, 'perms' => fb_perms($l['mode']),
-        'canChange' => $admin, 'inside' => null,
+        'canChange' => $admin && !fb_root_top($loc, $dir), 'protected' => fb_root_top($loc, $dir), 'inside' => null,
     );
     if (!$isLink && $out['kind'] === 'folder') $out['inside'] = fb_count_inside($p, $admin, 4.0);
     if ($admin) {
@@ -823,8 +848,10 @@ function fb_chattr($user, $locId, $rel, $name, $mode, $owner, $group, $recursive
 {
     if (!fb_user_is_admin($user)) { $error = 'Only administrators can change rights and owners.'; return false; }
     $loc = null;
-    $p = fb_item($user, $locId, $rel, $name, $error, $loc);
+    $dir = null;
+    $p = fb_item($user, $locId, $rel, $name, $error, $loc, $dir);
     if ($p === null) return false;
+    if (fb_root_top($loc, $dir)) { $error = FB_ROOT_TOP; return false; }
     $m = null;
     if ($mode !== null && $mode !== '') {
         if (!preg_match('/^[0-7]{3,4}$/', $mode)) { $error = 'Rights are 3 or 4 digits from 0 to 7, like 0755.'; return false; }
@@ -989,6 +1016,7 @@ function fb_upload_start($user, $locId, $rel, $name, $size, $policy, &$error, $o
     $loc = null;
     $dir = fb_resolve_writable($user, $locId, $rel, $error, $loc);
     if ($dir === null) return null;
+    if (fb_root_top($loc, $dir)) { $error = FB_ROOT_TOP; return null; }
     $target = fb_child($user, $dir, $name, $loc, $error);
     if ($target === null) return null;
     if (!is_int($size) || $size < 0) { $error = 'Bad file size.'; return null; }
@@ -1092,6 +1120,7 @@ function fb_job_start($user, $in, &$error)
     $srcDir = $op === 'copy' ? fb_resolve($user, isset($in['loc']) ? $in['loc'] : '', isset($in['path']) ? $in['path'] : '', $error, $loc)
         : fb_resolve_writable($user, isset($in['loc']) ? $in['loc'] : '', isset($in['path']) ? $in['path'] : '', $error, $loc);
     if ($srcDir === null) return null;
+    if ($op !== 'copy' && fb_root_top($loc, $srcDir)) { $error = FB_ROOT_TOP; return null; }
     $items = array();
     foreach ($names as $n) {
         $p = fb_child($user, $srcDir, $n, $loc, $error);
@@ -1106,6 +1135,7 @@ function fb_job_start($user, $in, &$error)
         $dest = fb_resolve_writable($user, isset($in['dest_loc']) ? $in['dest_loc'] : '', isset($in['dest_path']) ? $in['dest_path'] : '', $error, $dloc);
         if ($dest === null) return null;
         if (!is_dir($dest)) { $error = 'The destination is not a folder.'; return null; }
+        if (fb_root_top($dloc, $dest)) { $error = FB_ROOT_TOP; return null; }
         $keep = $dloc['kind'] === 'root';
         foreach ($items as $p) {
             $r = is_link($p) ? $p : realpath($p);

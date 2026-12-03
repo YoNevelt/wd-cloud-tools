@@ -56,13 +56,15 @@ if (!$fragment) {
 #fbx .fbx-seg button:first-child { border-left: 0; }
 #fbx .fbx-seg button[aria-pressed="true"] { background: #0067a6; color: #fff; }
 #fbx .fbx-body { flex: 1; min-height: 0; display: flex; gap: 12px; }
-#fbx .fbx-locs { flex: 0 0 210px; border: 1px solid #dde3e7; border-radius: 3px; padding: 6px 0; overflow-y: auto; }
+#fbx .fbx-locs { flex: 0 0 max(210px, calc(var(--fbx-fs, 13px) * 15)); border: 1px solid #dde3e7; border-radius: 3px; padding: 6px 0; overflow-y: auto; }
 #fbx .fbx-locs h3 { margin: 2px 12px 6px; color: #5f6b73; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
 #fbx .fbx-loc { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; border-left: 3px solid transparent; background: transparent; padding: 7px 10px; text-align: left; cursor: pointer; }
 #fbx .fbx-loc:hover { background: #f2f6f8; }
 #fbx .fbx-loc.fbx-on { background: #e3f1fb; border-left-color: #0067a6; color: #004d7d; }
-#fbx .fbx-loc span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#fbx .fbx-loc small { display: block; color: #5f6b73; font-size: 11px; }
+#fbx .fbx-loc span, #fbx .fbx-loc small { font-family: var(--fbx-ff) !important; font-style: var(--fbx-fst); }
+#fbx .fbx-loc span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fbx-fs, 13px); font-weight: var(--fbx-fw, 400); }
+#fbx .fbx-loc small { display: block; color: #5f6b73; font-size: .82em; font-weight: 400; }
+#fbx .fbx-loc svg { width: var(--fbx-ico, 18px); height: var(--fbx-ico, 18px); flex: none; }
 #fbx .fbx-panel { flex: 1; min-width: 0; display: flex; flex-direction: column; border: 1px solid #c9d2d8; border-radius: 3px; outline: none; position: relative; }
 #fbx .fbx-panel:focus-within { border-color: #7fb3d5; }
 #fbx .fbx-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px; border-bottom: 1px solid #dde3e7; background: #f7f9fa; }
@@ -77,6 +79,8 @@ if (!$fragment) {
 #fbx .fbx-note { padding: 6px 12px; background: #fff7e6; border-bottom: 1px solid #f0dcb0; color: #7a5200; font-size: 12px; }
 #fbx .fbx-list { flex: 1; min-height: 120px; overflow: auto; position: relative; }
 #fbx .fbx-grid { display: grid; grid-template-columns: var(--fbx-cols); min-width: max-content; }
+#fbx .fbx-grid.fbx-fit { min-width: 0; }
+#fbx .fbx-grid.fbx-fit .fbx-rs { display: none; }
 #fbx .fbx-th { position: sticky; top: 0; z-index: 2; background: #eef2f4; border-bottom: 1px solid #c9d2d8; }
 #fbx .fbx-th button { position: relative; width: 100%; height: 30px; border: 0; background: transparent; padding: 0 8px; text-align: left; font-weight: 600; color: #3d474d; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #fbx .fbx-th button.fbx-r { text-align: right; }
@@ -90,7 +94,7 @@ if (!$fragment) {
 #fbx .fbx-row.fbx-cur > div { box-shadow: inset 0 1px 0 #0067a6, inset 0 -1px 0 #0067a6; }
 #fbx .fbx-row.fbx-cur > div:first-child { box-shadow: inset 2px 1px 0 #0067a6, inset 0 -1px 0 #0067a6; }
 #fbx .fbx-row.fbx-dot { color: #6b7a84; }
-#fbx .fbx-row { font-family: var(--fbx-ff); font-size: var(--fbx-fs); font-weight: var(--fbx-fw); font-style: var(--fbx-fst); }
+#fbx .fbx-row > div, #fbx .fbx-row > div span { font-family: var(--fbx-ff) !important; font-size: var(--fbx-fs); font-weight: var(--fbx-fw); font-style: var(--fbx-fst); }
 #fbx .fbx-row .fbx-n { gap: 7px; }
 #fbx .fbx-row svg { width: var(--fbx-ico); height: var(--fbx-ico); flex: none; }
 #fbx .fbx-row input[type=checkbox] { width: var(--fbx-cb); height: var(--fbx-cb); margin: 0; }
@@ -323,7 +327,7 @@ var FBX = (function () {
         S.locs.forEach(function (l) {
             if (l.kind === 'root' && !S.set.hidden && !(S.loc && S.loc.id === l.id)) return;
             var sub = l.kind === 'root' ? '/ · the whole system' : l.kind === 'volume' ? 'whole volume' : (l.access === 'ro' ? 'share · read only' : 'share');
-            h += '<button type="button" class="fbx-loc' + (S.loc && S.loc.id === l.id ? ' fbx-on' : '') + '" data-id="' + esc(l.id) + '">' + svg(l.kind === 'root' ? 'root' : l.kind === 'volume' ? 'vol' : 'share') +
+            h += '<button type="button" class="fbx-loc' + (S.loc && S.loc.id === l.id ? ' fbx-on' : '') + '" data-id="' + esc(l.id) + '">' + (l.kind === 'root' ? svg('root', 16, '#5f6b73') : l.kind === 'volume' ? svg('vol', 16, '#5f6b73') : FOLDER) +
                 '<span>' + esc(l.label) + '<small>' + sub + '</small></span>' + (l.access === 'ro' ? svg('lock', 13, '#5f6b73') : '') + '</button>';
         });
         $('fbx-locs').innerHTML = h || '<div class="fbx-empty">You have no shares on this NAS.</div>';
@@ -374,6 +378,23 @@ var FBX = (function () {
         if (!f || !f.family) return "'Segoe UI', Arial, Helvetica, sans-serif";
         return '"' + f.family + '", ' + (/mono|consol|courier|code|console|menlo|monaco/i.test(f.family) ? 'monospace' : "'Segoe UI', Arial, sans-serif");
     }
+    // column widths; in the dashboard pane the name takes what is left, so nothing scrolls sideways
+    function colTemplate(cols, rm, fit) {
+        var tick = Math.max(36, rm.cb + 18) + 'px ';
+        if (fit) return tick + cols.map(function (c) { return c.k === 'name' ? 'minmax(0, 1fr)' : Math.round(rm.fs * 3.6 + 18) + 'px'; }).join(' ');
+        return tick + cols.map(function (c) { var w = S.set.widths[c.k] || c.w; return c.k === 'name' ? 'minmax(' + w + 'px, 1fr)' : w + 'px'; }).join(' ');
+    }
+    // font, row height and icon size for the list and the locations
+    function applyFont() {
+        var rm = rowMetrics(), f = S.set.font || {}, w = $('fbx');
+        w.style.setProperty('--fbx-rowh', rm.row + 'px');
+        w.style.setProperty('--fbx-ico', rm.ico + 'px');
+        w.style.setProperty('--fbx-cb', rm.cb + 'px');
+        w.style.setProperty('--fbx-fs', rm.fs + 'px');
+        w.style.setProperty('--fbx-ff', fontCss(f));
+        w.style.setProperty('--fbx-fw', /bold/.test(f.style) ? '700' : '400');
+        w.style.setProperty('--fbx-fst', /italic/.test(f.style) ? 'italic' : 'normal');
+    }
     // row height, icons and the list's font
     function rowMetrics() {
         var f = S.set.font || { size: 13 }, fs = f.size || 13, scale = Math.max(1, fs / 13);
@@ -405,18 +426,11 @@ var FBX = (function () {
     }
     function curName() { var it = S.view[S.cur - (S.path ? 1 : 0)]; return it ? it.n : null; }
     function render(focusName) {
-        var cols = shownCols();
-        var tmpl = '36px ' + cols.map(function (c) { var w = S.set.widths[c.k] || c.w; return c.k === 'name' ? 'minmax(' + w + 'px, 1fr)' : w + 'px'; }).join(' ');
-        var rm = rowMetrics(), f = S.set.font || {};
+        var cols = shownCols(), rm = rowMetrics(), fit = docked();
         var grid = $('fbx-grid');
-        grid.style.setProperty('--fbx-cols', tmpl);
-        grid.style.setProperty('--fbx-rowh', rm.row + 'px');
-        grid.style.setProperty('--fbx-ico', rm.ico + 'px');
-        grid.style.setProperty('--fbx-cb', rm.cb + 'px');
-        grid.style.setProperty('--fbx-fs', rm.fs + 'px');
-        grid.style.setProperty('--fbx-ff', fontCss(f));
-        grid.style.setProperty('--fbx-fw', /bold/.test(f.style) ? '700' : '400');
-        grid.style.setProperty('--fbx-fst', /italic/.test(f.style) ? 'italic' : 'normal');
+        grid.style.setProperty('--fbx-cols', colTemplate(cols, rm, fit));
+        grid.classList.toggle('fbx-fit', fit);
+        applyFont();
         grid.classList.toggle('fbx-colors', S.set.colors !== false);
         S.view = sorted();
         if (focusName) {
@@ -459,9 +473,10 @@ var FBX = (function () {
         $('fbx-back').disabled = !S.back.length;
         $('fbx-fwd').disabled = !S.fwd.length;
         $('fbx-up').disabled = !S.path;
-        var ro = S.loc && S.loc.access !== 'rw';
-        $('fbx-note').hidden = !ro;
+        var ro = S.loc && S.loc.access !== 'rw', top = rootTop();
+        $('fbx-note').hidden = !ro && !top;
         if (ro) $('fbx-note').textContent = 'Read only: you can open, view, download and copy from "' + S.loc.label + '", but not change it.';
+        else if (top) $('fbx-note').textContent = 'The top of the system (/) is protected: here you can view (F3), make a new folder (F7) and see info (F9). Open a folder to work inside it.';
         scrollToCur();
     }
     function drawPath() {
@@ -483,11 +498,12 @@ var FBX = (function () {
         $('fbx-sel').textContent = t.length + ' of ' + S.view.length + ' ticked' + (bytes ? ' · ' + fmtSize(bytes, false) : '') + (S.list && S.list.truncated ? ' · only the first 20 000 shown' : '');
         $('fbx-free').textContent = S.list && S.list.free !== false && S.list.free !== null ? fmtSize(S.list.free, false) + ' free of ' + fmtSize(S.list.total, false) : '';
     }
+    function rootTop() { return !!S.loc && S.loc.kind === 'root' && !S.path; }
     function drawKeys() {
-        var ro = !S.loc || S.loc.access !== 'rw', none = !targets().length;
-        var keys = [['F3', 'View', 'view', none], ['F4', 'Edit', 'edit', none || ro], ['F5', 'Copy', 'copy', none], ['F6', 'Move', 'move', none || ro],
-            ['F7', 'New folder', 'mkdir', ro], ['F8', 'Delete', 'delete', none || ro], ['F2', 'Rename', 'rename', none || ro], ['F9', 'Info', 'info', !itemAt(S.cur)],
-            ['upload', 'Upload', 'upload', ro], ['download', 'Download', 'download', none]];
+        var top = rootTop(), ro = !S.loc || S.loc.access !== 'rw', none = !targets().length, keep = ro || top;
+        var keys = [['F3', 'View', 'view', none], ['F4', 'Edit', 'edit', none || keep], ['F5', 'Copy', 'copy', none || top], ['F6', 'Move', 'move', none || keep],
+            ['F7', 'New folder', 'mkdir', ro], ['F8', 'Delete', 'delete', none || keep], ['F2', 'Rename', 'rename', none || keep], ['F9', 'Info', 'info', !itemAt(S.cur)],
+            ['upload', 'Upload', 'upload', keep], ['download', 'Download', 'download', none]];
         $('fbx-keys').innerHTML = keys.map(function (k) {
             var lead = k[0].charAt(0) === 'F' ? '<b>' + k[0] + '</b>' : svg(k[0], 16, '#0067a6');
             return '<button type="button" data-cmd="' + k[2] + '"' + (k[3] ? ' disabled' : '') + '>' + lead + ' ' + k[1] + '</button>';
@@ -605,6 +621,7 @@ var FBX = (function () {
     function cmd(c) {
         var t = targets(), it = itemAt(S.cur);
         if (c === 'view') { if (it && !it.d) view(it); else if (it) openItem(it); }
+        else if (rootTop() && c !== 'mkdir' && c !== 'download' && c !== 'info') return;          // the top of the system is protected
         else if (c === 'edit') { if (it && !it.d && S.loc.access === 'rw') edit(it.n); }
         else if (c === 'copy' || c === 'move') { if (t.length && (c === 'copy' || S.loc.access === 'rw')) copyMove(c, t); }
         else if (c === 'mkdir') { if (S.loc.access === 'rw') mkdir(); }
@@ -648,10 +665,10 @@ var FBX = (function () {
         });
     }
     function copyMove(op, names) {
-        var dest = { loc: S.loc.access === 'rw' ? S.loc.id : null, path: S.path };
+        var dest = { loc: S.loc.access === 'rw' && !rootTop() ? S.loc.id : null, path: S.path };
         var writable = S.locs.filter(function (l) { return l.access === 'rw'; });
         if (!writable.length) return alertBox(op === 'copy' ? 'Copy' : 'Move', 'You cannot write anywhere on this NAS.');
-        if (!dest.loc) dest = { loc: writable[0].id, path: '' };
+        if (!dest.loc) { var w0 = writable.filter(function (l) { return l.kind !== 'root'; })[0] || writable[0]; dest = { loc: w0.id, path: '' }; }
         var open = {}, pol = 'ask';
         function treeHtml(m) {
             var h = '';
@@ -700,6 +717,7 @@ var FBX = (function () {
                 var b = e.target.closest('#fbx-tree button');
                 if (!b) return;
                 var l = b.getAttribute('data-l'), p = b.getAttribute('data-p');
+                if (locById(l).kind === 'root' && p === '') { expand(m, l, p); return; }          // "/" itself is protected
                 if (dest.loc === l && dest.path === p) expand(m, l, p);
                 else { dest = { loc: l, path: p }; treeHtml(m); if (!open[l + '|' + p]) expand(m, l, p, true); }
             },
@@ -798,28 +816,35 @@ var FBX = (function () {
     // Files go in pieces (4 MB, smaller if the web server asks for it), each one a normal form upload that the
     // NAS appends to a hidden part file on the disk - so neither PHP's limits nor the NAS's memory matter.
     function askOwners(list) {
-        // administrators choose who each new file belongs to ("Remember for all": the same for the rest)
-        var owners = [], i = 0, all = null;
-        if (!S.me.admin || !S.me.owners || !S.me.owners.length) return Promise.resolve(list.map(function () { return ''; }));
+        // administrators: each file's name in the destination (editable) and who it belongs to;
+        // "Remember for all" keeps that owner (and the names) for the rest of the files
+        var out = [], i = 0, all = null;
+        if (!S.me.admin || !S.me.owners || !S.me.owners.length) return Promise.resolve(list.map(function (f) { return { name: f.name, owner: '' }; }));
         return new Promise(function (res) {
             var next = function () {
-                if (i >= list.length) return res(owners);
-                if (all !== null) { owners.push(all); i++; return next(); }
+                if (i >= list.length) return res(out);
+                if (all !== null) { out.push({ name: list[i].name, owner: all }); i++; return next(); }
                 var def = S.lastOwner && S.me.owners.indexOf(S.lastOwner) >= 0 ? S.lastOwner : S.me.user;
-                var rest = list.length - i;
-                var chosen = null;
+                var rest = list.length - i, chosen = null;
                 modal({ title: 'Upload' + (list.length > 1 ? ' (' + (i + 1) + ' of ' + list.length + ')' : ''),
-                    body: '<label class="fbx-field"><span>Create "' + esc(list[i].name) + '" as</span><select id="fbx-own">' +
+                    body: '<label class="fbx-field"><span>Save as</span><input type="text" id="fbx-up-name" value="' + esc(list[i].name) + '" spellcheck="false" autofocus></label>' +
+                        '<label class="fbx-field"><span>Owner</span><select id="fbx-own" style="justify-self:start;min-width:140px">' +
                         S.me.owners.map(function (u) { return '<option' + (u === def ? ' selected' : '') + '>' + esc(u) + '</option>'; }).join('') + '</select></label>' +
-                        (rest > 1 ? '<label><input type="checkbox" id="fbx-own-all" checked> Remember for all ' + rest + ' files</label>' : '') +
-                        '<div class="fbx-hint">The new file will belong to this user (and their main group).</div>',
+                        (rest > 1 ? '<label><input type="checkbox" id="fbx-own-all" checked> Remember for all ' + rest + ' files (they keep their names)</label>' : '') +
+                        '<div class="fbx-hint">The new file belongs to the owner and their main group.</div><div class="fbx-err" id="fbx-up-err"></div>',
                     buttons: [{ label: 'Cancel', value: null }, { label: 'Upload', cls: 'fbx-pri', value: 'go', action: function (m) {
-                        chosen = { u: m.querySelector('#fbx-own').value, all: !!(m.querySelector('#fbx-own-all') || {}).checked };
+                        var n = m.querySelector('#fbx-up-name').value.trim(), err = nameCheck(n);
+                        if (err) { m.querySelector('#fbx-up-err').textContent = err; return false; }
+                        chosen = { name: n, u: m.querySelector('#fbx-own').value, all: !!(m.querySelector('#fbx-own-all') || {}).checked };
                     } }],
+                    init: function (m) {
+                        var inp = m.querySelector('#fbx-up-name'), dot = list[i].name.lastIndexOf('.');
+                        setTimeout(function () { inp.focus(); inp.setSelectionRange(0, dot > 0 ? dot : inp.value.length); }, 0);
+                    },
                     onClose: function (v) {
                         if (v !== 'go' || !chosen) return res(null);
                         S.lastOwner = chosen.u;
-                        owners.push(chosen.u);
+                        out.push({ name: chosen.name, owner: chosen.u });
                         if (chosen.all) all = chosen.u;
                         i++;
                         setTimeout(next, 0);
@@ -830,16 +855,17 @@ var FBX = (function () {
     }
     function upload(files) {
         if (!files.length || !S.loc || S.loc.access !== 'rw') return;
+        if (rootTop()) return alertBox('Upload', 'The top of the system (/) is protected. Open a folder first.');
         if (S.uploads) return alertBox('Upload', 'An upload is still running. Wait for it to finish.');
         var loc = S.loc.id, path = S.path, list = Array.prototype.slice.call(files);
-        askOwners(list).then(function (owners) {
-            if (!owners) return;
-            api('conflicts', { dest_loc: loc, dest_path: path, names: list.map(function (f) { return f.name; }) }).then(function (r) {
+        askOwners(list).then(function (to) {
+            if (!to) return;
+            api('conflicts', { dest_loc: loc, dest_path: path, names: to.map(function (t) { return t.name; }) }).then(function (r) {
                 if (!r.ok) return alertBox('Upload', r.error);
                 var go2 = function (policy) {
                     if (!policy) return;
                     var total = list.reduce(function (a, f) { return a + f.size; }, 0);
-                    S.uploads = { list: list, owners: owners, i: 0, base: 0, cur: 0, total: total, stop: false, policy: policy, errors: [], loc: loc, path: path };
+                    S.uploads = { list: list, to: to, i: 0, base: 0, cur: 0, total: total, stop: false, policy: policy, errors: [], loc: loc, path: path };
                     nextUpload();
                 };
                 if (!r.conflicts.length) return go2('overwrite');
@@ -860,8 +886,9 @@ var FBX = (function () {
         var f = U.list[U.i];
         U.cur = 0;
         drawJob();
-        api('upload_start', { loc: U.loc, path: U.path, name: f.name, size: f.size, policy: U.policy, owner: U.owners[U.i] || '' }).then(function (r) {
-            if (!r.ok) { U.errors.push(f.name + ': ' + r.error); U.base += f.size; U.i++; return nextUpload(); }
+        var t = U.to[U.i];
+        api('upload_start', { loc: U.loc, path: U.path, name: t.name, size: f.size, policy: U.policy, owner: t.owner }).then(function (r) {
+            if (!r.ok) { U.errors.push(t.name + ': ' + r.error); U.base += f.size; U.i++; return nextUpload(); }
             if (r.upload.skipped) { U.base += f.size; U.i++; return nextUpload(); }
             U.id = r.upload.id;
             sendChunk(f, 0, 0);
@@ -1237,8 +1264,7 @@ var FBX = (function () {
             var k = h.getAttribute('data-rs'), cell = h.parentNode, w0 = cell.getBoundingClientRect().width, x0 = e.clientX;
             var mv = function (ev) {
                 S.set.widths[k] = Math.max(40, Math.round(w0 + ev.clientX - x0));
-                var cols = shownCols();
-                grid.style.setProperty('--fbx-cols', '36px ' + cols.map(function (c) { var w = S.set.widths[c.k] || c.w; return c.k === 'name' ? 'minmax(' + w + 'px, 1fr)' : w + 'px'; }).join(' '));
+                grid.style.setProperty('--fbx-cols', colTemplate(shownCols(), rowMetrics(), docked()));
             };
             var up = function () { document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up); saveSettings(); };
             document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up);
@@ -1304,6 +1330,7 @@ var FBX = (function () {
             if (!e.dataTransfer || !e.dataTransfer.files.length) return;
             e.preventDefault();
             if (!S.loc || S.loc.access !== 'rw') return alertBox('Upload', 'You can only read "' + S.loc.label + '".');
+            if (rootTop()) return alertBox('Upload', 'The top of the system (/) is protected. Open a folder first.');
             upload(e.dataTransfer.files);
         });
         window.addEventListener('beforeunload', function (e) { if (S.uploads) { e.preventDefault(); e.returnValue = ''; } });
@@ -1388,6 +1415,7 @@ var FBX = (function () {
             if (!r.user) { showSignIn(''); return; }
             S.me = r; S.set = r.settings; S.locs = r.locations;
             if (r.maxPiece) S.chunk = Math.min(S.chunk, r.maxPiece);
+            applyFont();
             if (r.missing && r.missing.length && !S.warned) {
                 S.warned = true;
                 alertBox('PHP on this NAS', 'This NAS\'s PHP does not have these functions, which the File Browser uses: ' + r.missing.join(', ') +

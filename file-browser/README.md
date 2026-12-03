@@ -33,7 +33,10 @@ checks the password against the NAS's own user list (`/etc/shadow`), so there is
 
 * **Locations** on the left: volumes (administrators only) and shares. A lock marks a read-only share,
   and a yellow note above the list says so too. With **Hidden files** on, administrators also get **Root** at
-  the top: the whole system from `/`.
+  the top: the whole system from `/`. The top of the system itself (the folders directly in `/`, such as `lib`
+  or `usr`) is protected even for administrators: there only View (F3), New folder (F7), Info (F9) and Download
+  work - nothing in `/` is renamed, deleted, moved, edited, overwritten, uploaded into or has its rights changed.
+  Inside those folders everything works as usual.
 * **Your name** at the top right shows what you can reach. For administrators it is a menu of all NAS users with
   theirs (e.g. *2 shares: 1 read/write, 1 read only*); choosing one makes the panel **work as that user**, with
   exactly their rights: their shares only, read only where they are, new files theirs. Choose yourself to go
@@ -41,7 +44,8 @@ checks the password against the NAS's own user list (`/etc/shadow`), so there is
 * **Toolbar**: back, forward, up, the path as clickable parts (administrators also see the real folder,
   e.g. `/mnt/HD/HD_a2/Public`), a filter (`*` and `?` work), **Hidden files**, refresh and **Panel settings**.
 * **The list**: a tick column, then Name, Ext, Size, Modified, Owner and Rights. Inside the dashboard's pane,
-  which is narrow, only Name and Ext are shown; Floating and Full screen show the columns you chose. Click a header to sort by
+  which is narrow, only Name and Ext are shown and the name column takes the width that is left, so nothing
+scrolls sideways; Floating and Full screen show the columns you chose. Click a header to sort by
   it (again to reverse; the tick column sorts ticked/unticked), drag a header's edge to change its width.
   Folders stay on top; `..` goes up.
 * **Status bar**: how many are ticked and their size, free space, and the progress of a copy, move,
@@ -113,8 +117,9 @@ of its own that the NAS adds to the file on the disk straight away - so a 2 GB o
 small one: the size is only limited by the free space (checked before it starts). A lost piece is sent again;
 if the web server refuses pieces that big, smaller ones are used.
 
-Administrators are asked who each new file should belong to (**Remember for all** uses the same answer for the
-rest of the files). Keep the page open until
+Administrators get a window for each file with its name in the destination (change it to save the file under
+another name) and its owner (**Remember for all** uses the same owner for the rest of the files, which keep
+their names). Keep the page open until
 the upload finishes; a cut-off upload leaves only a hidden part file, which **Stop** removes at once
 and the app clears away within a day otherwise.
 
@@ -136,7 +141,7 @@ each user.
 ### Panel settings
 
 Columns shown, hidden files, folders first, sizes (short or exact bytes), date format, row height (the icons
-grow with it), the list's font (family, style, size - the fonts this computer has from a list of common ones;
+grow with it), the font of the list and the locations (family, style, size - the fonts this computer has from a list of common ones;
 Chrome and Edge over HTTPS can list every installed font), file type colours, where to start (the last folder
 or a chosen location), and what a double-click on a file does. Saved per user.
 

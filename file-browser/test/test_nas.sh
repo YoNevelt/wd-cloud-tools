@@ -138,9 +138,9 @@ if [ -n "${PW:-}" ] && [ -d "$PW/node_modules/playwright" ]; then
     echo "the page in a browser"
     head -c 9500000 /dev/urandom > /tmp/fb-up.bin
     mkdir -p /tmp/fb-dl
-    NODE_PATH="$PW/node_modules" node "$HERE/test/ui.test.js" "$B" || FAILS=$((FAILS + 1))
+    NODE_PATH="$PW/node_modules" node "${UI_TEST:-$HERE/test/ui.test.js}" "$B" || FAILS=$((FAILS + 1))
     check "uploaded in pieces: same bytes, belongs to the chosen owner (fbtuser)" 'cmp -s /tmp/fb-up.bin "$V/FbtShare/Docs/fb-up.bin" && [ "$(stat -c %U "$V/FbtShare/Docs/fb-up.bin")" = fbtuser ] && ! ls -a "$V/FbtShare/Docs" | grep -q fb-upload'
-    check "web server refused a big piece (413): smaller pieces, same bytes" 'cmp -s /tmp/fb-up.bin "$V/FbtPublic/Music/fb-up.bin"'
+    check "web server refused a big piece (413): smaller pieces, same bytes, the new name" 'cmp -s /tmp/fb-up.bin "$V/FbtPublic/Music/renamed.bin"'
     check "rights changed with F9 (0640)" '[ "$(stat -c %a "$V/FbtShare/readme.txt")" = 640 ]'
     check "copied by the background job" 'cmp -s "$V/FbtShare/readme.txt" "$V/FbtPublic/Music/readme.txt"'
     check "downloaded file is the same" 'cmp -s /tmp/fb-dl/readme.txt "$V/FbtShare/readme.txt"'
