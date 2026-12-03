@@ -20,7 +20,7 @@ other users here as well, and nobody can leave a share by a `..` path or a link 
 
 ## Install
 
-1. Download `MyCloudEX2Ultra_filebrowser_1.13.bin` (the newest version) from the [Releases](../../releases) page (or `dist/`).
+1. Download `MyCloudEX2Ultra_filebrowser_1.14.bin` (the newest version) from the [Releases](../../releases) page (or `dist/`).
 2. In the NAS dashboard: **Apps → Install an app manually** → choose the `.bin` file.
 3. Click **Configure**.
 
@@ -143,10 +143,10 @@ Like Double Commander's, with two pages:
   * **Folders** - where to start: the panel's folder, or any folder chosen with **Browse...** (a folder chooser:
     a location, **Current path** to go back, double-click or Enter opens a folder, Backspace goes up);
     how deep (all, the current folder only, or 1-10 levels), subfolders to leave out, follow links to folders.
-  * **Files** - the file mask (`*.jpg;*.png`; *Search for part of the file name* finds `notes` in
+  * **Files** - the file mask (`*.jpg;*.png`; *Part of the name* finds `notes` in
     `my notes.txt`; or a regular expression) and files to leave out.
-  * **Find text** - text in the files, or files *not* containing it, case sensitive or not, as a regular
-    expression, or as hexadecimal bytes (`4D 5A 90 00`).
+  * **Find text in file** (ON / OFF; its fields are greyed when OFF) - text in the files, or files *not*
+    containing it, case sensitive or not, as a regular expression, or as hexadecimal bytes (`4D 5A 90 00`).
   * **Properties** - files and / or folders, modified between two dates, not older than so many minutes /
     hours / days / weeks / months / years, the file size between two values, the owner (from a list), and the
     rights as in Properties - each box *any* (a dash), *set* (ticked) or *not set* (empty), a click goes round.
@@ -234,14 +234,16 @@ The buttons at the top right:
 
 * **Dashboard** - inside the dashboard's app pane, using its full height.
 * **Floating** - a window of its own over the dashboard: drag it by its title bar, resize it at the bottom
-  right corner. Double-click the title bar for full screen; double-click anywhere outside the window to put it
+  right corner (not smaller than 766 x 870, so everything fits). Double-click the title bar for full screen; double-click anywhere outside the window to put it
   back into the dashboard (not while another window, such as Copy or the settings, is open).
 * **Full screen** - the whole browser window. Esc goes back.
 
 The choice, the floating window's place and size, the columns and widths, and the last folder are saved for
 each user.
 
-Every window (settings, copy, find, properties...) can be moved by its title bar; a window opened from another
+View (F3) and Edit (F4) open smaller and can be resized at their bottom right corner (not smaller than their
+content); text shows line numbers, with a **Word wrap** box. Every window (settings, copy, find, properties...)
+can be moved by its title bar; a window opened from another
 one (such as Browse... in Find) stands over it.
 
 ### Panel settings
