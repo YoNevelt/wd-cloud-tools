@@ -116,7 +116,7 @@ check "nobody signed in: download refused" '[ "$(curl -s -o /dev/null -w "%{http
 echo "PHPSESSID=fbadmin1" > /dev/null
 printf '127.0.0.1\tFALSE\t/\tFALSE\t0\tPHPSESSID\tfbadmin1\n' > $J.admin
 check "dashboard session: administrator, Root, every volume and share" 'api $J.admin "{\"action\":\"whoami\"}" | jq_ "(d[\"user\"], d[\"admin\"], d[\"how\"], [l[\"id\"] for l in d[\"locations\"]][:2])" | grep -q "('"'"'fbtadmin'"'"', True, '"'"'dashboard'"'"', \['"'"'r:'"'"', '"'"'v:HD_a2'"'"'\])"'
-check "administrator works as fbtro: fbtro's shares and rights" '[ "$(api $J.admin "{\"action\":\"whoami\",\"as\":\"fbtro\"}" | jq_ "(d[\"user\"], d[\"real\"], d[\"admin\"], [(l[\"id\"], l[\"access\"]) for l in d[\"locations\"]])")" = "('"'"'fbtro'"'"', '"'"'fbtadmin'"'"', False, [('"'"'s:FbtPublic'"'"', '"'"'rw'"'"'), ('"'"'s:FbtShare'"'"', '"'"'ro'"'"')])" ]'
+check "administrator works as fbtro: fbtro's shares and rights" '[ "$(api $J.admin "{\"action\":\"whoami\",\"as\":\"fbtro\"}" | jq_ "(d[\"user\"], d[\"real\"], d[\"admin\"], [(l[\"id\"], l[\"access\"]) for l in d[\"locations\"]])")" = "('"'"'fbtro'"'"', '"'"'fbtadmin'"'"', False, [('"'"'v:HD_a2'"'"', '"'"'rw'"'"'), ('"'"'v:HD_a4'"'"', '"'"'rw'"'"'), ('"'"'s:FbtPublic'"'"', '"'"'rw'"'"'), ('"'"'s:FbtShare'"'"', '"'"'ro'"'"')])" ]'
 check "... and cannot change FbtShare as fbtro" 'api $J.admin "{\"action\":\"mkdir\",\"as\":\"fbtro\",\"loc\":\"s:FbtShare\",\"path\":\"\",\"name\":\"x\"}" | grep -q "only read"'
 check "... nor download from a share fbtdeny cannot open, as fbtdeny" '[ "$(curl -s -b $J.admin -o /dev/null -w "%{http_code}" "$B/apps/filebrowser/dl.php?loc=s:FbtShare&path=&name=readme.txt&as=fbtdeny")" = 404 ]'
 check "wrong password: refused" 'api $J.user "{\"action\":\"signin\",\"user\":\"fbtuser\",\"pass\":\"nope\"}" | grep -q "Wrong user name or password"'
@@ -124,7 +124,7 @@ check "right password: signed in" 'api $J.user "{\"action\":\"signin\",\"user\":
 check "cookie: HttpOnly, SameSite=Strict" 'curl -s -D - -o /dev/null -H "X-FileBrowser: 1" -H "Content-Type: application/json" -d "{\"action\":\"signin\",\"user\":\"fbtro\",\"pass\":\"pw-fbtro\"}" "$B/apps/filebrowser/api.php" | grep -i "set-cookie: fb_auth" | grep -qi "httponly.*samesite=strict"'
 api $J.ro '{"action":"signin","user":"fbtro","pass":"pw-fbtro"}' > /dev/null
 api $J.deny '{"action":"signin","user":"fbtdeny","pass":"pw-fbtdeny"}' > /dev/null
-check "fbtuser: FbtPublic + FbtShare (read/write)" '[ "$(api $J.user "{\"action\":\"whoami\"}" | jq_ "[(l[\"id\"], l[\"access\"]) for l in d[\"locations\"]]")" = "[('"'"'s:FbtPublic'"'"', '"'"'rw'"'"'), ('"'"'s:FbtShare'"'"', '"'"'rw'"'"')]" ]'
+check "fbtuser: the volumes (as Linux allows), FbtPublic + FbtShare (read/write)" '[ "$(api $J.user "{\"action\":\"whoami\"}" | jq_ "[(l[\"id\"], l[\"access\"]) for l in d[\"locations\"]]")" = "[('"'"'v:HD_a2'"'"', '"'"'rw'"'"'), ('"'"'v:HD_a4'"'"', '"'"'rw'"'"'), ('"'"'s:FbtPublic'"'"', '"'"'rw'"'"'), ('"'"'s:FbtShare'"'"', '"'"'rw'"'"')]" ]'
 check "fbtro: FbtShare read only" 'api $J.ro "{\"action\":\"whoami\"}" | jq_ "[(l[\"id\"], l[\"access\"]) for l in d[\"locations\"]]" | grep -q "('"'"'s:FbtShare'"'"', '"'"'ro'"'"')"'
 check "fbtdeny: no FbtShare" '! api $J.deny "{\"action\":\"whoami\"}" | grep -q FbtShare'
 check "fbtdeny: listing FbtShare refused" 'api $J.deny "{\"action\":\"list\",\"loc\":\"s:FbtShare\",\"path\":\"\"}" | grep -q "not available to you"'
@@ -132,7 +132,11 @@ check "fbtdeny: download from FbtShare refused" '[ "$(curl -s -b $J.deny -o /dev
 check "fbtro: new folder refused" 'api $J.ro "{\"action\":\"mkdir\",\"loc\":\"s:FbtShare\",\"path\":\"\",\"name\":\"x\"}" | grep -q "only read"'
 check "fbtuser: .. refused" 'api $J.user "{\"action\":\"list\",\"loc\":\"s:FbtShare\",\"path\":\"../Nas_Prog\"}" | grep -q "not allowed"'
 check "fbtuser: hidden .wdmc not listed" '! api $J.user "{\"action\":\"list\",\"loc\":\"s:FbtShare\",\"path\":\"\"}" | grep -q wdmc'
-check "fbtuser: volume refused" 'api $J.user "{\"action\":\"list\",\"loc\":\"v:HD_a2\",\"path\":\"\"}" | grep -q "not available"'
+check "fbtuser: the volume, as Linux allows" 'api $J.user "{\"action\":\"list\",\"loc\":\"v:HD_a2\",\"path\":\"\"}" | grep -q "\"n\":\"FbtShare\""'
+check "fbtdeny: FbtShare through the volume refused too (Samba's rules for the share)" 'api $J.deny "{\"action\":\"list\",\"loc\":\"v:HD_a2\",\"path\":\"FbtShare\"}" | grep -q "FbtShare.* is not open to fbtdeny"'
+check "fbtro: FbtShare through the volume stays read only" 'api $J.ro "{\"action\":\"mkdir\",\"loc\":\"v:HD_a2\",\"path\":\"FbtShare\",\"name\":\"x\"}" | grep -q "read only for fbtro"'
+check "only shares (Panel settings): no volume for users" 'api $J.admin "{\"action\":\"app_config\",\"others\":\"shares\"}" > /dev/null && api $J.user "{\"action\":\"list\",\"loc\":\"v:HD_a2\",\"path\":\"\"}" | grep -q "not available"; r=$?; api $J.admin "{\"action\":\"app_config\",\"others\":\"volumes\"}" > /dev/null; [ $r = 0 ]'
+check "... which only administrators set" 'api $J.user "{\"action\":\"app_config\",\"others\":\"system\"}" | grep -q "Only administrators"'
 check "download with resume (Range)" '[ "$(curl -s -b $J.user -H "Range: bytes=6-9" "$B/apps/filebrowser/dl.php?loc=s:FbtShare&path=&name=readme.txt")" = "from" ]'
 check "several as a tar: the exact size is sent first (the browser shows progress)" 'curl -s -b $J.user -D /tmp/fb-h -o /tmp/fb-t.tar "$B/apps/filebrowser/dl.php?loc=s:FbtShare&path=&names[]=Docs&names[]=readme.txt" && [ "$(sed -n "s/^Content-Length: *\([0-9]*\).*/\1/Ip" /tmp/fb-h)" = "$(stat -c %s /tmp/fb-t.tar)" ] && tar -tf /tmp/fb-t.tar | grep -q Docs/notes.txt'
 check "inline text is text/plain, nosniff" 'curl -s -b $J.user -D - -o /dev/null "$B/apps/filebrowser/dl.php?loc=s:FbtShare&path=&name=readme.txt&inline=1" | grep -qi "content-type: text/plain"'

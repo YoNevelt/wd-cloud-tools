@@ -8,7 +8,7 @@
 ini_set('display_errors', '0');
 require __DIR__ . '/lib.php';
 // PHP may still have older copies of these files in its cache right after an update: then drop them
-if (!defined('FB_BUILD') || FB_BUILD !== 18) {
+if (!defined('FB_BUILD') || FB_BUILD !== 19) {
     if (function_exists('opcache_invalidate')) foreach (glob(__DIR__ . '/*.php') ?: array() as $f) @opcache_invalidate($f, true);
     http_response_code(503);
     header('Content-Type: text/plain; charset=utf-8');
@@ -37,6 +37,7 @@ if (isset($_GET['as']) && $_GET['as'] !== '') {                    // an adminis
 $loc = isset($_GET['loc']) ? (string)$_GET['loc'] : '';
 $path = isset($_GET['path']) ? (string)$_GET['path'] : '';
 $error = '';
+$why = '';
 $locInfo = null;
 $dir = fb_resolve($user, $loc, $path, $error, $locInfo);
 if ($dir === null) fb_dl_fail(404, $error);
@@ -48,6 +49,7 @@ if (isset($_GET['name'])) {
     $real = realpath($p);
     if ($real === false || !fb_inside($real, $locInfo['path'])) fb_dl_fail(404, 'Not found.');
     if (is_dir($real)) $names = array((string)$_GET['name']);
+    elseif (!fb_unix_can($user, $real, 'r', $why)) fb_dl_fail(403, fb_unix_msg($user, $why));
 }
 
 if ($names) {
@@ -62,7 +64,7 @@ if ($names) {
     header('X-Content-Type-Options: nosniff');
     header('Cache-Control: no-store');
     while (ob_get_level()) ob_end_flush();
-    $admin = fb_user_is_admin($user);
+    $admin = $user;                                     // (the walk checks Linux's rights for this user)
     // list everything first, so the exact size is known: the browser then shows the total and the time left.
     // Nothing is written on the NAS - the tar is made while it downloads; cancelling the download stops it.
     $list = array();
@@ -107,12 +109,15 @@ function fb_tar_long($kind, $s)
 }
 
 // what goes into the tar, and its size; false when there are too many entries to keep in memory
-function fb_tar_collect($p, $name, $admin, &$list, &$total)
+function fb_tar_collect($p, $name, $user, &$list, &$total)
 {
     if (count($list) >= 200000) return false;
+    $admin = fb_user_is_admin($user);
     if (!$admin && fb_is_vetoed(basename($p))) return true;
     $l = @lstat($p);
     if ($l === false) return true;
+    // what Linux does not let the user read is left out (as when they copy it themselves)
+    if (!$admin && ($l['mode'] & 0170000) !== 0120000 && !fb_unix_here($user, $p, ($l['mode'] & 0170000) === 0040000 ? 'rx' : 'r')) return true;
     $t = $l['mode'] & 0170000;
     if ($t === 0120000) {
         $e = array('k' => '2', 'n' => $name, 'link' => (string)@readlink($p), 'm' => $l['mtime'], 'mode' => 0777, 's' => 0);
@@ -127,7 +132,7 @@ function fb_tar_collect($p, $name, $admin, &$list, &$total)
     $total += fb_tar_long_size($e['n']) + fb_tar_long_size($e['link']) + 512 + (int)ceil($e['s'] / 512) * 512;
     if ($e['k'] === '5') {
         $d = @scandir($p);
-        if ($d) foreach ($d as $n) if ($n !== '.' && $n !== '..' && !fb_tar_collect($p . '/' . $n, $name . '/' . $n, $admin, $list, $total)) return false;
+        if ($d) foreach ($d as $n) if ($n !== '.' && $n !== '..' && !fb_tar_collect($p . '/' . $n, $name . '/' . $n, $user, $list, $total)) return false;
     }
     return true;
 }

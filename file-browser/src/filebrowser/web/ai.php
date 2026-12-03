@@ -22,6 +22,7 @@ function fbai_dir($rel)
             $t = realpath($d);
             if ($t === false || !fb_inside($t, $job['root'])) throw new Exception('"' . $seg . '" leads outside the location.');
         }
+        if (is_dir($d) && !fb_unix_here($job['user'], $d, 'wx')) throw new Exception('Linux does not let ' . $job['user'] . ' add to "' . $seg . '" (' . fb_unix_desc($d) . ').');
         if (!is_dir($d)) {
             if (file_exists($d)) throw new Exception('"' . $seg . '" is a file, not a folder.');
             if (!@mkdir($d, $job['dmode'])) throw new Exception('The folder "' . $seg . '" could not be made.');

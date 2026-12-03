@@ -15,7 +15,7 @@ register_shutdown_function(function () {
 });
 require __DIR__ . '/lib.php';
 // PHP may still have older copies of these files in its cache right after an update: then drop them
-if (!defined('FB_BUILD') || FB_BUILD !== 18) {
+if (!defined('FB_BUILD') || FB_BUILD !== 19) {
     if (function_exists('opcache_invalidate')) foreach (glob(__DIR__ . '/*.php') ?: array() as $f) @opcache_invalidate($f, true);
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode(array('ok' => false, 'error' => 'The File Browser was just updated. Please reload the page.'));
@@ -90,7 +90,7 @@ if ($action === 'whoami') {
     fb_reply(array('ok' => true, 'user' => $user, 'real' => $real, 'admin' => fb_user_is_admin($user), 'realAdmin' => $realAdmin,
         'how' => $how, 'version' => FB_VERSION, 'settings' => fb_settings($real), 'locations' => $locs, 'users' => $users,
         'owners' => fb_user_is_admin($user) ? fb_owner_choices() : array(), 'host' => (string)gethostname(), 'wget' => fb_wget_info(), 'maxPiece' => fb_max_piece(),
-        'missing' => $realAdmin ? fb_missing_functions() : array()));
+        'missing' => $realAdmin ? fb_missing_functions() : array(), 'others' => $realAdmin ? fb_app_config()['others'] : ''));
 }
 
 if ($real === '') fb_fail('Your sign-in has expired. Please sign in again.', 401);
@@ -137,6 +137,10 @@ switch ($action) {
 
     case 'keepalive':                                                    // the page reports activity: fb_dashboard_touch() did the rest
         fb_reply(array('ok' => true));
+
+    case 'app_config':                                                   // what other users may browse: administrators only
+        if (!fb_user_is_admin($real)) fb_fail('Only administrators can change this.');
+        fb_reply(array('ok' => true) + fb_save_app_config($in));
 
     case 'ai_query':
         $r = fb_ai_query($user, $in, $error);

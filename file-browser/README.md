@@ -6,7 +6,7 @@ that runs in the browser. It shows each user only what they are allowed to see:
 | Who | Sees | Signs in |
 |---|---|---|
 | **Administrators** (members of the `administrators` group) | the whole system (**Root**, `/`), every data volume (`Volume_1`, ...) and every share, read and write | in the dashboard: **Apps → File Browser → Configure** |
-| **Other NAS users** | only the shares they may use on the network, read only or read and write, the same as over SMB | on the app's own page, `http://<your-nas>/apps/filebrowser/`, with their NAS user name and password |
+| **Other NAS users** | the shares they may use on the network, read only or read and write, the same as over SMB - and, by default, the data volumes as far as their Linux account may go (see below) | on the app's own page, `http://<your-nas>/apps/filebrowser/`, with their NAS user name and password |
 
 The share rights are read from the NAS's Samba settings (`/etc/samba/smb.conf`), which the dashboard writes
 when you set **Full access / Read only / Deny access** for a user or group under **Shares**. So the File
@@ -14,13 +14,27 @@ Browser follows the dashboard: change a user's access there and the File Browser
 Files the NAS hides on the network (`.wdmc`, `Nas_Prog`, `lost+found`, `.DS_Store`, ...) are hidden from
 other users here as well, and nobody can leave a share by a `..` path or a link that points outside.
 
+**Outside their shares** a user sees what their own Linux account may see, as at a login of their own: every
+folder on the way must let them pass (x), a folder must let them read it to list it, a file to open or download
+it, and changes need write rights (in a sticky folder, such as `/tmp`, only on their own things). So a user with
+no share at all - or whose shares are switched off - can still reach the folders that belong to them. What Linux
+does not allow is refused with the reason, for example *Linux does not let secshare do this: "Vault" (drwx------
+root) may not be opened by secshare.* Copies, downloads as tar and Find leave out what the user may not read, and
+say so. Inside a share's folder Samba's rules for that share still hold, however it is reached: a share that is
+not open to the user stays closed, and a read-only share stays read only (the WD gives share folders
+`drwxrwxrwx`, so Linux alone would open them to everyone).
+
+An administrator chooses how far this goes in **Panel settings › Behaviour › Other users**: *only their shares*,
+*their shares and the volumes* (the default) or *their shares and the whole system*. The whole system also shows
+what every account may read there, such as the settings in `/etc` - choose it only if all users may see that.
+
 > Tested on a **My Cloud EX2 Ultra** (OS 5). Other OS 5 models should work the same way, but have not
 > been tested. Use at your own risk - WD does not support custom apps.
 
 
 ## Install
 
-1. Download `MyCloudEX2Ultra_filebrowser_1.18.bin` (the newest version) from the [Releases](../../releases) page (or `dist/`).
+1. Download `MyCloudEX2Ultra_filebrowser_1.19.bin` (the newest version) from the [Releases](../../releases) page (or `dist/`).
 2. In the NAS dashboard: **Apps → Install an app manually** → choose the `.bin` file.
 3. Click **Configure**.
 
@@ -31,8 +45,8 @@ checks the password against the NAS's own user list (`/etc/shadow`), so there is
 
 ## The panel
 
-* **Locations** on the left: volumes (administrators only) and shares. A lock marks a read-only share,
-  and a yellow note above the list says so too. With **Hidden files** on, administrators also get **Root** at
+* **Locations** on the left: volumes (for other users as far as Linux lets them, see above) and shares. A lock marks a read-only share,
+  and a yellow note above the list says so too. With **Hidden files** on, administrators (and other users, if allowed) also get **Root** at
   the top: the whole system from `/`. The top of the system itself (the folders directly in `/`, such as `lib`
   or `usr`) is protected even for administrators: there only View (F3), New folder (F7), Properties (Alt+Enter) and Download
   work - nothing in `/` is renamed, deleted, moved, edited, overwritten, uploaded into or has its rights changed.
@@ -293,7 +307,8 @@ Three pages, saved per user; the window takes the size of the page you are on:
   list also has the Windows system colours, such as Window or Menu Highlight; they follow the Windows theme, so
   they are not offered here.)
 * **Behaviour** - where to start (the last folder or a chosen location), what a double-click on a file does,
-  opening folders with one click, and **Warnings**: each warning with an ON / OFF switch - the read-only share
+  opening folders with one click, **Other users** (administrators only: what users who are not administrators may
+  browse besides their shares, for everyone) and **Warnings**: each warning with an ON / OFF switch - the read-only share
   note, the protected top of the system note, and the question before an archive download larger than 2 GB -
   and **All warnings** under them to switch them all off (or on) at once.
 
@@ -321,7 +336,8 @@ is why it only counts without an extension or for program extensions.
 ## Security
 
 * Only the user's own rights count: the app runs as root on the NAS, but checks every request against the
-  user's share rights first, resolves every path and refuses anything that leads outside the location.
+  user's share rights and their Linux rights (owner, group, others, the sticky bit) first, resolves every path
+  and refuses anything that leads outside the location.
 * The app's sign-in: the password is checked against `/etc/shadow` and is never stored. After 5 wrong tries
   the sign-in waits 30 seconds, doubling up to 15 minutes. A sign-in lasts until the browser is closed or
   12 hours without use; the cookie is HttpOnly and SameSite=Strict. Users without a password, locked users
@@ -329,7 +345,7 @@ is why it only counts without an extension or for program extensions.
 * Administrators use their dashboard login; the dashboard's **Web Access Timeout** is kept alive while you
   work in the app (clicks, keys and scrolling restart the dashboard's timer, and the login's session on the NAS
   is kept fresh). Only administrators can work as another user, change rights and owners, choose the owner of an
-  upload, or open Root.
+  upload, or open Root (other users only if an administrator allows the whole system).
 * Every request must come from the page itself (a custom header and the same origin), so other web sites
   cannot use your sign-in.
 * Files are shown in the browser only for safe types (pictures, audio, video, PDF; text always as plain

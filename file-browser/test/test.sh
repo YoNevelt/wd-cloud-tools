@@ -7,6 +7,7 @@ set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 APP="$HERE/src/filebrowser"
 T=$(mktemp -d)
+chmod 755 "$T"                                          # like /mnt on the NAS: every account may pass
 WEB=
 trap '[ -n "$WEB" ] && kill $WEB 2>/dev/null; rm -rf "$T"' EXIT
 # a small web server for wget
@@ -108,9 +109,12 @@ echo "t" > "$V/test/t.txt"
 ln -s "$V/Private/secret.txt" "$V/Public/escape-link"
 ln -s "Docs/notes.txt" "$V/Public/inside-link"
 printf '\x00\x01binary' > "$V/Public/blob.dat"
+chmod -R a+rwX "$V"                                     # as Samba keeps the shares (0777)
+chmod 755 "$R" "$R/mnt" "$R/mnt/HD" "$V"
 
 cat > "$T/t.php" <<'EOF'
 <?php
+umask(0);                                               // new files 0666 / folders 0777, as Samba makes them on the NAS
 require getenv('APP') . '/web/lib.php';
 $fails = 0;
 function ok($c, $what) { global $fails; echo ($c ? "  ok    " : "  FAIL  ") . $what . "\n"; if (!$c) $fails++; }
@@ -147,6 +151,7 @@ ok(fb_share_access('nobody', 'test') === '' && fb_share_access('nopass', 'test')
 ok(fb_share_access('fbtest', 'fbtest') === 'rw' && fb_share_access('fbtest2', 'fbtest') === '', 'own share read/write; others denied (invalid users)');
 ok(fb_share_access('fbtest2', 'Public') === 'rw', 'Public (guest ok, writable): read/write');
 ok(fb_smb_list('"@users","fbtest2", fbtest +grp') === array('@users', 'fbtest2', 'fbtest', '+grp'), 'list parsing');
+fb_save_app_config(array('others' => 'shares'));              // the tests up to "Linux rights" expect shares only
 $l = fb_locations('fbtest2');
 ok(array_keys($l) === array('s:Public', 's:test'), 'fbtest2 sees Public and test only');
 ok(array_keys(fb_locations('yonevelt')) === array('r:', 'v:HD_a2', 's:fbtest', 's:Public', 's:test') && fb_locations('yonevelt')['v:HD_a2']['label'] === 'Volume_1', 'administrator: Root, Volume_1 and every share');
@@ -279,7 +284,7 @@ ok(fb_act_as('yonevelt', 'fbtest', $e) === 'fbtest' && fb_act_as('yonevelt', '',
 ok(fb_act_as('fbtest', 'yonevelt', $e) === '' && strpos($e, 'Only administrators') === 0, 'users cannot');
 ok(fb_act_as('yonevelt', 'root', $e) === '' && fb_act_as('yonevelt', 'nobody', $e) === '' && fb_act_as('yonevelt', 'ghost', $e) === '', 'not as root, system accounts or unknown users');
 ok(fb_sign_in_users() === array('admin', 'fbtest', 'fbtest2', 'nopass', 'yonevelt'), 'user list, without system accounts (messagebus): ' . implode(',', fb_sign_in_users()));
-ok(fb_user_level('fbtest') === array('admin' => false, 'rw' => 2, 'ro' => 1) && fb_user_level('yonevelt')['admin'], 'levels: fbtest 2 read/write, 1 read only; yonevelt administrator');
+ok(fb_user_level('fbtest') === array('admin' => false, 'rw' => 2, 'ro' => 1, 'fs' => 0) && fb_user_level('yonevelt')['admin'], 'levels: fbtest 2 read/write, 1 read only; yonevelt administrator');
 ok(fb_owner_choices()[0] === 'root' && in_array('fbtest2', fb_owner_choices(), true), 'owners an administrator can choose');
 
 echo "Root (the whole system)
@@ -418,6 +423,50 @@ ok(in_array('--ca-certificate=' . dirname(getenv('APP') . '/web') . '/cacert.pem
 ok(strpos(fb_wget_why("Location: https://x/a404b [following]\nERROR: cannot verify hf.co's certificate, issued by 'CN=Amazon': Unable to locally verify the issuer's authority.", 'x'), 'certificate of hf.co') !== false
     && fb_wget_why("HTTP request sent, awaiting response... 404 Not Found\n2026-12-03 ERROR 404: Not Found.", 'x') === 'Not found on the site.'
     && strpos(fb_wget_why("wget: server returned error: HTTP/1.1 403 Forbidden", 'x'), 'refused') !== false, 'wget\'s errors told as they are (a 404 in an address is not "not found")');
+
+echo "Linux rights: users outside their shares\n";
+ok(fb_app_config()['others'] === 'shares' && !isset(fb_locations('fbtest2')['v:HD_a2']), 'only shares: no volume for users');
+fb_save_app_config(array('others' => 'volumes'));
+ok(array_keys(fb_locations('fbtest2')) === array('v:HD_a2', 's:Public', 's:test') && fb_user_level('fbtest2')['fs'] === 1, 'volumes: users also get the volume');
+if ($root) {
+    @mkdir("$V/priv7", 0700); chmod("$V/priv7", 0700); file_put_contents("$V/priv7/s.txt", 'secret');
+    @mkdir("$V/own2", 0755); chmod("$V/own2", 0755); chown("$V/own2", 1008); chgrp("$V/own2", 2003);
+    file_put_contents("$V/own2/mine.txt", 'only fbtest2'); chmod("$V/own2/mine.txt", 0600); chown("$V/own2/mine.txt", 1008);
+    file_put_contents("$V/own2/open.txt", 'for the group'); chmod("$V/own2/open.txt", 0640); chown("$V/own2/open.txt", 1008); chgrp("$V/own2/open.txt", 2003);
+    @mkdir("$V/sticky", 01777); chmod("$V/sticky", 01777);
+    file_put_contents("$V/sticky/theirs.txt", 'x'); chown("$V/sticky/theirs.txt", 1008); chmod("$V/sticky/theirs.txt", 0666);
+    $names = function ($u, $p) { $e = ''; $r = fb_list($u, 'v:HD_a2', $p, $e); return $r === null ? 'refused: ' . $e : implode(',', array_column($r['items'], 'n')); };
+    ok(strpos($names('fbtest2', ''), 'own2') !== false, 'the volume\'s folders listed');
+    $r = $names('fbtest2', 'priv7');
+    ok(strpos($r, 'refused: Linux does not let fbtest2') === 0 && strpos($r, 'drwx------ root') !== false, 'a folder Linux keeps from the user: refused, with the reason: ' . $r);
+    $srt = function ($t) { $a = explode(',', $t); sort($a); return implode(',', $a); };
+    ok($srt($names('fbtest2', 'own2')) === 'mine.txt,open.txt' && $srt($names('fbtest', 'own2')) === 'mine.txt,open.txt', 'the owner and the group may look inside: ' . $names('fbtest2', 'own2') . ' / ' . $names('fbtest', 'own2'));
+    ok(fb_mkdir('fbtest2', 'v:HD_a2', 'own2', 'new', $e) && !fb_mkdir('fbtest', 'v:HD_a2', 'own2', 'new2', $e) && strpos($e, 'nothing may be added') !== false, 'only the owner may add (drwxr-xr-x): ' . $e);
+    ok(fb_read_text('fbtest', 'v:HD_a2', 'own2', 'open.txt', 1 << 20, $e)['text'] === 'for the group' && fb_read_text('fbtest', 'v:HD_a2', 'own2', 'mine.txt', 1 << 20, $e) === null && strpos($e, 'may not be read') !== false, 'read by the group rights; a private file refused: ' . $e);
+    ok(fb_read_text('fbtest2', 'v:HD_a2', 'own2', 'mine.txt', 1 << 20, $e)['writable'] && !fb_read_text('fbtest', 'v:HD_a2', 'own2', 'open.txt', 1 << 20, $e)['writable'], 'editable only with write rights');
+    ok(!fb_rename('fbtest', 'v:HD_a2', 'sticky', 'theirs.txt', 'mine.txt', $e) && strpos($e, 'sticky') !== false && fb_rename('fbtest2', 'v:HD_a2', 'sticky', 'theirs.txt', 'theirs2.txt', $e), 'a sticky folder: only their own things: ' . $e);
+    $r = fb_job_start('fbtest', array('op' => 'copy', 'loc' => 'v:HD_a2', 'path' => '', 'names' => array('own2'), 'dest_loc' => 's:Public', 'dest_path' => 'own'), $e);
+    $j = $r ? fb_read_json(fb_job_file($r['id'])) : array('state' => $e, 'errors' => array());
+    ok($j['state'] === 'failed' && preg_grep('/mine\.txt: Linux does not let fbtest read it/', $j['errors']) && is_file("$V/Public/own/own2/open.txt") && !file_exists("$V/Public/own/own2/mine.txt"), 'a copy leaves out what the user may not read, and says so: ' . json_encode($j['errors']));
+    ok(fb_job_start('fbtest', array('op' => 'delete', 'loc' => 'v:HD_a2', 'path' => '', 'names' => array('own2')), $e) === null && strpos($e, 'Linux does not let') === 0, 'nothing removed from a folder the user may not change: ' . $e);
+    @mkdir("$V/fbtest", 0777); chmod("$V/fbtest", 0777); file_put_contents("$V/fbtest/only-fbtest.txt", 'x'); chmod("$V/fbtest/only-fbtest.txt", 0666);
+    @mkdir("$V/test", 0777); chmod("$V/test", 0777);
+    ok(strpos($names('fbtest2', 'fbtest'), 'refused: Not allowed: the share "fbtest" is not open to fbtest2') === 0 && $names('fbtest', 'fbtest') !== '', 'through the volume a share keeps Samba\'s rules: not open to fbtest2 (drwxrwxrwx or not)');
+    ok(!fb_mkdir('fbtest2', 'v:HD_a2', 'test', 'nope', $e) && strpos($e, 'read only for fbtest2') !== false && !is_dir("$V/test/nope"), '... and read only stays read only: ' . $e);
+    ok(fb_read_bytes('fbtest2', 'v:HD_a2', 'fbtest', 'only-fbtest.txt', 0, 1, $e) === null && !fb_job_start('fbtest2', array('op' => 'delete', 'loc' => 'v:HD_a2', 'path' => 'fbtest', 'names' => array('only-fbtest.txt')), $e), '... nor read or removed from there');
+    ok(fb_resolve_writable('fbtest', 'v:HD_a2', '', $e) === null, 'the volume\'s top: as Linux allows (root\'s, 0755): not for users to add to');
+    $t = fb_tar_size('fbtest', 'v:HD_a2', '', array('own2', 'priv7'), $e);
+    ok($t && $t['files'] === 1, 'a download as tar leaves out what the user may not read (' . json_encode($t) . ')');
+    $r = fb_search_start('fbtest', array('loc' => 'v:HD_a2', 'path' => '', 'mask' => '*.txt'), $e);
+    $found = $r ? implode(',', array_map(function ($l) { return json_decode($l, true)['n']; }, file(fb_paths()['jobs'] . '/' . $r['id'] . '.found', FILE_IGNORE_NEW_LINES))) : $e;
+    $r = fb_search_start('fbtest2', array('loc' => 'v:HD_a2', 'path' => '', 'mask' => '*.txt'), $e);
+    $found2 = $r ? implode(',', array_map(function ($l) { return json_decode($l, true)['n']; }, file(fb_paths()['jobs'] . '/' . $r['id'] . '.found', FILE_IGNORE_NEW_LINES))) : $e;
+    ok(!in_array('only-fbtest.txt', explode(',', $found2), true), 'a search does not look into a share the user may not open: ' . $found2);
+    ok(!in_array('s.txt', explode(',', $found), true) && in_array('open.txt', explode(',', $found), true), 'a search does not look where the user may not: ' . $found);
+}
+fb_save_app_config(array('others' => 'system'));
+ok(isset(fb_locations('fbtest2')['r:']) && fb_list('fbtest2', 'r:', 'etc', $e) !== null, 'the whole system: Root too, as Linux allows');
+fb_save_app_config(array('others' => 'shares'));
 
 echo "local AI models (Hugging Face, Ollama)\n";
 $aq = function ($q) { $e = ''; $r = fb_ai_query('fbtest', $q, $e); return $r === null ? array('error' => $e) : $r; };

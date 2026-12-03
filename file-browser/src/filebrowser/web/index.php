@@ -5,7 +5,7 @@
 ini_set('display_errors', '0');
 require __DIR__ . '/lib.php';
 // PHP may still have older copies of these files in its cache right after an update: then drop them
-if (!defined('FB_BUILD') || FB_BUILD !== 18) {
+if (!defined('FB_BUILD') || FB_BUILD !== 19) {
     if (function_exists('opcache_invalidate')) foreach (glob(__DIR__ . '/*.php') ?: array() as $f) @opcache_invalidate($f, true);
     header('Cache-Control: no-store');
     echo '<div style="font:14px Arial;padding:20px">The File Browser was just updated. Please reload the page.</div>';
@@ -635,15 +635,17 @@ var FBX = (function () {
     }
     function drawLocs() {
         var aloc = st(S.act).loc;
-        $('fbx-locs-h').textContent = S.me.admin ? 'NAS' : 'Your shares';
+        var fs = S.locs.some(function (l) { return l.kind !== 'share'; });
+        $('fbx-locs-h').textContent = S.me.admin || fs ? 'NAS' : 'Your shares';
         var h = '';
         S.locs.forEach(function (l) {
             if (l.kind === 'root' && !S.set.hidden && !(aloc && aloc.id === l.id)) return;
-            var sub = l.kind === 'root' ? '/ · the whole system' : l.kind === 'volume' ? 'whole volume' : (l.access === 'ro' ? 'share · read only' : 'share');
+            var sub = l.kind === 'root' ? '/ · the whole system' + (S.me.admin ? '' : ', as Linux allows') : l.kind === 'volume' ? (S.me.admin ? 'whole volume' : 'volume · as Linux allows') : (l.access === 'ro' ? 'share · read only' : 'share');
             h += '<button type="button" class="fbx-loc' + (aloc && aloc.id === l.id ? ' fbx-on' : '') + '" data-id="' + esc(l.id) + '">' + (l.kind === 'root' ? svg('root', 16, '#5f6b73') : l.kind === 'volume' ? svg('vol', 16, '#5f6b73') : FOLDER) +
                 '<span>' + esc(l.label) + '<small>' + sub + '</small></span>' + (l.access === 'ro' ? svg('lock', 13, '#5f6b73') : '') + '</button>';
         });
-        $('fbx-locs').innerHTML = h || '<div class="fbx-empty">You have no shares on this NAS.</div>';
+        $('fbx-locs').innerHTML = h || '<div class="fbx-empty">' + (S.as ? esc(S.as) + ' has' : 'You have') + ' no shares on this NAS' +
+            (S.me.realAdmin && S.me.others === 'shares' ? ' (other users may only use their shares: Panel settings › Behaviour)' : '') + '.</div>';
         var favs = (S.set.favs || []).filter(function (f) { return locById(f.loc); });
         $('fbx-favs').innerHTML = favs.length ? '<h3 class="fbx-favh">Favourites</h3>' + favs.map(function (f, i) {
             var name = f.path ? f.path.split('/').pop() : locById(f.loc).label;
@@ -2340,7 +2342,7 @@ var FBX = (function () {
             (docked() ? '<div class="fbx-hint">In the dashboard pane only Name and Ext are shown, as it is narrow. The other columns show in Floating and Full screen.</div>' : '') +
             '<div class="fbx-hint">Drag the edge of a column header to change its width. <button type="button" class="fbx-btn fbx-left" id="fbx-rw" style="height:auto">Reset widths</button></div>' +
             '<div class="fbx-sec">Files</div>' +
-            '<label><input type="checkbox" id="fbx-s-hidden"' + (s.hidden ? ' checked' : '') + '> Show hidden files (names starting with a dot' + (S.me.admin ? '; and Root, the whole system' : '') + ')</label>' +
+            '<label><input type="checkbox" id="fbx-s-hidden"' + (s.hidden ? ' checked' : '') + '> Show hidden files (names starting with a dot' + (S.locs.some(function (l) { return l.kind === 'root'; }) ? '; and Root, the whole system' : '') + ')</label>' +
             '<label><input type="checkbox" id="fbx-s-ff"' + (s.foldersFirst ? ' checked' : '') + '> Folders first</label></div>';
         var box = function (title, body, id, right) { return '<div class="fbx-box"' + (id ? ' id="' + id + '"' : '') + '><div class="fbx-boxt">' + title + '</div>' + (right ? '<div class="fbx-boxr">' + right + '</div>' : '') + body + '</div>'; };
         var pStyle = '<div data-fp="style" class="fbx-fpage fbx-off">' +
@@ -2380,6 +2382,12 @@ var FBX = (function () {
             box('Warnings',
                 WARNS.map(function (w) { var on = !(s.warn && s.warn[w[0]] === false); return '<div class="fbx-wrow"><span>' + esc(w[1]) + '</span>' + sw('w-' + w[0], on) + '</div>'; }).join('') +
                 '<div class="fbx-wrow fbx-wall"><span><b>All warnings</b></span>' + sw('w-all', s.warnAll !== false) + '</div>', 'fbx-s-warns') +
+            (S.me.realAdmin ? box('Other users (not administrators)',
+                '<div class="fbx-field"><span>May browse</span><select id="fbx-s-others" style="justify-self:start">' +
+                    opt('shares', S.me.others, 'only their shares') + opt('volumes', S.me.others, 'their shares and the volumes, as Linux allows') +
+                    opt('system', S.me.others, 'their shares and the whole system, as Linux allows') + '</select></div>' +
+                '<div class="fbx-hint">Outside their shares they see what their Linux account may see: folders they may not enter or files they may not read are refused with the reason, ' +
+                    'as at a login of their own. The whole system also shows files every account may read (such as settings in /etc). For everyone, saved on the NAS.</div>', 'fbx-s-others-box') : '') +
             '</div>';
         var pages = [['cols', 'Columns'], ['style', 'Style'], ['beh', 'Behaviour']];
         var d = modal({ title: 'Panel settings', size: 'set',
@@ -2404,6 +2412,8 @@ var FBX = (function () {
                 s.warn = {};
                 WARNS.forEach(function (w) { if (!swOn(m, 'w-' + w[0])) s.warn[w[0]] = false; });
                 s.warnAll = swOn(m, 'w-all');
+                var oth = m.querySelector('#fbx-s-others');
+                if (oth && oth.value !== S.me.others) api('app_config', { others: oth.value }).then(function (r) { if (r.ok) { S.me.others = r.others; flash('Other users may now browse: ' + oth.options[oth.selectedIndex].text); if (S.as) start(true); } });
                 saveSettings(true);
                 $('fbx-hidden').setAttribute('aria-pressed', String(!!s.hidden));
                 applyTheme();
@@ -3325,10 +3335,10 @@ var FBX = (function () {
     function levelText(u) {
         if (u.admin) return 'administrator · full access';
         var n = u.rw + u.ro, a = [];
-        if (!n) return 'no shares';
         if (u.rw) a.push(u.rw + ' read/write');
         if (u.ro) a.push(u.ro + ' read only');
-        return n + ' share' + (n === 1 ? '' : 's') + ': ' + a.join(', ');
+        var shares = n ? n + ' share' + (n === 1 ? '' : 's') + ': ' + a.join(', ') : 'no shares';
+        return u.fs ? shares + ' · elsewhere as Linux allows' : shares;
     }
     function drawUser() {
         var r = S.me, acting = r.user !== r.real;
@@ -3336,7 +3346,7 @@ var FBX = (function () {
         var ro = S.locs.filter(function (l) { return l.kind === 'share' && l.access !== 'rw'; }).length;
         $('fbx-user').classList.toggle('fbx-as', acting);
         $('fbx-who').innerHTML = acting ? 'working as <b>' + esc(r.user) + '</b>' : '<b>' + esc(r.user) + '</b>';
-        $('fbx-badge').textContent = levelText({ admin: r.admin, rw: rw, ro: ro });
+        $('fbx-badge').textContent = levelText({ admin: r.admin, rw: rw, ro: ro, fs: S.locs.filter(function (l) { return l.kind !== 'share'; }).length });
         $('fbx-badge').className = 'fbx-badge' + (r.admin ? ' fbx-admin' : '');
         $('fbx-userbtn').disabled = !r.realAdmin;
         $('fbx-userbtn').title = r.realAdmin ? 'Work as another NAS user, with their rights' : '';
@@ -3391,7 +3401,8 @@ var FBX = (function () {
                 setActive(0);
                 drawLocs();
                 S.list = null; S.items = []; S.view = []; S.loc = null;
-                $('fbx-grid').innerHTML = '<div class="fbx-empty" style="grid-column:1/-1">' + (S.as ? esc(S.as) + ' has no access to any share on this NAS.' : 'You have no access to any share on this NAS.') + '</div>';
+                $('fbx-grid').innerHTML = '<div class="fbx-empty" style="grid-column:1/-1">' + (S.as ? esc(S.as) + ' has' : 'You have') + ' no share on this NAS' +
+                    (S.me.others === 'shares' ? ', and other users may only use their shares (Panel settings › Behaviour).' : ', and no volume Linux lets ' + (S.as ? 'them' : 'you') + ' into.') + '</div>';
                 $('fbx-path').innerHTML = ''; $('fbx-tabs').innerHTML = ''; $('fbx-note').hidden = true; drawKeys();
                 return;
             }

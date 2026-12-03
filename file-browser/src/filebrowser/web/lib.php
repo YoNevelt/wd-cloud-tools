@@ -12,8 +12,8 @@
 // The web server runs PHP as root, so every path is checked here: it must stay inside the location after
 // resolving links. New files and folders are given to the signed-in user, as Samba does.
 
-define('FB_VERSION', '1.18');
-define('FB_BUILD', 18);                 // the same number in api.php, dl.php and index.php: all files from one package
+define('FB_VERSION', '1.19');
+define('FB_BUILD', 19);                 // the same number in api.php, dl.php and index.php: all files from one package
 define('FB_NAME', 'File Browser');
 define('FB_PKG', 'filebrowser');
 define('FB_ADMIN_GROUP', 'administrators');
@@ -258,10 +258,10 @@ function fb_sign_in_users()
 // what a user can reach: administrator, or how many shares read/write and read only
 function fb_user_level($user)
 {
-    if (fb_user_is_admin($user)) return array('admin' => true, 'rw' => 0, 'ro' => 0);
-    $rw = 0; $ro = 0;
-    foreach (fb_locations($user) as $l) { if ($l['access'] === 'rw') $rw++; else $ro++; }
-    return array('admin' => false, 'rw' => $rw, 'ro' => $ro);
+    if (fb_user_is_admin($user)) return array('admin' => true, 'rw' => 0, 'ro' => 0, 'fs' => 0);
+    $rw = 0; $ro = 0; $fs = 0;
+    foreach (fb_locations($user) as $l) { if ($l['kind'] !== 'share') $fs++; elseif ($l['access'] === 'rw') $rw++; else $ro++; }
+    return array('admin' => false, 'rw' => $rw, 'ro' => $ro, 'fs' => $fs);
 }
 
 // who an administrator may give a new file to
@@ -507,17 +507,161 @@ function fb_volumes()
     return $out;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Linux rights. The app runs as root, so for everyone but administrators it checks what Linux would let that
+// user do - as Samba does inside a share, and as the user's own login would outside one: traverse (x) every
+// folder on the way, read (r) / write (w) the thing itself, and the sticky bit of /tmp-like folders.
+
+// uid and every gid of a user (main group and the groups listing them)
+function fb_unix_ids($user)
+{
+    static $c = array();
+    if (isset($c[$user])) return $c[$user];
+    $ids = fb_user_ids($user);
+    if ($ids === null) return $c[$user] = null;
+    $g = array($ids[1] => true);
+    foreach (fb_groups() as $name => $grp) if (in_array($user, $grp[1], true)) $g[$grp[0]] = true;
+    return $c[$user] = array($ids[0], $g);
+}
+
+// may the user do $bits ("r", "w", "x", any mix) to $st (a stat array)?
+function fb_unix_bits($st, $ids, $bits)
+{
+    if ($ids[0] === 0) return true;
+    $m = $st['mode'];
+    $shift = $st['uid'] === $ids[0] ? 6 : (isset($ids[1][$st['gid']]) ? 3 : 0);
+    foreach (str_split($bits) as $b) {
+        $need = $b === 'r' ? 4 : ($b === 'w' ? 2 : 1);
+        if (!(($m >> $shift) & $need)) return false;
+    }
+    return true;
+}
+
+// Inside a share's folder Samba's rules for that share hold too, however it is reached (the WD makes share
+// folders drwxrwxrwx, so Linux alone would open every share to everyone): no access, or read only.
+function fb_share_rule($user, $path, $bits, &$why = null)
+{
+    static $c = array();
+    if (!isset($c[$user])) {
+        $list = array();
+        foreach (fb_shares() as $n => $s) if ($s['path'] !== '/') $list[$s['path']] = array($n, fb_share_access($user, $n));
+        uksort($list, function ($a, $b) { return strlen($b) - strlen($a); });   // the innermost share decides
+        $c[$user] = $list;
+    }
+    foreach ($c[$user] as $p => $na) {
+        if (!fb_inside($path, $p)) continue;
+        if ($na[1] === '') { $why = 'the share "' . $na[0] . '" is not open to ' . $user; return false; }
+        if ($na[1] === 'ro' && strpos($bits, 'w') !== false) { $why = 'the share "' . $na[0] . '" is read only for ' . $user; return false; }
+        return true;
+    }
+    return true;
+}
+
+// $user may reach $path (x on every folder above it) and do $bits to it; administrators always may.
+// $why: what stopped it, for the message.
+function fb_unix_can($user, $path, $bits, &$why = null)
+{
+    if (fb_user_is_admin($user)) return true;
+    if (!fb_share_rule($user, $path, $bits, $why)) return false;
+    $ids = fb_unix_ids($user);
+    if ($ids === null) { $why = 'no such Linux user'; return false; }
+    static $dirOk = array();
+    $parts = explode('/', trim($path, '/'));
+    $name = array_pop($parts);
+    $d = '';
+    foreach ($parts as $seg) {
+        $d .= '/' . $seg;
+        $k = $user . "\0" . $d;
+        if (!isset($dirOk[$k])) { $st = @stat($d); $dirOk[$k] = $st && fb_unix_bits($st, $ids, 'x'); }
+        if (!$dirOk[$k]) { $why = 'the folder "' . basename($d) . '" (' . fb_unix_desc($d) . ') may not be passed'; return false; }
+    }
+    if ($bits === '') return true;
+    $st = @stat($path);
+    if (!$st) { $why = 'it is not there'; return false; }
+    if (!fb_unix_bits($st, $ids, $bits)) {
+        $what = array('r' => 'read', 'w' => 'changed', 'x' => (is_dir($path) ? 'opened' : 'run'));
+        $why = '"' . ($name === '' ? '/' : $name) . '" (' . fb_unix_desc($path) . ') may not be ' . $what[substr($bits, -1)] . ' by ' . $user;
+        if ($bits === 'rx' || $bits === 'xr') $why = '"' . $name . '" (' . fb_unix_desc($path) . ') may not be opened by ' . $user;
+        if ($bits === 'wx') $why = 'nothing may be added to or removed from "' . $name . '" (' . fb_unix_desc($path) . ') by ' . $user;
+        return false;
+    }
+    return true;
+}
+
+// "drwx------ root" - the rights and owner, for messages
+function fb_unix_desc($p)
+{
+    $st = @stat($p);
+    if (!$st) return '?';
+    $names = fb_uid_names();
+    return fb_perms($st['mode']) . ' ' . (isset($names[$st['uid']]) ? $names[$st['uid']] : $st['uid']);
+}
+
+// may the user remove or rename $entry inside $dir? (w+x on the folder; in a sticky folder only their own things)
+function fb_unix_may_remove($user, $dir, $entry, &$why = null)
+{
+    if (!fb_unix_can($user, $dir, 'wx', $why)) return false;
+    if (fb_user_is_admin($user)) return true;
+    $ds = @stat($dir);
+    $es = @lstat($entry);
+    $ids = fb_unix_ids($user);
+    if ($ds && ($ds['mode'] & 01000) && $es && $es['uid'] !== $ids[0] && $ds['uid'] !== $ids[0]) {
+        $why = '"' . basename($dir) . '" lets everyone remove only their own things (sticky), and "' . basename($entry) . '" is not ' . $user . '\'s';
+        return false;
+    }
+    return true;
+}
+
+// the same for one thing found while walking a tree (the folders above it were checked already)
+function fb_unix_here($user, $path, $bits, &$why = null)
+{
+    if (fb_user_is_admin($user)) return true;
+    $why = null;
+    if (!fb_share_rule($user, $path, $bits, $why)) return false;
+    $ids = fb_unix_ids($user);
+    $st = @stat($path);
+    return $ids !== null && $st && fb_unix_bits($st, $ids, $bits);
+}
+
+function fb_unix_msg($user, $why)
+{
+    if (strpos($why, 'the share "') === 0) return 'Not allowed: ' . $why . '.';
+    return 'Linux does not let ' . $user . ' do this: ' . $why . '.';
+}
+
+// What users who are not administrators may browse besides their shares (an administrator sets it):
+// 'shares' (only their shares), 'volumes' (also the volumes, as far as Linux lets them) or 'system' (also Root).
+function fb_app_config()
+{
+    $c = fb_read_json(fb_paths()['data'] . '/config.json');
+    $c = is_array($c) ? $c : array();
+    if (!isset($c['others']) || !in_array($c['others'], array('shares', 'volumes', 'system'), true)) $c['others'] = 'volumes';
+    return $c;
+}
+
+function fb_save_app_config($in)
+{
+    $c = fb_app_config();
+    if (isset($in['others']) && in_array($in['others'], array('shares', 'volumes', 'system'), true)) $c['others'] = $in['others'];
+    $p = fb_paths();
+    fb_mkdir_private($p['data']);
+    fb_write_file($p['data'] . '/config.json', json_encode($c));
+    return $c;
+}
+
 // id => array(label, path, kind, access) for $user
 function fb_locations($user)
 {
     $admin = fb_user_is_admin($user);
     $locs = array();
-    if ($admin) {
+    $others = $admin ? 'system' : fb_app_config()['others'];
+    if ($others === 'system') {
         $r = fb_test_env('FB_ROOT');
         $real = realpath($r !== false ? $r : '/');
         if ($real !== false) $locs['r:'] = array('label' => 'Root', 'path' => $real, 'kind' => 'root', 'access' => 'rw');
-        $locs += fb_volumes();
     }
+    // for users the volumes they can reach; inside, Linux's rights decide (as for their own login)
+    if ($others !== 'shares') foreach (fb_volumes() as $id => $v) if ($admin || fb_unix_can($user, $v['path'], 'x')) $locs[$id] = $v;
     foreach (fb_shares() as $name => $s) {
         $a = fb_share_access($user, $name);
         if ($a === '') continue;
@@ -569,6 +713,8 @@ function fb_resolve($user, $locId, $rel, &$error, &$loc = null)
     $real = realpath($loc['path'] . ($parts ? '/' . implode('/', $parts) : ''));
     if ($real === false) { $error = 'Not found: ' . ($parts ? implode('/', $parts) : $loc['label']); return null; }
     if (!fb_inside($real, $loc['path'])) { $error = 'This path leads outside ' . $loc['label'] . '.'; return null; }
+    $why = '';
+    if (!fb_unix_can($user, $real, is_dir($real) ? 'x' : '', $why)) { $error = fb_unix_msg($user, $why); return null; }
     return $real;
 }
 
@@ -578,6 +724,8 @@ function fb_resolve_writable($user, $locId, $rel, &$error, &$loc = null)
     $real = fb_resolve($user, $locId, $rel, $error, $loc);
     if ($real === null) return null;
     if ($loc['access'] !== 'rw') { $error = 'You can only read "' . $loc['label'] . '".'; return null; }
+    $why = '';
+    if (!fb_unix_can($user, $real, 'wx', $why)) { $error = fb_unix_msg($user, $why); return null; }
     return $real;
 }
 
@@ -639,6 +787,8 @@ function fb_list($user, $locId, $rel, &$error)
     $dir = fb_resolve($user, $locId, $rel, $error, $loc);
     if ($dir === null) return null;
     if (!is_dir($dir)) { $error = 'Not a folder.'; return null; }
+    $why = '';
+    if (!fb_unix_can($user, $dir, 'r', $why)) { $error = fb_unix_msg($user, $why); return null; }
     $dh = @opendir($dir);
     if (!$dh) { $error = 'This folder cannot be read.'; return null; }
     $admin = fb_user_is_admin($user);
@@ -711,6 +861,8 @@ function fb_rename($user, $locId, $rel, $from, $to, &$error)
     if ($b === null) return false;
     if (!file_exists($a) && !is_link($a)) { $error = '"' . $from . '" is not there any more.'; return false; }
     if ($from === $to) return true;
+    $why = '';
+    if (!fb_unix_may_remove($user, $dir, $a, $why)) { $error = fb_unix_msg($user, $why); return false; }
     if ((file_exists($b) || is_link($b)) && strcasecmp($from, $to) !== 0) { $error = '"' . $to . '" already exists.'; return false; }
     if (!@rename($a, $b)) { $error = 'It could not be renamed.'; return false; }
     return true;
@@ -729,6 +881,8 @@ function fb_read_text($user, $locId, $rel, $name, $max, &$error)
     $p = fb_child($user, $dir, $name, $loc, $error);
     if ($p === null) return null;
     if (!is_file($p)) { $error = 'Not a file.'; return null; }
+    $why = '';
+    if (!fb_unix_can($user, $p, 'r', $why)) { $error = fb_unix_msg($user, $why); return null; }
     $size = filesize($p);
     if ($size > $max) { $error = 'The file is larger than ' . round($max / 1048576) . ' MB.'; return null; }
     $s = @file_get_contents($p, false, null, 0, $max + 1);
@@ -737,7 +891,7 @@ function fb_read_text($user, $locId, $rel, $name, $max, &$error)
     if (fb_is_binary($s)) { $error = 'This is not a text file.'; return null; }
     if (!preg_match('//u', $s)) $s = utf8_encode_fallback($s);
     clearstatcache(true, $p);
-    return array('text' => $s, 'mtime' => filemtime($p), 'size' => $size, 'writable' => $loc['access'] === 'rw');
+    return array('text' => $s, 'mtime' => filemtime($p), 'size' => $size, 'writable' => $loc['access'] === 'rw' && fb_unix_can($user, $p, 'w') && fb_unix_can($user, $dir, 'wx'));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -753,29 +907,30 @@ function fb_tar_size($user, $locId, $rel, $names, &$error)
     $loc = null;
     $dir = fb_resolve($user, $locId, $rel, $error, $loc);
     if ($dir === null) return null;
-    $admin = fb_user_is_admin($user);
     $r = array('size' => 1024, 'files' => 0, 'partial' => false);
     $end = microtime(true) + 15;
     foreach ((array)$names as $n) {
         $p = fb_child($user, $dir, (string)$n, $loc, $error);
         if ($p === null) return null;
-        if (!fb_tar_size_walk($p, (string)$n, $admin, $r, $end)) { $r['partial'] = true; break; }
+        if (!fb_tar_size_walk($p, (string)$n, $user, $r, $end)) { $r['partial'] = true; break; }
     }
     return $r;
 }
 
-function fb_tar_size_walk($p, $name, $admin, &$r, $end)
+function fb_tar_size_walk($p, $name, $user, &$r, $end)
 {
     if (microtime(true) > $end) return false;
+    $admin = fb_user_is_admin($user);
     if (!$admin && fb_is_vetoed(basename($p))) return true;
     $l = @lstat($p);
     if ($l === false) return true;
+    if (!$admin && ($l['mode'] & 0170000) !== 0120000 && !fb_unix_here($user, $p, ($l['mode'] & 0170000) === 0040000 ? 'rx' : 'r')) return true;
     $t = $l['mode'] & 0170000;
     if ($t === 0120000) { $r['size'] += fb_tar_long_size($name) + fb_tar_long_size((string)@readlink($p)) + 512; return true; }
     if ($t === 0040000) {
         $r['size'] += fb_tar_long_size($name . '/') + 512;
         $d = @scandir($p);
-        if ($d) foreach ($d as $e) if ($e !== '.' && $e !== '..' && !fb_tar_size_walk($p . '/' . $e, $name . '/' . $e, $admin, $r, $end)) return false;
+        if ($d) foreach ($d as $e) if ($e !== '.' && $e !== '..' && !fb_tar_size_walk($p . '/' . $e, $name . '/' . $e, $user, $r, $end)) return false;
         return true;
     }
     if ($t !== 0100000) return true;
@@ -793,6 +948,8 @@ function fb_read_bytes($user, $locId, $rel, $name, $offset, $length, &$error)
     $p = fb_child($user, $dir, $name, $loc, $error);
     if ($p === null) return null;
     if (!is_file($p)) { $error = 'Not a file.'; return null; }
+    $why = '';
+    if (!fb_unix_can($user, $p, 'r', $why)) { $error = fb_unix_msg($user, $why); return null; }
     $size = filesize($p);
     $offset = max(0, (int)$offset);
     $length = max(0, min(262144, (int)$length));
@@ -830,6 +987,8 @@ function fb_save_text($user, $locId, $rel, $name, $text, $mtime, &$error)
     if (fb_root_top($loc, $dir)) { $error = FB_ROOT_TOP; return false; }
     if (!is_string($text) || strlen($text) > FB_TEXT_EDIT_MAX) { $error = 'The text is larger than 1 MB.'; return false; }
     $exists = is_file($p);
+    $why = '';
+    if ($exists && !fb_unix_can($user, $p, 'w', $why)) { $error = fb_unix_msg($user, $why); return false; }
     if ($exists) {
         clearstatcache(true, $p);
         if ($mtime !== null && (int)$mtime !== filemtime($p)) { $error = 'The file was changed by someone else since you opened it. Close it and open it again.'; return false; }
@@ -1258,6 +1417,9 @@ function fb_job_start($user, $in, &$error)
         $p = fb_child($user, $srcDir, $n, $loc, $error);
         if ($p === null) return null;
         if (!file_exists($p) && !is_link($p)) { $error = '"' . $n . '" is not there any more.'; return null; }
+        $why = '';
+        if ($op === 'copy' && !is_link($p) && !fb_unix_can($user, $p, is_dir($p) ? 'rx' : 'r', $why)) { $error = fb_unix_msg($user, $why); return null; }
+        if ($op !== 'copy' && !fb_unix_may_remove($user, $srcDir, $p, $why)) { $error = fb_unix_msg($user, $why); return null; }
         $items[] = $p;
     }
     $dest = '';
@@ -1321,7 +1483,7 @@ function fb_needed_functions()
         . 'pathinfo pow preg_match preg_match_all preg_quote preg_replace preg_split proc_close proc_get_status proc_open '
         . 'proc_terminate random_bytes rawurlencode readdir readlink realpath register_shutdown_function rename rmdir '
         . 'round rsort rtrim scandir session_name session_save_path session_start session_status session_write_close '
-        . 'set_time_limit setcookie sleep sort stat str_ireplace str_pad str_repeat str_replace strcasecmp '
+        . 'set_time_limit setcookie sleep sort stat str_ireplace str_pad str_repeat str_replace str_split strcasecmp '
         . 'stream_copy_to_stream stream_select stream_set_blocking strip_tags stripos strlen strpbrk strpos strrpos '
         . 'strtolower strtoupper substr substr_replace symlink sys_get_temp_dir time touch trim ucfirst uksort unlink '
         . 'usleep usort'));
