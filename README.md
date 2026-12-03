@@ -13,3 +13,12 @@ Each tool's README explains how to install, use and build it.
 
 These tools are not made or supported by Western Digital. Changing the NAS over SSH or installing
 custom apps is at your own risk.
+
+## License
+
+The code in this repository is under the [MIT License](LICENSE).
+
+The Cryptomator Vaults package (`.bin`) also contains third-party software under its own licence: the
+Cryptomator CLI (AGPL-3.0; the source of the version used is the fork
+[YoNevelt/cryptomator-cli](https://github.com/YoNevelt/cryptomator-cli)) and the Java runtime it runs on
+(GPL-2.0 with the Classpath Exception).
