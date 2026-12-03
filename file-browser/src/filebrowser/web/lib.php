@@ -12,8 +12,8 @@
 // The web server runs PHP as root, so every path is checked here: it must stay inside the location after
 // resolving links. New files and folders are given to the signed-in user, as Samba does.
 
-define('FB_VERSION', '1.19');
-define('FB_BUILD', 19);                 // the same number in api.php, dl.php and index.php: all files from one package
+define('FB_VERSION', '1.20');
+define('FB_BUILD', 20);                 // the same number in api.php, dl.php and index.php: all files from one package
 define('FB_NAME', 'File Browser');
 define('FB_PKG', 'filebrowser');
 define('FB_ADMIN_GROUP', 'administrators');
@@ -52,6 +52,8 @@ function fb_paths()
         'passwd'   => $root . '/etc/passwd',
         'group'    => $root . '/etc/group',
         'shadow'   => $root . '/etc/shadow',
+        'root'     => $root,
+        'mounts'   => $root . '/proc/mounts',
     );
     return $p;
 }
@@ -507,6 +509,30 @@ function fb_volumes()
     return $out;
 }
 
+// Unlocked Cryptomator vaults (Cryptomator Vaults app): mounted as fuse.cryptomator, usually on
+// /mnt/cryptomator/<vault> - outside the volumes, so they get locations of their own. Those mounted into a folder
+// of a volume (a custom mount point) are reached there.
+function fb_vault_mounts()
+{
+    $p = fb_paths();
+    $out = array();
+    $vols = fb_volumes();
+    foreach (fb_lines($p['mounts']) as $line) {
+        $f = explode(' ', $line);
+        if (count($f) < 3) continue;
+        if ($f[2] !== 'fuse.cryptomator' && strpos($f[0], 'cryptomator:') !== 0) continue;
+        $mp = preg_replace_callback('/\\\\([0-7]{3})/', function ($m) { return chr(octdec($m[1])); }, $f[1]);
+        $real = realpath($p['root'] . $mp);
+        if ($real === false || !is_dir($real)) continue;
+        foreach ($vols as $v) if (fb_inside($real, $v['path'])) continue 2;
+        $name = basename($real);
+        if (!fb_valid_name($name) || isset($out['c:' . $name])) continue;
+        $out['c:' . $name] = array('label' => $name, 'path' => $real, 'kind' => 'vault', 'access' => 'rw');
+    }
+    uksort($out, 'strcasecmp');
+    return $out;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Linux rights. The app runs as root, so for everyone but administrators it checks what Linux would let that
 // user do - as Samba does inside a share, and as the user's own login would outside one: traverse (x) every
@@ -661,7 +687,10 @@ function fb_locations($user)
         if ($real !== false) $locs['r:'] = array('label' => 'Root', 'path' => $real, 'kind' => 'root', 'access' => 'rw');
     }
     // for users the volumes they can reach; inside, Linux's rights decide (as for their own login)
-    if ($others !== 'shares') foreach (fb_volumes() as $id => $v) if ($admin || fb_unix_can($user, $v['path'], 'x')) $locs[$id] = $v;
+    if ($others !== 'shares') {
+        foreach (fb_volumes() as $id => $v) if ($admin || fb_unix_can($user, $v['path'], 'x')) $locs[$id] = $v;
+        foreach (fb_vault_mounts() as $id => $v) if ($admin || fb_unix_can($user, $v['path'], 'x')) $locs[$id] = $v;
+    }
     foreach (fb_shares() as $name => $s) {
         $a = fb_share_access($user, $name);
         if ($a === '') continue;
@@ -1480,13 +1509,13 @@ function fb_needed_functions()
         . 'http_response_code ignore_user_abort implode in_array ini_get ini_set is_array is_dir is_executable is_file '
         . 'is_int is_link is_resource is_scalar is_string is_uploaded_file json_decode json_encode lchgrp lchown lstat '
         . 'ltrim max microtime min mkdir mt_rand natcasesort ob_end_flush ob_get_level octdec opendir ord parse_url '
-        . 'pathinfo pow preg_match preg_match_all preg_quote preg_replace preg_split proc_close proc_get_status proc_open '
-        . 'proc_terminate random_bytes rawurlencode readdir readlink realpath register_shutdown_function rename rmdir '
-        . 'round rsort rtrim scandir session_name session_save_path session_start session_status session_write_close '
-        . 'set_time_limit setcookie sleep sort stat str_ireplace str_pad str_repeat str_replace str_split strcasecmp '
-        . 'stream_copy_to_stream stream_select stream_set_blocking strip_tags stripos strlen strpbrk strpos strrpos '
-        . 'strtolower strtoupper substr substr_replace symlink sys_get_temp_dir time touch trim ucfirst uksort unlink '
-        . 'usleep usort'));
+        . 'pathinfo pow preg_match preg_match_all preg_quote preg_replace preg_replace_callback preg_split proc_close '
+        . 'proc_get_status proc_open proc_terminate random_bytes rawurlencode readdir readlink realpath '
+        . 'register_shutdown_function rename rmdir round rsort rtrim scandir session_name session_save_path session_start '
+        . 'session_status session_write_close set_time_limit setcookie sleep sort stat str_ireplace str_pad str_repeat '
+        . 'str_replace str_split strcasecmp stream_copy_to_stream stream_select stream_set_blocking strip_tags stripos '
+        . 'strlen strpbrk strpos strrpos strtolower strtoupper substr substr_replace symlink sys_get_temp_dir time touch '
+        . 'trim ucfirst uksort unlink usleep usort'));
 }
 
 function fb_missing_functions()

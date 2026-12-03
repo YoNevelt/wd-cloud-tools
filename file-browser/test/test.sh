@@ -464,6 +464,21 @@ if ($root) {
     ok(!in_array('only-fbtest.txt', explode(',', $found2), true), 'a search does not look into a share the user may not open: ' . $found2);
     ok(!in_array('s.txt', explode(',', $found), true) && in_array('open.txt', explode(',', $found), true), 'a search does not look where the user may not: ' . $found);
 }
+echo "unlocked Cryptomator vaults (/mnt/cryptomator)\n";
+@mkdir("$R/proc", 0755); @mkdir("$R/mnt/cryptomator/Local AI", 0777, true); @mkdir("$R/mnt/cryptomator/Theirs", 0700, true); @mkdir("$V/Public/Decrypted", 0777);
+chmod("$R/mnt/cryptomator/Local AI", 0777); chmod("$R/mnt/cryptomator/Theirs", 0700);
+file_put_contents("$R/mnt/cryptomator/Local AI/model.gguf", 'gguf');
+file_put_contents("$R/proc/mounts", "/dev/sda2 /mnt/HD/HD_a2 ext4 rw 0 0\ncryptomator:Local_AI /mnt/cryptomator/Local\\040AI fuse.cryptomator rw,nosuid,nodev,allow_other 0 0\n"
+    . "cryptomator:Theirs /mnt/cryptomator/Theirs fuse.cryptomator rw 0 0\ncryptomator:Dec /mnt/HD/HD_a2/Public/Decrypted fuse.cryptomator rw 0 0\nsshfs#x /mnt/other fuse.sshfs rw 0 0\n");
+$l = fb_locations('fbtest2');
+ok(isset($l['c:Local AI']) && $l['c:Local AI']['kind'] === 'vault' && !isset($l['c:Decrypted']), 'an unlocked vault on /mnt/cryptomator is a location (one inside a volume is reached there)');
+ok($root ? !isset($l['c:Theirs']) && isset(fb_locations('yonevelt')['c:Theirs']) : true, '... for users only if Linux lets them in (administrators: all)');
+$r = fb_list('fbtest2', 'c:Local AI', '', $e);
+ok($r && $r['items'][0]['n'] === 'model.gguf' && fb_mkdir('fbtest2', 'c:Local AI', '', 'new', $e), 'browse and change it as Linux allows: ' . $e);
+fb_save_app_config(array('others' => 'shares'));
+ok(!isset(fb_locations('fbtest2')['c:Local AI']), 'only shares: no vault locations for users');
+unlink("$R/proc/mounts");
+ok(!isset(fb_locations('yonevelt')['c:Local AI']), 'locked (not mounted): gone');
 fb_save_app_config(array('others' => 'system'));
 ok(isset(fb_locations('fbtest2')['r:']) && fb_list('fbtest2', 'r:', 'etc', $e) !== null, 'the whole system: Root too, as Linux allows');
 fb_save_app_config(array('others' => 'shares'));

@@ -34,7 +34,7 @@ what every account may read there, such as the settings in `/etc` - choose it on
 
 ## Install
 
-1. Download `MyCloudEX2Ultra_filebrowser_1.19.bin` (the newest version) from the [Releases](../../releases) page (or `dist/`).
+1. Download `MyCloudEX2Ultra_filebrowser_1.20.bin` (the newest version) from the [Releases](../../releases) page (or `dist/`).
 2. In the NAS dashboard: **Apps → Install an app manually** → choose the `.bin` file.
 3. Click **Configure**.
 
@@ -45,7 +45,8 @@ checks the password against the NAS's own user list (`/etc/shadow`), so there is
 
 ## The panel
 
-* **Locations** on the left: volumes (for other users as far as Linux lets them, see above) and shares. A lock marks a read-only share,
+* **Locations** on the left: volumes (for other users as far as Linux lets them, see above), unlocked
+  **Cryptomator vaults** mounted on `/mnt/cryptomator` (by the Cryptomator Vaults app; the same rule) and shares. A lock marks a read-only share,
   and a yellow note above the list says so too. With **Hidden files** on, administrators (and other users, if allowed) also get **Root** at
   the top: the whole system from `/`. The top of the system itself (the folders directly in `/`, such as `lib`
   or `usr`) is protected even for administrators: there only View (F3), New folder (F7), Properties (Alt+Enter) and Download

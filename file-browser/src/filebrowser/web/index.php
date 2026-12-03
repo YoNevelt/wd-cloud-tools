@@ -5,7 +5,7 @@
 ini_set('display_errors', '0');
 require __DIR__ . '/lib.php';
 // PHP may still have older copies of these files in its cache right after an update: then drop them
-if (!defined('FB_BUILD') || FB_BUILD !== 19) {
+if (!defined('FB_BUILD') || FB_BUILD !== 20) {
     if (function_exists('opcache_invalidate')) foreach (glob(__DIR__ . '/*.php') ?: array() as $f) @opcache_invalidate($f, true);
     header('Cache-Control: no-store');
     echo '<div style="font:14px Arial;padding:20px">The File Browser was just updated. Please reload the page.</div>';
@@ -461,6 +461,7 @@ var FBX = (function () {
         refresh: '<path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/>',
         gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
         vol: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18"/>',
+        vault: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="12" cy="12" r="3.5"/><path d="M12 8.5v-1M12 16.5v-1M15.5 12h1M7.5 12h1M6 20v1.5M18 20v1.5"/>',
         share: '<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
         lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
         upload: '<path d="M12 16V4M6 10l6-6 6 6M4 20h16"/>', download: '<path d="M12 4v12M6 10l6 6 6-6M4 20h16"/>',
@@ -640,8 +641,9 @@ var FBX = (function () {
         var h = '';
         S.locs.forEach(function (l) {
             if (l.kind === 'root' && !S.set.hidden && !(aloc && aloc.id === l.id)) return;
-            var sub = l.kind === 'root' ? '/ · the whole system' + (S.me.admin ? '' : ', as Linux allows') : l.kind === 'volume' ? (S.me.admin ? 'whole volume' : 'volume · as Linux allows') : (l.access === 'ro' ? 'share · read only' : 'share');
-            h += '<button type="button" class="fbx-loc' + (aloc && aloc.id === l.id ? ' fbx-on' : '') + '" data-id="' + esc(l.id) + '">' + (l.kind === 'root' ? svg('root', 16, '#5f6b73') : l.kind === 'volume' ? svg('vol', 16, '#5f6b73') : FOLDER) +
+            var sub = l.kind === 'root' ? '/ · the whole system' + (S.me.admin ? '' : ', as Linux allows') : l.kind === 'volume' ? (S.me.admin ? 'whole volume' : 'volume · as Linux allows') :
+                l.kind === 'vault' ? 'unlocked vault' + (S.me.admin ? '' : ' · as Linux allows') : (l.access === 'ro' ? 'share · read only' : 'share');
+            h += '<button type="button" class="fbx-loc' + (aloc && aloc.id === l.id ? ' fbx-on' : '') + '" data-id="' + esc(l.id) + '">' + (l.kind === 'root' ? svg('root', 16, '#5f6b73') : l.kind === 'volume' ? svg('vol', 16, '#5f6b73') : l.kind === 'vault' ? svg('vault', 16, '#5f6b73') : FOLDER) +
                 '<span>' + esc(l.label) + '<small>' + sub + '</small></span>' + (l.access === 'ro' ? svg('lock', 13, '#5f6b73') : '') + '</button>';
         });
         $('fbx-locs').innerHTML = h || '<div class="fbx-empty">' + (S.as ? esc(S.as) + ' has' : 'You have') + ' no shares on this NAS' +
