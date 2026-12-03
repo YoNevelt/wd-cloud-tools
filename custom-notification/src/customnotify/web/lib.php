@@ -455,40 +455,43 @@ function cn_request($s)
     return array('url' => $c['url'], 'args' => $args, 'space' => $c['space']);
 }
 
-// The whole file in the built-in SMS format - the layout the dashboard's own SMS form reads and writes.
+// The whole file in the built-in SMS format, as the dashboard's own Save writes it. The order of the item's
+// elements matters: the dashboard's Save (system_mgr.cgi cgi_sms_modify) writes its values by position -
+// url, special_char, country_code1, phone_number1, country_code2, phone_number2, text (left as is), then
+// username, password, other1... - so any other order mixes the values up. Empty elements are self-closing.
 function cn_sms_xml($m, $enable, $proxy_enable, $proxy_url)
 {
     $args = cn_sms_args($m);
-    $el = function ($tag, $arg, $val, $short = false) {
+    $el = function ($ind, $tag, $arg, $val) {
         $a = $arg !== null && $arg !== '' ? ' arg_name="' . cn_xe($arg) . '"' : '';
-        if ($short && $val === '') return '      <' . $tag . $a . "/>\n";
-        return '      <' . $tag . $a . '>' . cn_xe($val) . '</' . $tag . ">\n";
+        return $ind . '<' . $tag . $a . ($val === '' ? '/>' : '>' . cn_xe($val) . '</' . $tag . '>') . "\n";
     };
+    $c = '    ';
+    $i = '      ';
     $x = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<smsinfo version=\"0.0\">\n  <common>\n"
-        . '    <sms_enable>' . ($enable ? '1' : '0') . "</sms_enable>\n"
-        . "    <station_conunt>1</station_conunt>\n"
-        . '    <using_station>' . cn_xe($m['name']) . "</using_station>\n"
-        . '    <proxy_enable>' . cn_xe($proxy_enable) . "</proxy_enable>\n"
-        . ($proxy_url === '' ? "    <proxy_url/>\n" : '    <proxy_url>' . cn_xe($proxy_url) . "</proxy_url>\n")
-        . '    <url_arg1>' . cn_xe($args[0]) . "</url_arg1>\n"
-        . '    <url_arg2>' . cn_xe($args[1]) . "</url_arg2>\n"
+        . $el($c, 'sms_enable', null, $enable ? '1' : '0')
+        . $el($c, 'station_conunt', null, '1')
+        . $el($c, 'using_station', null, $m['name'])
+        . $el($c, 'proxy_enable', null, $proxy_enable)
+        . $el($c, 'proxy_url', null, $proxy_url)
+        . $el($c, 'url_arg1', null, $args[0])
+        . $el($c, 'url_arg2', null, $args[1])
         . "  </common>\n  <station>\n"
         . '    <item item_name="' . cn_xe($m['name']) . "\">\n"
-        . '      <url>' . cn_xe($m['url']) . "</url>\n"
-        . '      <special_char>' . cn_xe($m['space'] === '' ? ' ' : $m['space']) . "</special_char>\n"
-        . $el('username', $m['user_arg'], $m['user'])
-        . $el('password', $m['pass_arg'], $m['pass']);
+        . $el($i, 'url', null, $m['url'])
+        . $el($i, 'special_char', null, $m['space'] === '' ? ' ' : $m['space'])
+        . $el($i, 'country_code1', null, '')
+        . $el($i, 'phone_number1', $m['phone_arg'], $m['phone1'])
+        . $el($i, 'country_code2', null, '')
+        . $el($i, 'phone_number2', $m['phone_arg'], $m['phone2'])
+        . $el($i, 'text', $m['text_arg'], '')
+        . $el($i, 'username', $m['user_arg'], $m['user'])
+        . $el($i, 'password', $m['pass_arg'], $m['pass']);
     $n = 0;
     foreach ($m['others'] as $o) {
-        if ($o['arg'] !== '') $x .= $el('other' . (++$n), $o['arg'], $o['val']);
+        if ($o['arg'] !== '') $x .= $el($i, 'other' . (++$n), $o['arg'], $o['val']);
     }
-    $x .= "      <country_code1/>\n"
-        . $el('phone_number1', $m['phone_arg'], $m['phone1'])
-        . "      <country_code2/>\n"
-        . $el('phone_number2', $m['phone_arg'], $m['phone2'])
-        . $el('text', $m['text_arg'], '', true)
-        . "    </item>\n  </station>\n</smsinfo>\n";
-    return $x;
+    return $x . "    </item>\n  </station>\n</smsinfo>\n";
 }
 
 // The station item for Telegram / Custom, laid out like the dashboard writes it (its form needs these elements).

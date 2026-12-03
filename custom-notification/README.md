@@ -54,8 +54,10 @@ provider expects (e.g. `to`, `user`, `password`, `api_id`, `text`). Unlike the d
 parameter names can be changed here; a field with no parameter name is not used and not shown in the
 dashboard's form (e.g. give an *Other* field a name to make it appear there).
 
-Save writes the whole file in the dashboard's own format and builds the request the way the dashboard
-does: `user=...&password=...&<others>&to=<phone>&text=` for each phone number. The dashboard's checks
+Save writes the whole file in the dashboard's own format - including the order of the elements, which
+matters: the dashboard's own Save writes its values into them by position, so a file in another order
+gets its values mixed up the next time the dashboard's form is saved. The request is built the way the
+dashboard does it: `user=...&password=...&<others>&to=<phone>&text=` for each phone number. The dashboard's checks
 apply too: phone numbers are digits only (country code included), the user name and password are needed
 when they have a parameter name, and the password can't contain `< > % & . *`.
 

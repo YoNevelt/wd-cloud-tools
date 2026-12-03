@@ -105,27 +105,121 @@ $wdTemplate = <<<'XML'
     <using_station>SMS provider</using_station>
     <proxy_enable>0</proxy_enable>
     <proxy_url/>
-    <url_arg1></url_arg1>
-    <url_arg2></url_arg2>
+    <url_arg1/>
+    <url_arg2/>
   </common>
   <station>
     <item item_name="SMS provider">
       <url>https://api.smsprovider.com</url>
       <special_char> </special_char>
-      <username arg_name="user"></username>
-      <password arg_name="password"></password>
-      <other1 arg_name="api_id"></other1>
       <country_code1/>
-      <phone_number1 arg_name="to"></phone_number1>
+      <phone_number1 arg_name="to"/>
+      <country_code2/>
+      <phone_number2 arg_name="to"/>
+      <text arg_name="text"/>
+      <username arg_name="user"/>
+      <password arg_name="password"/>
+      <other1 arg_name="api_id"/>
+    </item>
+  </station>
+</smsinfo>
+
+XML;
+ok(cn_sms_xml(cn_sms_defaults(), true, '0', '') === $wdTemplate, 'the default settings: the dashboard\'s format and order');
+
+echo "the dashboard's own Save (system_mgr.cgi cgi_sms_modify, as seen on the NAS)\n";
+// It writes the form's values into the station item by position: url, special_char, country code 1, phone 1,
+// country code 2, phone 2, (text left as is), then the extra rows (user name, password, others) in order.
+// Empty elements come out self-closing.
+function wd_form_save($text, $f)
+{
+    $text = preg_replace_callback('#<item item_name="[^"]*">(.*?)</item>#s', function ($it) use ($f) {
+        preg_match_all('#<([A-Za-z0-9_]+)((?:\s+[a-z_]+="[^"]*")*)\s*(?:/>|>(.*?)</\1>)#s', $it[1], $m, PREG_SET_ORDER);
+        $vals = array_merge(array($f['url'], $f['space'], $f['cc1'], $f['phone1'], $f['cc2'], $f['phone2'], null), $f['data']);
+        $out = '<item item_name="' . $f['name'] . "\">\n";
+        foreach ($m as $k => $e) {
+            $v = array_key_exists($k, $vals) && $vals[$k] !== null ? $vals[$k] : (isset($e[3]) ? $e[3] : '');
+            $out .= '      <' . $e[1] . $e[2] . ($v === '' ? '/>' : '>' . $v . '</' . $e[1] . '>') . "\n";
+        }
+        return $out . '    </item>';
+    }, $text);
+    foreach (array('using_station' => $f['name'], 'url_arg1' => $f['arg1'], 'url_arg2' => $f['arg2']) as $tag => $v) {
+        $text = preg_replace('#<' . $tag . '\s*/>|<' . $tag . '>.*?</' . $tag . '>#s', $v === '' ? '<' . $tag . '/>' : '<' . $tag . '>' . $v . '</' . $tag . '>', $text);
+    }
+    return $text;
+}
+$form = array('name' => 'Clickatel-FORM', 'url' => 'https://api.clickatell.com/http/sendmsg', 'space' => ' ', 'cc1' => '', 'phone1' => 'PHONE_NUMBER1',
+    'cc2' => '', 'phone2' => '', 'data' => array('USERNAME', 'PASSWORD', 'API_ID'),
+    'arg1' => 'user=USERNAME&amp;password=PASSWORD&amp;api_id=API_ID&amp;to=PHONE_NUMBER1&amp;text=', 'arg2' => '');
+$oldApp = <<<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<smsinfo version="0.0">
+  <common>
+    <sms_enable>1</sms_enable>
+    <station_conunt>1</station_conunt>
+    <using_station>Clickatel-APP</using_station>
+    <proxy_enable>0</proxy_enable>
+    <proxy_url/>
+    <url_arg1>user=USERNAME&amp;password=PASSWORD&amp;api_id=API_ID&amp;to=PHONE_NUMBER1&amp;text=</url_arg1>
+    <url_arg2></url_arg2>
+  </common>
+  <station>
+    <item item_name="Clickatel-APP">
+      <url>https://api.clickatell.com/http/sendmsg</url>
+      <special_char> </special_char>
+      <username arg_name="user">USERNAME</username>
+      <password arg_name="password">PASSWORD</password>
+      <other1 arg_name="api_id">API_ID</other1>
+      <country_code1/>
+      <phone_number1 arg_name="to">PHONE_NUMBER1</phone_number1>
       <country_code2/>
       <phone_number2 arg_name="to"></phone_number2>
       <text arg_name="text"/>
     </item>
   </station>
 </smsinfo>
-
 XML;
-ok(cn_sms_xml(cn_sms_defaults(), true, '0', '') === $wdTemplate, 'the default settings give exactly the dashboard\'s format');
+$seenOnNas = <<<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<smsinfo version="0.0">
+  <common>
+    <sms_enable>1</sms_enable>
+    <station_conunt>1</station_conunt>
+    <using_station>Clickatel-FORM</using_station>
+    <proxy_enable>0</proxy_enable>
+    <proxy_url/>
+    <url_arg1>user=USERNAME&amp;password=PASSWORD&amp;api_id=API_ID&amp;to=PHONE_NUMBER1&amp;text=</url_arg1>
+    <url_arg2/>
+  </common>
+  <station>
+    <item item_name="Clickatel-FORM">
+      <url>https://api.clickatell.com/http/sendmsg</url>
+      <special_char> </special_char>
+      <username arg_name="user"/>
+      <password arg_name="password">PHONE_NUMBER1</password>
+      <other1 arg_name="api_id"/>
+      <country_code1/>
+      <phone_number1 arg_name="to">PHONE_NUMBER1</phone_number1>
+      <country_code2>USERNAME</country_code2>
+      <phone_number2 arg_name="to">PASSWORD</phone_number2>
+      <text arg_name="text">API_ID</text>
+    </item>
+  </station>
+</smsinfo>
+XML;
+ok(wd_form_save($oldApp, $form) === $seenOnNas, 'the model of the dashboard\'s Save reproduces the mixed-up file seen on the NAS');
+$s = cn_clean(array('mode' => 'sms', 'enabled' => true, 'sms' => array('name' => 'Clickatel-FORM', 'url' => 'https://api.clickatell.com/http/sendmsg',
+    'space' => '', 'phone_arg' => 'to', 'phone1' => '447700900123', 'phone2' => '', 'user_arg' => 'user', 'user' => 'USERNAME',
+    'pass_arg' => 'password', 'pass' => 'PASSWORD', 'others' => array(array('arg' => 'api_id', 'val' => 'API_ID')), 'text_arg' => 'text')), $e);
+$appFile = cn_sms_xml($s['sms'], true, '0', '');
+$form2 = array_merge($form, array('phone1' => '447700900123', 'arg1' => 'user=USERNAME&amp;password=PASSWORD&amp;api_id=API_ID&amp;to=447700900123&amp;text='));
+ok(wd_form_save($appFile, $form2) === $appFile, 'the dashboard\'s Save over the app\'s file changes nothing (same values, same layout)');
+$two = cn_clean(array_replace_recursive(array('mode' => 'sms', 'enabled' => true, 'sms' => $s['sms']), array('sms' => array('phone2' => '447700900456', 'others' => array(array('arg' => 'api_id', 'val' => '7'), array('arg' => 'from', 'val' => 'NAS'))))), $e);
+$appFile = cn_sms_xml($two['sms'], true, '0', '');
+$a = cn_sms_args($two['sms']);
+$form3 = array_merge($form, array('phone1' => '447700900123', 'phone2' => '447700900456', 'data' => array('USERNAME', 'PASSWORD', '7', 'NAS'),
+    'arg1' => str_replace('&', '&amp;', $a[0]), 'arg2' => str_replace('&', '&amp;', $a[1])));
+ok(wd_form_save($appFile, $form3) === $appFile, '... also with two phones and two "Other" fields');
 
 echo "reading the NAS's settings\n";
 $st = cn_state();
