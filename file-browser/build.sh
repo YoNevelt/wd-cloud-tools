@@ -79,6 +79,10 @@ BUILD=$(sed -n "s/^define('FB_BUILD', \([0-9]*\));.*/\1/p" "$SRC/web/lib.php")
 for f in api.php dl.php index.php; do
     grep -q "FB_BUILD !== $BUILD)" "$SRC/web/$f" || die "web/$f expects another FB_BUILD than lib.php ($BUILD)"
 done
+# the minor version is the build number: build 9 is 1.09, build 12 is 1.12
+WANT="${VERSION%%.*}.$(printf '%02d' "$BUILD")"
+[ "$VERSION" = "$WANT" ] || die "the version ($VERSION) should be $WANT for FB_BUILD $BUILD - set it in apkg.rc and FB_VERSION in web/lib.php"
+
 CRLF=$(grep -l $'\r' "$SRC"/*.sh "$SRC/apkg.rc" "$SRC"/web/*.php 2>/dev/null || true)
 [ -z "$CRLF" ] || die "Windows line endings (CRLF) found in: $(echo "$CRLF" | tr '\n' ' ')- they would break on the NAS"
 for f in "$SRC"/web/*.php; do

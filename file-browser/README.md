@@ -20,7 +20,7 @@ other users here as well, and nobody can leave a share by a `..` path or a link 
 
 ## Install
 
-1. Download `MyCloudEX2Ultra_filebrowser_1.00.bin` from the [Releases](../../releases) page (or `dist/`).
+1. Download `MyCloudEX2Ultra_filebrowser_1.09.bin` (the newest version) from the [Releases](../../releases) page (or `dist/`).
 2. In the NAS dashboard: **Apps → Install an app manually** → choose the `.bin` file.
 3. Click **Configure**.
 
@@ -305,6 +305,10 @@ is why it only counts without an extension or for program extensions.
 builds `dist/MyCloudEX2Ultra_filebrowser_<version>.bin` (other models: `./build.sh <model>`, see
 [My Cloud Upgrade's README](../my-cloud-upgrade/README.md#building-for-another-model)). WD's packaging
 tool is downloaded into `tools/` the first time. The app is PHP only - no programs for the NAS.
+
+The minor version is the internal build number (`FB_BUILD` in `web/lib.php`): build 9 is version 1.09. When
+the files change, raise `FB_BUILD` (also in `api.php`, `dl.php` and `index.php`) and the version in `apkg.rc`
+and `FB_VERSION`; `build.sh` stops if they do not match.
 
 
 ## Tests
