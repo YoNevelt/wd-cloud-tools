@@ -126,6 +126,12 @@ check "an .html file is never shown as a page" 'echo "<script>x</script>" > "$V/
 check "users cannot work as someone else" 'api $J.user "{\"action\":\"whoami\",\"as\":\"fbtadmin\"}" | grep -q "Only administrators"'
 check "upload pieces as a form (multipart)" 'id=$(api $J.user "{\"action\":\"upload_start\",\"loc\":\"s:FbtPublic\",\"path\":\"\",\"name\":\"form.txt\",\"size\":5}" | jq_ "d[\"upload\"][\"id\"]"); printf hello > /tmp/fb-piece; curl -s -b $J.user -H "X-FileBrowser: 1" -F "chunk=@/tmp/fb-piece" "$B/apps/filebrowser/api.php?action=upload_chunk&id=$id&offset=0" | grep -q "\"have\":5" && api $J.user "{\"action\":\"upload_finish\",\"id\":\"$id\"}" | grep -q ok && [ "$(cat "$V/FbtPublic/form.txt")" = hello ]'
 check "file info for users: no changes" 'api $J.user "{\"action\":\"info\",\"loc\":\"s:FbtShare\",\"path\":\"\",\"name\":\"readme.txt\"}" | jq_ "(d[\"info\"][\"size\"], d[\"info\"][\"canChange\"])" | grep -qx "(21, False)" && api $J.user "{\"action\":\"chattr\",\"loc\":\"s:FbtShare\",\"path\":\"\",\"name\":\"readme.txt\",\"mode\":\"0600\"}" | grep -q "Only administrators"'
+mkdir -p /var/www/fbt-x && cp "$APP"/web/*.php /var/www/fbt-x/
+sed -i "s/^define('FB_BUILD', [0-9]*);/define('FB_BUILD', 2);/" /var/www/fbt-x/lib.php
+check "older lib.php still cached after an update: says reload" 'curl -s -b $J.admin -H "X-FileBrowser: 1" -H "Origin: $B" -d "{\"action\":\"whoami\"}" "$B/fbt-x/api.php" | grep -q "just updated"'
+cp "$APP"/web/lib.php /var/www/fbt-x/lib.php && echo "nosuch_function();" >> /var/www/fbt-x/lib.php
+check "a PHP error is answered as text the page can show" 'curl -s -b $J.admin -H "X-FileBrowser: 1" -H "Origin: $B" -d "{\"action\":\"whoami\"}" "$B/fbt-x/api.php" | grep -q "PHP error on the NAS: Uncaught Error: Call to undefined function nosuch_function()"'
+rm -rf /var/www/fbt-x
 check "signed out: refused again" 'api $J.deny "{\"action\":\"signout\"}" >/dev/null; api $J.deny "{\"action\":\"whoami\"}" | jq_ "d[\"user\"]" | grep -qx ""'
 
 if [ -n "${PW:-}" ] && [ -d "$PW/node_modules/playwright" ]; then

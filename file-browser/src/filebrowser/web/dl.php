@@ -5,7 +5,16 @@
 //   &as=<user>: an administrator working as that user (with that user's rights)
 // Only for the signed-in user, only inside their locations. Shown in the browser (inline) only for kinds that
 // cannot run scripts on this site; everything else is a download.
+ini_set('display_errors', '0');
 require __DIR__ . '/lib.php';
+// PHP may still have older copies of these files in its cache right after an update: then drop them
+if (!defined('FB_BUILD') || FB_BUILD !== 3) {
+    if (function_exists('opcache_invalidate')) foreach (glob(__DIR__ . '/*.php') ?: array() as $f) @opcache_invalidate($f, true);
+    http_response_code(503);
+    header('Content-Type: text/plain; charset=utf-8');
+    echo 'The File Browser was just updated. Please reload the page.';
+    exit;
+}
 
 function fb_dl_fail($code, $msg)
 {

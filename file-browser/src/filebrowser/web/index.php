@@ -2,7 +2,15 @@
 // File Browser - the page. Inside the dashboard (Apps -> File Browser -> Configure) it is loaded into the app
 // pane and page_load() starts it; opened directly (/apps/filebrowser/) it is a page of its own with a sign-in
 // form, for NAS users who cannot use the dashboard.
+ini_set('display_errors', '0');
 require __DIR__ . '/lib.php';
+// PHP may still have older copies of these files in its cache right after an update: then drop them
+if (!defined('FB_BUILD') || FB_BUILD !== 3) {
+    if (function_exists('opcache_invalidate')) foreach (glob(__DIR__ . '/*.php') ?: array() as $f) @opcache_invalidate($f, true);
+    header('Cache-Control: no-store');
+    echo '<div style="font:14px Arial;padding:20px">The File Browser was just updated. Please reload the page.</div>';
+    exit;
+}
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 $fragment = isset($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest';
@@ -248,7 +256,11 @@ var FBX = (function () {
         if (S.as) data.as = S.as;
         touch();
         return fetch(BASE + 'api.php', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-FileBrowser': '1' }, body: JSON.stringify(data) })
-            .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'The NAS answered with an error (' + r.status + ').' }; }); }, function () { return { ok: false, error: 'The NAS did not answer.' }; })
+            .then(function (r) {
+                return r.text().then(function (t) {
+                    try { return JSON.parse(t); } catch (e) { return { ok: false, error: 'The page could not use the answer: ' + serverText(r.status, t) + '.' }; }
+                });
+            }, function () { return { ok: false, error: 'The NAS did not answer.' }; })
             .then(function (r) {
                 if (r && r.ok === false && /sign-in has expired/.test(r.error || '')) { showSignIn(r.error); }
                 return r;

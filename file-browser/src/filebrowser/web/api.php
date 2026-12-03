@@ -4,7 +4,23 @@
 // Upload pieces: api.php?action=upload_chunk&id=..&offset=..[&as=..], the piece as the form field "chunk"
 // (multipart/form-data, like any browser upload) or as the raw request body.
 // "as": an administrator working as another user, with that user's rights.
+// A PHP error becomes an answer the page can show (instead of an empty "500" page)
+ini_set('display_errors', '0');
+register_shutdown_function(function () {
+    $e = error_get_last();
+    if (!$e || !in_array($e['type'], array(E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR, E_RECOVERABLE_ERROR), true)) return;
+    if (!headers_sent()) { http_response_code(200); header('Content-Type: application/json; charset=utf-8'); }
+    echo json_encode(array('ok' => false, 'error' => 'PHP error on the NAS: ' . $e['message'] . ' (' . basename($e['file']) . ', line ' . $e['line'] . ')'),
+        JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
+});
 require __DIR__ . '/lib.php';
+// PHP may still have older copies of these files in its cache right after an update: then drop them
+if (!defined('FB_BUILD') || FB_BUILD !== 3) {
+    if (function_exists('opcache_invalidate')) foreach (glob(__DIR__ . '/*.php') ?: array() as $f) @opcache_invalidate($f, true);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(array('ok' => false, 'error' => 'The File Browser was just updated. Please reload the page.'));
+    exit;
+}
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
