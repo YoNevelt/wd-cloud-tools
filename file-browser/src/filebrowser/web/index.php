@@ -5,7 +5,7 @@
 ini_set('display_errors', '0');
 require __DIR__ . '/lib.php';
 // PHP may still have older copies of these files in its cache right after an update: then drop them
-if (!defined('FB_BUILD') || FB_BUILD !== 4) {
+if (!defined('FB_BUILD') || FB_BUILD !== 5) {
     if (function_exists('opcache_invalidate')) foreach (glob(__DIR__ . '/*.php') ?: array() as $f) @opcache_invalidate($f, true);
     header('Cache-Control: no-store');
     echo '<div style="font:14px Arial;padding:20px">The File Browser was just updated. Please reload the page.</div>';
@@ -137,7 +137,10 @@ if (!$fragment) {
 #fbx .fbx-keys { display: flex; flex-wrap: wrap; border: 1px solid #c9d2d8; border-radius: 3px; overflow: hidden; }
 #fbx .fbx-keys button { flex: 1 1 100px; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; border: 0; border-right: 1px solid #dde3e7; background: #fff; cursor: pointer; padding: 0 6px; }
 #fbx .fbx-keys button:hover:not(:disabled) { background: #f2f6f8; }
-#fbx .fbx-keys button:disabled { color: #9aa5ac; cursor: default; }
+#fbx .fbx-keys button:disabled, #fbx .fbx-keys button.fbx-soft { color: #9aa5ac; cursor: default; }
+#fbx .fbx-keys button.fbx-soft svg { stroke: #9aa5ac; }
+#fbx.fbx-shift .fbx-keys button.fbx-soft { color: inherit; cursor: pointer; }
+#fbx.fbx-shift .fbx-keys button.fbx-soft svg { stroke: #0067a6; }
 #fbx .fbx-keys b { color: #0067a6; }
 #fbx .fbx-keys button:disabled b, #fbx .fbx-keys button:disabled svg { color: #9aa5ac; stroke: #9aa5ac; }
 #fbx .fbx-drop { position: absolute; inset: 0; z-index: 5; display: none; align-items: center; justify-content: center; background: rgba(0, 103, 166, .08); border: 2px dashed #0067a6; color: #004d7d; font-size: 16px; pointer-events: none; }
@@ -194,6 +197,8 @@ if (!$fragment) {
 #fbx-modal .fbx-switch button[aria-pressed="true"] { background: #0067a6; color: #fff; }
 #fbx-modal .fbx-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-weight: 600; }
 #fbx-modal .fbx-sec { color: #5f6b73; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; margin-top: 4px; }
+#fbx-modal .fbx-bar { display: block; background: #dde3e7; overflow: hidden; }
+#fbx-modal .fbx-bar i { display: block; height: 100%; background: #0067a6; transition: width .3s; }
 #fbx-modal .fbx-ftabs { display: flex; gap: 2px; border-bottom: 1px solid #c9d2d8; }
 #fbx-modal .fbx-ftabs button { border: 1px solid #dde3e7; border-bottom: 0; border-radius: 4px 4px 0 0; background: #eef2f4; padding: 5px 14px; cursor: pointer; }
 #fbx-modal .fbx-ftabs button[aria-pressed="true"] { background: #fff; border-color: #c9d2d8; font-weight: 600; margin-bottom: -1px; }
@@ -299,7 +304,7 @@ var FBX = (function () {
         full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', root: '<path d="M4 6h16v5H4zM4 13h16v5H4z"/><path d="M7 8.5h.01M7 15.5h.01"/>',
         info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
         star: '<path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/>',
-        find: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5"/>', pathc: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 16V4h12"/><path d="M11 14h6"/>',
+        find: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5"/>', globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/>', pathc: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 16V4h12"/><path d="M11 14h6"/>',
         tab: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M3 7l2-3h6l2 3"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
         eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
         pencil: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M14 6l4 4"/>',
@@ -671,7 +676,7 @@ var FBX = (function () {
         return {
             view: !none && !!it, edit: !!it && !it.d && !keep, cut: !none && !keep, copyc: !none && !top,
             paste: !!c && here, copy: !none && !top, move: !none && !keep, mkdir: !ro, delete: !none && !keep,
-            rename: !!it && !keep, info: !!it, upload: !keep, download: !none, cpath: !none
+            rename: !!it && !keep, info: !!it, upload: !keep, download: !none, cpath: !none, wget: !!(S.me && S.me.wget) && !keep && !!S.loc
         };
     }
     function drawKeys() {
@@ -680,7 +685,9 @@ var FBX = (function () {
             ['F8', 'Delete', 'delete'], ['F2', 'Rename', 'rename'], ['F9', 'Info', 'info'], ['upload', 'Upload', 'upload'], ['download', 'Download', 'download']];
         $('fbx-keys').innerHTML = keys.map(function (k) {
             var lead = k[0].charAt(0) === 'F' ? '<b>' + k[0] + '</b>' : svg(k[0], 16, '#0067a6');
-            return '<button type="button" data-cmd="' + k[2] + '"' + (ok[k[2]] ? '' : ' disabled') + '>' + lead + ' ' + k[1] + '</button>';
+            var dl = k[2] === 'download', soft = dl && !ok.download && ok.wget;
+            return '<button type="button" data-cmd="' + k[2] + '"' + (ok[k[2]] || soft ? '' : ' disabled') + (soft ? ' class="fbx-soft"' : '') +
+                (dl && ok.wget ? ' title="Shift+click: download from a web address into this folder (wget)"' : '') + '>' + lead + ' ' + k[1] + '</button>';
         }).join('');
     }
 
@@ -747,7 +754,7 @@ var FBX = (function () {
         ['cut', 'Cut', 'cut', 'Ctrl+X'], ['copyc', 'Copy', 'copy', 'Ctrl+C'], ['paste', 'Paste', 'paste', 'Ctrl+V'], '-',
         ['copy', 'Copy to...', 'copyto', 'F5'], ['move', 'Move to...', 'moveto', 'F6'], '-',
         ['delete', 'Delete', 'trash', 'F8'], ['rename', 'Rename', 'rename', 'F2'], '-',
-        ['download', 'Download', 'download', 'Ctrl+D'], ['cpath', 'Copy full path', 'pathc', 'Ctrl+Shift+C'], '-',
+        ['download', 'Download', 'download', 'Ctrl+D'], ['wget', 'Download from a URL (wget)...', 'globe', 'Shift+Download'], ['cpath', 'Copy full path', 'pathc', 'Ctrl+Shift+C'], '-',
         ['info', 'Properties', 'info', 'F9']];
     // the file menu: only what can run here
     function ctxMenu(x, y, noItem) {
@@ -1089,7 +1096,7 @@ var FBX = (function () {
     function cmd(c) {
         var t = targets(), it = itemAt(S.cur);
         if (c === 'view') { if (it && !it.d) view(it); else if (it) openItem(it); }
-        else if (rootTop() && c !== 'mkdir' && c !== 'download' && c !== 'info' && c !== 'paste' && c !== 'cpath') return;          // the top of the system is protected
+        else if (rootTop() && c !== 'mkdir' && c !== 'download' && c !== 'info' && c !== 'paste' && c !== 'cpath' && c !== 'wget') return;          // the top of the system is protected
         else if (c === 'edit') { if (it && !it.d && S.loc.access === 'rw') edit(it.n); }
         else if (c === 'copy' || c === 'move') { if (t.length && (c === 'copy' || S.loc.access === 'rw')) copyMove(c, t); }
         else if (c === 'mkdir') { if (S.loc.access === 'rw') mkdir(); }
@@ -1101,6 +1108,7 @@ var FBX = (function () {
         else if (c === 'cut' || c === 'copyc') { if (cmdState()[c]) clipSet(c === 'cut' ? 'cut' : 'copy'); }
         else if (c === 'paste') paste();
         else if (c === 'cpath') { if (t.length) copyPaths(t); }
+        else if (c === 'wget') { if (cmdState().wget) wgetDlg(); }
     }
     function mkdir() {
         prompt('New folder', 'Name', 'New folder', 'Create', nameCheck).then(function (n) {
@@ -1306,6 +1314,97 @@ var FBX = (function () {
                 buttons: [{ label: 'Cancel', value: null }, { label: 'Download', cls: 'fbx-pri', value: 1 }],
                 onClose: function (v) { if (v) startDownload(url); } });
         });
+    }
+
+    // --- wget: download from a web address into this folder (menu, or Shift+click on Download) -----------------
+    function urlName(u) {
+        var n = '';
+        try { var x = new URL(u); n = decodeURIComponent(x.pathname.split('/').pop() || '') || (x.hostname ? 'index.html' : ''); } catch (e) {}
+        return n.replace(/[\/\x00-\x1f]/g, '_').replace(/^\.+$/, '').slice(0, 200);
+    }
+    function wgetDlg() {
+        var w = S.me.wget, loc = S.loc.id, path = S.path, f = S.lastWget || { nocert: false, agent: false, cont: false, timeout: '', tries: '', rate: '', policy: 'rename' };
+        if (!w) return alertBox('Download from a URL', 'This NAS has no wget.');
+        var named = false;
+        var chk = function (id, on, label, hint, off) { return '<label' + (off ? ' style="color:#9aa5ac" title="Not in ' + esc(w.name) + '"' : '') + '><input type="checkbox" id="' + id + '"' + (on && !off ? ' checked' : '') + (off ? ' disabled' : '') + '> ' + label + (hint ? ' <span class="fbx-hint">' + hint + '</span>' : '') + '</label>'; };
+        var pol = function (v, l) { return '<option value="' + v + '"' + (f.policy === v ? ' selected' : '') + '>' + l + '</option>'; };
+        modal({ title: 'Download from a URL (wget)',
+            body: '<label class="fbx-field"><span>Web address</span><input type="text" id="fbx-w-url" placeholder="https://..." spellcheck="false" autocomplete="off" autofocus></label>' +
+                '<label class="fbx-field"><span>Save as</span><input type="text" id="fbx-w-name" spellcheck="false" autocomplete="off"></label>' +
+                '<div class="fbx-field"><span>Into</span><div>' + esc(placeLabel(loc, path)) + '</div></div>' +
+                '<label class="fbx-field"><span>If the name exists</span><select id="fbx-w-pol" style="justify-self:start">' + pol('rename', 'Keep both (rename the new one)') + pol('overwrite', 'Overwrite') + pol('skip', 'Skip') + '</select></label>' +
+                ownerField('copy').replace('Owner of the copies', 'Owner of the file') +
+                '<div class="fbx-sec">Options</div>' +
+                chk('fbx-w-cont', f.cont, 'Continue a partly downloaded file', '(-c: when the name exists, add the rest to it)') +
+                chk('fbx-w-nocert', f.nocert, 'Do not check the server\'s certificate', '(--no-check-certificate)') +
+                chk('fbx-w-agent', f.agent, 'Pretend to be a web browser', '(-U: some sites refuse wget)') +
+                '<div class="fbx-field">' +
+                '<span>Login</span><div style="display:flex;gap:6px"><input type="text" id="fbx-w-login" placeholder="user name (if the site asks)" autocomplete="off" spellcheck="false" style="flex:1">' +
+                    '<input type="password" id="fbx-w-pass" placeholder="password" autocomplete="new-password" style="flex:1"></div>' +
+                '<span>Extra header</span><input type="text" id="fbx-w-hdr" placeholder="for example  Cookie: session=abc  or  Referer: https://..." spellcheck="false">' +
+                '<span>Timeout</span><div><input type="number" id="fbx-w-to" min="0" max="3600" value="' + esc(f.timeout) + '" style="width:90px"> seconds <span class="fbx-hint">(-T; empty: wget\'s own)</span></div>' +
+                '<span>Retries</span><div><input type="number" id="fbx-w-tries" min="0" max="100" value="' + esc(f.tries) + '" style="width:90px"' + (w.gnu ? '' : ' disabled') + '> <span class="fbx-hint">(-t)' + (w.gnu ? '' : ' not in ' + esc(w.name)) + '</span></div>' +
+                '<span>Speed limit</span><div><input type="text" id="fbx-w-rate" value="' + esc(f.rate) + '" placeholder="like 500k or 2m" style="width:120px"' + (w.gnu ? '' : ' disabled') + '> <span class="fbx-hint">(--limit-rate)' + (w.gnu ? '' : ' not in ' + esc(w.name)) + '</span></div>' +
+                '</div>' +
+                '<div class="fbx-hint">The NAS downloads it with ' + esc(w.name) + ', so it carries on if you close this page. A login is sent as part of the address.</div>' +
+                '<div class="fbx-err" id="fbx-w-err"></div>',
+            buttons: [{ label: 'Cancel', value: null }, { label: 'Start', cls: 'fbx-pri', action: function (m) {
+                var q = function (id) { return m.querySelector('#' + id); }, err = q('fbx-w-err');
+                var url = q('fbx-w-url').value.trim(), name = q('fbx-w-name').value.trim();
+                if (!/^(https?|ftp):\/\/\S+$/i.test(url)) { err.textContent = 'Give a web address that starts with http://, https:// or ftp://.'; return false; }
+                var ne = nameCheck(name);
+                if (ne) { err.textContent = ne; return false; }
+                f = { nocert: q('fbx-w-nocert').checked, agent: q('fbx-w-agent').checked, cont: q('fbx-w-cont').checked, timeout: q('fbx-w-to').value, tries: q('fbx-w-tries').value,
+                    rate: q('fbx-w-rate').value.trim(), policy: q('fbx-w-pol').value };
+                S.lastWget = f;
+                var req = { loc: loc, path: path, url: url, name: name, policy: f.policy, cont: f.cont, nocert: f.nocert, agent: f.agent, login: q('fbx-w-login').value,
+                    password: q('fbx-w-pass').value, header: q('fbx-w-hdr').value.trim(), timeout: f.timeout, tries: f.tries, rate: f.rate, owner: ownerValue(m) };
+                err.textContent = 'Starting...';
+                api('wget', req).then(function (r) {
+                    if (!r.ok) { err.textContent = r.error; return; }
+                    S.wgetDlgClose();
+                    wgetProgress(r.id, name);
+                });
+                return false;
+            } }],
+            init: function (m) {
+                var u = m.querySelector('#fbx-w-url'), nm = m.querySelector('#fbx-w-name');
+                u.addEventListener('input', function () { if (!named) nm.value = urlName(u.value.trim()); });
+                nm.addEventListener('input', function () { named = nm.value !== ''; });
+            } });
+        S.wgetDlgClose = function () { var c = modalStack[modalStack.length - 1]; if (c) c(1); };
+    }
+    // the progress of a download, with Cancel (Hide leaves it running; the line above the keys still shows it)
+    function wgetProgress(id, name) {
+        var t = 0, closed = false;
+        var d = modal({ title: 'Downloading "' + name + '"',
+            body: '<div class="fbx-bar" style="width:100%;height:12px;border-radius:6px"><i id="fbx-wp-bar" style="width:0"></i></div><div id="fbx-wp-txt">Starting...</div>',
+            buttons: [{ label: 'Cancel download', cls: 'fbx-danger', action: function (m) {
+                api('job_cancel', { id: id });
+                m.querySelector('#fbx-wp-txt').textContent = 'Cancelling...';
+                return false;                               // closes when the NAS has stopped it
+            } },
+                { label: 'Hide', cls: 'fbx-pri', value: null }],
+            onClose: function () { closed = true; clearTimeout(t); } });
+        var bar = d.el.querySelector('#fbx-wp-bar'), txt = d.el.querySelector('#fbx-wp-txt');
+        var tick = function () {
+            api('jobs').then(function (r) {
+                if (closed || !r.ok) return;
+                var j = r.jobs.filter(function (x) { return x.id === id; })[0];
+                if (!j) { t = setTimeout(tick, 1000); return; }
+                var pct = j.bytes ? Math.min(100, Math.floor(j.bytesDone * 100 / j.bytes)) : 0;
+                bar.style.width = (j.bytes ? pct : 0) + '%';
+                var left = j.speed > 0 && j.bytes ? Math.round((j.bytes - j.bytesDone) / j.speed) : -1;
+                txt.textContent = (j.bytes ? pct + '% · ' + fmtSize(j.bytesDone, false) + ' of ' + fmtSize(j.bytes, false) : fmtSize(j.bytesDone, false) + ' so far') +
+                    (j.speed > 0 ? ' · ' + fmtSize(j.speed, false) + '/s' : '') + (left >= 0 ? ' · about ' + (left >= 60 ? Math.round(left / 60) + ' min' : left + ' s') + ' left' : '');
+                if (j.state === 'done') { d.close(); flash('Downloaded: ' + (j.current || name)); refreshAll(); pollJobs(); return; }
+                if (j.state === 'failed') { d.close(); alertBox('Download from a URL', (j.errors || []).join('\n') || 'wget stopped with an error.'); refreshAll(); return; }
+                if (j.state === 'cancelled') { d.close(); flash('The download was cancelled.'); refreshAll(); return; }
+                t = setTimeout(tick, 700);
+            });
+        };
+        tick();
+        pollJobs();
     }
 
     // --- view and edit -------------------------------------------------------------------------------------
@@ -1613,6 +1712,11 @@ var FBX = (function () {
         var j = S.jobs.filter(function (x) { return x.state === 'running' || x.state === 'queued'; })[0];
         if (!j) { el.innerHTML = ''; return; }
         var pct2 = j.op === 'delete' ? (j.files ? Math.floor(j.filesDone * 100 / j.files) : 0) : (j.bytes ? Math.floor(j.bytesDone * 100 / j.bytes) : (j.files ? Math.floor(j.filesDone * 100 / j.files) : 0));
+        if (j.op === 'wget' && !j.bytes) {
+            el.innerHTML = '<span class="fbx-bar"><i style="width:0"></i></span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(j.label) + ': ' + fmtSize(j.bytesDone || 0, false) + ' so far</span>' +
+                '<button type="button" class="fbx-linkbtn" data-stop="' + esc(j.id) + '">Stop</button>';
+            return;
+        }
         el.innerHTML = '<span class="fbx-bar"><i style="width:' + pct2 + '%"></i></span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(j.label) + ': ' + pct2 + '%' +
             (j.op !== 'delete' && j.bytes ? ' (' + fmtSize(j.bytesDone, false) + ' of ' + fmtSize(j.bytes, false) + ')' : '') + (j.current ? ' · ' + esc(j.current) : '') + '</span>' +
             '<button type="button" class="fbx-linkbtn" data-stop="' + esc(j.id) + '">Stop</button>';
@@ -2239,7 +2343,13 @@ var FBX = (function () {
         $('fbx-locs').onclick = function (e) { var b = e.target.closest('[data-id]'); if (b) go(b.getAttribute('data-id'), ''); };
         $('fbx-favs').onclick = function (e) { var b = e.target.closest('[data-fav]'); if (b) { var f = S.set.favs[+b.getAttribute('data-fav')]; if (f) go(f.loc, f.path); } };
         $('fbx-favs').addEventListener('contextmenu', function (e) { var b = e.target.closest('[data-fav]'); if (!b) return; e.preventDefault(); favMenu(e.clientX, e.clientY, +b.getAttribute('data-fav')); });
-        $('fbx-keys').onclick = function (e) { var b = e.target.closest('[data-cmd]'); if (b && !b.disabled) { $('fbx-panel').focus({ preventScroll: true }); cmd(b.getAttribute('data-cmd')); } };
+        $('fbx-keys').onclick = function (e) {
+            var b = e.target.closest('[data-cmd]');
+            if (!b || b.disabled) return;
+            $('fbx-panel').focus({ preventScroll: true });
+            var c = b.getAttribute('data-cmd');
+            cmd(c === 'download' && e.shiftKey ? 'wget' : c);                 // Shift+click on Download: wget
+        };
         $('fbx-modes').onclick = function (e) { var b = e.target.closest('[data-mode]'); if (b) setWindow(b.getAttribute('data-mode')); };
         $('fbx-job').onclick = function (e) {
             var b = e.target.closest('[data-stop]');

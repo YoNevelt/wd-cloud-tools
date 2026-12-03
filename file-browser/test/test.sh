@@ -7,7 +7,20 @@ set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 APP="$HERE/src/filebrowser"
 T=$(mktemp -d)
-trap 'rm -rf "$T"' EXIT
+WEB=
+trap '[ -n "$WEB" ] && kill $WEB 2>/dev/null; rm -rf "$T"' EXIT
+# a small web server for wget
+mkdir -p "$T/www"
+head -c 300000 /dev/urandom > "$T/www/big.bin"
+printf 'hello wget\n' > "$T/www/hello.txt"
+cat > "$T/www/auth.php" <<'PHPEOF'
+<?php
+if (($_SERVER['PHP_AUTH_USER'] ?? '') !== 'joe' || ($_SERVER['PHP_AUTH_PW'] ?? '') !== 'p@ss:w') { header('WWW-Authenticate: Basic realm="x"'); http_response_code(401); exit; }
+echo 'secret ' . ($_SERVER['HTTP_X_TEST'] ?? '');
+PHPEOF
+php -S 127.0.0.1:8097 -t "$T/www" > /dev/null 2>&1 & WEB=$!
+printf '#!/bin/sh\nexec busybox wget "$@"\n' > "$T/bbwget"; chmod 755 "$T/bbwget"
+sleep 0.5
 R="$T/root"
 mkdir -p "$R/etc/samba" "$R/mnt/HD/HD_a2" "$T/np/custom"
 
@@ -368,6 +381,33 @@ echo "tar size\n";
 $t = fb_tar_size('fbtest', 's:Public', '', array('Docs', 'readme.txt'), $e);
 ok($t && $t['files'] >= 5 && $t['size'] % 512 === 0 && $t['size'] > 3000000 && !$t['partial'], 'size of a tar (' . json_encode($t) . ')');
 
+echo "wget\n";
+$W = 'http://127.0.0.1:8097';
+$wg = function ($u, $q) use (&$e) {
+    $r = fb_wget_start($u, $q + array('loc' => 's:Public', 'path' => 'own'), $e);
+    if ($r === null) return 'refused: ' . $e;
+    $j = fb_read_json(fb_job_file($r['id']));
+    return $j['state'] . ($j['errors'] ? ': ' . implode(' / ', $j['errors']) : '');
+};
+ok(fb_wget_info() !== null && fb_wget_info()['gnu'], 'GNU wget found: ' . json_encode(fb_wget_info()));
+ok($wg('fbtest', array('url' => "$W/big.bin", 'name' => 'big.bin')) === 'done' && md5_file("$V/Public/own/big.bin") === md5_file(getenv('T') . '/www/big.bin'), 'downloaded into the folder');
+ok((fileperms("$V/Public/own/big.bin") & 0777) === 0777 && !glob("$V/Public/own/.fb-wget-*"), 'rights as Samba gives them, no part file left');
+if ($root) ok(fileowner("$V/Public/own/big.bin") === 1007, '... and it belongs to fbtest');
+ok($wg('fbtest', array('url' => "$W/big.bin", 'name' => 'big.bin')) === 'done' && is_file("$V/Public/own/big (2).bin"), 'the name exists: keep both');
+ok(strpos($wg('fbtest', array('url' => "$W/big.bin", 'name' => 'big.bin', 'policy' => 'skip')), 'already there') !== false, 'skip: refused at once');
+ok($wg('fbtest', array('url' => "$W/hello.txt", 'name' => 'big.bin', 'policy' => 'overwrite')) === 'done' && file_get_contents("$V/Public/own/big.bin") === "hello wget\n", 'overwrite');
+file_put_contents("$V/Public/own/part.bin", substr(file_get_contents(getenv('T') . '/www/big.bin'), 0, 100000));
+ok($wg('fbtest', array('url' => "$W/big.bin", 'name' => 'part.bin', 'cont' => 1)) === 'done' && md5_file("$V/Public/own/part.bin") === md5_file(getenv('T') . '/www/big.bin'), 'continue a partly downloaded file (-c)');
+ok($wg('fbtest', array('url' => "$W/auth.php", 'name' => 'auth.txt', 'login' => 'joe', 'password' => 'p@ss:w', 'header' => 'X-Test: yes')) === 'done' && file_get_contents("$V/Public/own/auth.txt") === 'secret yes', 'login and an extra header');
+ok(strpos($wg('fbtest', array('url' => "$W/nothing-here", 'name' => 'nf.txt')), 'failed') === 0 && !file_exists("$V/Public/own/nf.txt") && !glob("$V/Public/own/.fb-wget-*"), 'an error (404): told, nothing left behind');
+ok(strpos($wg('fbtest', array('url' => 'file:///etc/passwd', 'name' => 'x')), 'refused') === 0 && strpos($wg('fbtest', array('url' => "$W/a b", 'name' => 'x')), 'refused') === 0, 'only http, https and ftp addresses');
+ok(strpos($wg('fbtest', array('url' => "$W/hello.txt", 'name' => '../x')), 'refused') === 0 && strpos($wg('fbtest', array('url' => "$W/hello.txt", 'name' => 'x', 'header' => "A: b\nC: d")), 'refused') === 0, 'bad names and headers refused');
+ok(strpos($wg('fbtest', array('url' => "$W/hello.txt", 'name' => 'x', 'loc' => 's:test', 'path' => '')), 'refused: You can only read') === 0, 'not into a read-only share');
+ok(strpos($wg('yonevelt', array('url' => "$W/hello.txt", 'name' => 'x', 'loc' => 'r:', 'path' => '')), 'protected') !== false, 'not into the top of the system');
+ok(strpos($wg('fbtest', array('url' => "$W/hello.txt", 'name' => 'o.txt', 'owner' => 'fbtest2')), 'Only administrators') !== false, 'users cannot choose the owner');
+if ($root) ok($wg('yonevelt', array('url' => "$W/hello.txt", 'name' => 'o.txt', 'owner' => 'fbtest2')) === 'done' && fileowner("$V/Public/own/o.txt") === 1008, 'administrator: for fbtest2');
+ok(!array_filter(fb_jobs('fbtest'), function ($j) { return isset($j['url']) || isset($j['args']); }), 'the jobs list does not show the address (a login could be in it)');
+
 echo "tabs and favourites in the settings\n";
 $s = fb_save_settings('fbtest', array('dual' => true, 'oneClick' => true, 'panels' => array(array('tabs' => array(array('loc' => 's:Public', 'path' => 'Docs', 'name' => 'mine', 'lock' => 'newtab'), array('loc' => 'evil', 'path' => 'x'), array('loc' => 'v:HD_a2', 'path' => '', 'lock' => 'bad')), 'tab' => 9)),
     'favs' => array(array('loc' => 's:Public', 'path' => 'Docs'), 'junk')));
@@ -376,11 +416,25 @@ ok($s['favs'] === array(array('loc' => 's:Public', 'path' => 'Docs')), 'favourit
 exit($fails ? 1 : 0);
 EOF
 
-export APP V R FB_ROOT="$R" FB_NAS_PROG="$T/np" FB_JOB_SYNC=1
+export APP V R T FB_ROOT="$R" FB_NAS_PROG="$T/np" FB_JOB_SYNC=1
 # like the NAS's PHP, which is built without fnmatch(); the ctype extension may be missing too
 NASPHP="-d disable_functions=fnmatch,ctype_digit,ctype_alpha,ctype_alnum,mb_strlen,iconv"
 echo "server side (lib.php, job.php)"
 php $NASPHP "$T/t.php"; RC=$?
+echo "wget from BusyBox (fewer options)"
+cat > "$T/t2.php" <<'PHPEOF'
+<?php
+require getenv('APP') . '/web/lib.php';
+$V = getenv('V');
+$w = fb_wget_info();
+$r = fb_wget_start('fbtest', array('loc' => 's:Public', 'path' => 'own', 'url' => 'http://127.0.0.1:8097/big.bin', 'name' => 'bb.bin', 'tries' => 3, 'rate' => '1m', 'nocert' => 1, 'agent' => 1), $e);
+$j = $r ? fb_read_json(fb_job_file($r['id'])) : array('state' => $e, 'args' => array());
+$ok = $w && !$w['gnu'] && $w['name'] === 'BusyBox wget' && $j['state'] === 'done' && md5_file("$V/Public/own/bb.bin") === md5_file(getenv('T') . '/www/big.bin')
+    && !in_array('-t', $j['args'], true) && !preg_grep('/limit-rate/', $j['args']);
+echo $ok ? "  ok    BusyBox wget: downloaded, without the options it does not have\n" : "  FAIL  BusyBox wget: " . json_encode($j) . "\n";
+exit($ok ? 0 : 1);
+PHPEOF
+FB_WGET="$T/bbwget" php $NASPHP "$T/t2.php" || RC=1
 HERE_FB=$(cd "$(dirname "$0")/.." && pwd)
 php "$HERE_FB/test/functions.php" "$HERE_FB/src/filebrowser/web" | tr ' ' '\n' | grep -v -x -e opcache_invalidate -e posix_geteuid -e function_exists > "$T/scan.txt"
 php -r 'require getenv("APP") . "/web/lib.php"; echo implode("\n", fb_needed_functions()), "\n";' > "$T/list.txt"

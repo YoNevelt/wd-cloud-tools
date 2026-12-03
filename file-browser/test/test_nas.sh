@@ -21,6 +21,8 @@ check() { if eval "$2"; then echo "  ok    $1"; else echo "  FAIL  $1"; FAILS=$(
 
 cleanup() {
     [ -n "${WWW:-}" ] && kill "$WWW" 2>/dev/null
+    [ -n "${WEB2:-}" ] && kill "$WEB2" 2>/dev/null
+    rm -rf /tmp/fb-web
     [ -x "$APP/clean.sh" ] && sh "$APP/clean.sh"
     rm -rf "$APP" "$DATA" "$S" "$V/FbtShare" "$V/FbtPublic" /var/www/fb-dash.html /tmp/fb-up.bin /tmp/fb-dl /srv/fbt-root
     [ -f /tmp/fb-smb.conf.bak ] && mv /tmp/fb-smb.conf.bak /etc/samba/smb.conf
@@ -85,6 +87,15 @@ check "installed into Nas_Prog" '[ -f "$APP/web/lib.php" ] && [ ! -e /tmp/fb-pkg
 sh "$APP/init.sh" "$APP"
 check "page linked" '[ "$(readlink /var/www/apps/filebrowser)" = "$APP/web" ]'
 
+# a second web server: what wget downloads (one that sends slowly, to cancel)
+mkdir -p /tmp/fb-web && head -c 2500000 /dev/urandom > /tmp/fb-web/big.bin
+cat > /tmp/fb-web/slow.php <<'PHPEOF'
+<?php
+header('Content-Type: application/octet-stream');
+header('Content-Length: 6000000');
+for ($i = 0; $i < 60; $i++) { echo str_repeat('x', 100000); flush(); usleep(250000); }
+PHPEOF
+php -S 127.0.0.1:8096 -t /tmp/fb-web > /dev/null 2>&1 & WEB2=$!
 php -d session.save_path="$S" -d upload_max_filesize=0 -d post_max_size=0 -d disable_functions=fnmatch,ctype_digit -S "127.0.0.1:$PORT" -t /var/www > /tmp/fb-www.log 2>&1 & WWW=$!
 sleep 1
 B="http://127.0.0.1:$PORT"
@@ -150,6 +161,8 @@ if [ -n "${PW:-}" ] && [ -d "$PW/node_modules/playwright" ]; then
     check "Ctrl+C / Ctrl+V copied notes.txt; Ctrl+X / Ctrl+V moved archive.zip" '[ -f "$V/FbtPublic/notes.txt" ] && [ -f "$V/FbtShare/Docs/notes.txt" ] && [ -f "$V/FbtPublic/archive.zip" ] && [ ! -e "$V/FbtShare/Docs/archive.zip" ]'
     check "Dual F5 copied readme.txt to the other panel, owned by the chosen user" '[ -f "$V/FbtPublic/readme.txt" ] && [ "$(stat -c %U "$V/FbtPublic/readme.txt")" = fbtuser ] && [ "$(stat -c %U "$V/FbtPublic/readme (2).txt")" = fbtadmin ]'
     check "tabs, favourites and Dual kept in the settings" 'grep -q "\"favs\":\[{\"loc\":\"s:FbtShare\",\"path\":\"Docs\"}" "$DATA/users/fbtadmin.json" && grep -q "\"lock\":\"newtab\"" "$DATA/users/fbtadmin.json"'
+    check "wget: downloaded into FbtPublic, owned by the chosen user (fbtuser)" 'cmp -s /tmp/fb-web/big.bin "$V/FbtPublic/big.bin" && [ "$(stat -c %U "$V/FbtPublic/big.bin")" = fbtuser ]'
+    check "wget cancelled: nothing left behind" '[ ! -e "$V/FbtPublic/slow.bin" ] && ! ls -a "$V/FbtPublic" | grep -q "fb-wget"'
     check "edited text saved" 'grep -q "edited in the browser" "$V/FbtShare/Docs/notes.txt"'
     check "settings saved per user" 'grep -q "\"owner\":false" "$DATA/users/fbtadmin.json"'
 else

@@ -163,6 +163,27 @@ Administrators can change the rights - tick Read / Write / Execute for owner, gr
 number (`0755`), plus Set user ID, Set group ID and Sticky - and the owner and group, also for everything inside
 a folder. Other users see the same information without changing it.
 
+### Download from a URL (wget)
+
+**Download from a URL (wget)...** in the right-click menu (also below the rows), or **Shift+click** on the
+**Download** button, downloads a file from the internet straight into the current folder - the NAS does it, so
+it carries on if you close the page. You give:
+
+* the **web address** (`http://`, `https://` or `ftp://`) and the name to **save as** (taken from the address;
+  change it if you like), and what to do if the name exists: keep both, overwrite or skip;
+* (administrators) the **owner** of the file, as for copies: the logged-in user, the target folder's owner, or
+  any NAS user;
+* the usual wget options: **continue** a partly downloaded file (`-c`), do not check the server's certificate
+  (`--no-check-certificate`), pretend to be a web browser (`-U`), a **login** (user name and password), an
+  **extra header** (`--header`, for example a cookie), a **timeout** (`-T`), and - with GNU Wget - **retries**
+  (`-t`) and a **speed limit** (`--limit-rate`). The window says which wget the NAS has; what BusyBox's wget
+  cannot do is greyed out.
+
+A window shows the progress (percent, size, speed, time left) with **Cancel download**; **Hide** leaves it
+running, and the line above the function keys still shows it with **Stop**. The file is downloaded to a hidden
+part file and gets its name, rights and owner when it is complete; a cancelled or failed download leaves nothing
+behind (a file being *continued* stays, so it can be continued again).
+
 ### View and edit
 
 F3 shows pictures, audio, video and PDFs (Left/Right step through the pictures and media in the folder). Any

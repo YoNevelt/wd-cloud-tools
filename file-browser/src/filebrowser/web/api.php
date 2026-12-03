@@ -15,7 +15,7 @@ register_shutdown_function(function () {
 });
 require __DIR__ . '/lib.php';
 // PHP may still have older copies of these files in its cache right after an update: then drop them
-if (!defined('FB_BUILD') || FB_BUILD !== 4) {
+if (!defined('FB_BUILD') || FB_BUILD !== 5) {
     if (function_exists('opcache_invalidate')) foreach (glob(__DIR__ . '/*.php') ?: array() as $f) @opcache_invalidate($f, true);
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode(array('ok' => false, 'error' => 'The File Browser was just updated. Please reload the page.'));
@@ -88,7 +88,7 @@ if ($action === 'whoami') {
     }
     fb_reply(array('ok' => true, 'user' => $user, 'real' => $real, 'admin' => fb_user_is_admin($user), 'realAdmin' => $realAdmin,
         'how' => $how, 'version' => FB_VERSION, 'settings' => fb_settings($real), 'locations' => $locs, 'users' => $users,
-        'owners' => fb_user_is_admin($user) ? fb_owner_choices() : array(), 'host' => (string)gethostname(), 'maxPiece' => fb_max_piece(),
+        'owners' => fb_user_is_admin($user) ? fb_owner_choices() : array(), 'host' => (string)gethostname(), 'wget' => fb_wget_info(), 'maxPiece' => fb_max_piece(),
         'missing' => $realAdmin ? fb_missing_functions() : array()));
 }
 
@@ -128,6 +128,11 @@ switch ($action) {
         $r = fb_tar_size($user, $s('loc'), $s('path'), isset($in['names']) && is_array($in['names']) ? $in['names'] : array(), $error);
         if ($r === null) fb_fail($error);
         fb_reply(array('ok' => true) + $r);
+
+    case 'wget':
+        $r = fb_wget_start($user, $in, $error);
+        if ($r === null) fb_fail($error);
+        fb_reply(array('ok' => true, 'id' => $r['id']));
 
     case 'search_start':
         $r = fb_search_start($user, $in, $error);

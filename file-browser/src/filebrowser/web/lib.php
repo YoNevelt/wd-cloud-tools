@@ -13,7 +13,7 @@
 // resolving links. New files and folders are given to the signed-in user, as Samba does.
 
 define('FB_VERSION', '1.00');
-define('FB_BUILD', 4);                 // the same number in api.php, dl.php and index.php: all files from one package
+define('FB_BUILD', 5);                 // the same number in api.php, dl.php and index.php: all files from one package
 define('FB_NAME', 'File Browser');
 define('FB_PKG', 'filebrowser');
 define('FB_ADMIN_GROUP', 'administrators');
@@ -1275,19 +1275,20 @@ function fb_job_start($user, $in, &$error)
 // The NAS's PHP is built without some (fnmatch), so the page warns administrators about any that are missing.
 function fb_needed_functions()
 {
-    return preg_split('/\s+/', trim('array_keys array_map array_merge array_pop array_replace_recursive array_slice array_unique array_unshift '
-        . 'array_values base64_encode basename bin2hex ceil chgrp chmod chown chr clearstatcache closedir '
-        . 'connection_aborted count crypt decoct define defined dirname disk_free_space disk_total_space error_get_last '
-        . 'escapeshellarg exec explode fclose feof file file_exists file_get_contents file_put_contents filemtime '
-        . 'filesize floor flush fopen fread fseek fwrite getenv gethostname getmypid glob gmdate hash hash_equals header '
-        . 'headers_sent hex2bin htmlspecialchars http_response_code ignore_user_abort implode in_array ini_get ini_set '
-        . 'is_array is_dir is_executable is_file is_int is_link is_scalar is_string is_uploaded_file json_decode '
-        . 'json_encode lchgrp lchown lstat ltrim max microtime min mkdir mt_rand natcasesort ob_end_flush ob_get_level '
-        . 'octdec opendir ord parse_url pathinfo pow preg_match preg_match_all preg_quote preg_replace preg_split '
-        . 'random_bytes rawurlencode readdir readlink realpath register_shutdown_function rename rmdir round rsort rtrim '
-        . 'scandir session_name session_start session_status set_time_limit setcookie sleep sort stat str_ireplace '
-        . 'str_pad str_repeat str_replace strcasecmp stream_copy_to_stream strlen strpbrk strpos strrpos strtolower '
-        . 'substr substr_replace symlink time touch trim ucfirst uksort unlink usort'));
+    return preg_split('/\s+/', trim('array_filter array_keys array_map array_merge array_pop array_replace_recursive array_slice array_unique '
+        . 'array_unshift array_values base64_encode basename bin2hex ceil chgrp chmod chown chr clearstatcache closedir '
+        . 'connection_aborted count crypt decoct define defined dirname disk_free_space disk_total_space end '
+        . 'error_get_last escapeshellarg exec explode fclose feof file file_exists file_get_contents file_put_contents '
+        . 'filemtime filesize floor flush fopen fread fseek fwrite getenv gethostname getmypid glob gmdate hash '
+        . 'hash_equals header headers_sent hex2bin htmlspecialchars http_response_code ignore_user_abort implode in_array '
+        . 'ini_get ini_set is_array is_dir is_executable is_file is_int is_link is_resource is_scalar is_string '
+        . 'is_uploaded_file json_decode json_encode lchgrp lchown lstat ltrim max microtime min mkdir mt_rand natcasesort '
+        . 'ob_end_flush ob_get_level octdec opendir ord parse_url pathinfo pow preg_match preg_match_all preg_quote '
+        . 'preg_replace preg_split proc_close proc_get_status proc_open proc_terminate random_bytes rawurlencode readdir '
+        . 'readlink realpath register_shutdown_function rename rmdir round rsort rtrim scandir session_name session_start '
+        . 'session_status set_time_limit setcookie sleep sort stat str_ireplace str_pad str_repeat str_replace strcasecmp '
+        . 'stream_copy_to_stream stripos strlen strpbrk strpos strrpos strtolower substr substr_replace symlink time '
+        . 'touch trim ucfirst uksort unlink usleep usort'));
 }
 
 function fb_missing_functions()
@@ -1327,12 +1328,117 @@ function fb_jobs($user)
         $running = in_array($j['state'], array('queued', 'running'), true);
         if (!$running && time() - (int)@filemtime($f) > 3600) continue;
         if ($j['state'] === 'running' && time() - (int)@filemtime($f) > 120) $j['state'] = 'stalled';
-        unset($j['items']);
+        unset($j['items'], $j['args'], $j['url']);
         $j['dest'] = '';
         $out[] = $j;
     }
     usort($out, function ($a, $b) { return $b['started'] - $a['started']; });
     return $out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// wget: download from a URL into a folder, as a background job (wget.php via job.php)
+
+// which wget the NAS has: GNU Wget (all options) or BusyBox's (fewer); null when there is none
+function fb_wget_info()
+{
+    static $c = false;
+    if ($c !== false) return $c;
+    $c = null;
+    $t = fb_test_env('FB_WGET');
+    $list = $t !== false ? array($t) : array('/usr/bin/wget', '/bin/wget', '/usr/sbin/wget', '/usr/local/bin/wget', '/opt/bin/wget', '/sbin/wget');
+    foreach ($list as $p) {
+        if (!@is_executable($p)) continue;
+        $o = array();
+        if (fb_can_exec()) @exec(escapeshellarg($p) . ' --version 2>&1', $o);
+        $first = trim((string)(isset($o[0]) ? $o[0] : ''));
+        $gnu = stripos(implode("\n", $o), 'GNU Wget') !== false;
+        $c = array('path' => $p, 'gnu' => $gnu, 'name' => $gnu ? preg_replace('/ built on.*$/', '', $first) : 'BusyBox wget');
+        break;
+    }
+    return $c;
+}
+
+function fb_can_proc()
+{
+    if (!function_exists('proc_open')) return false;
+    $off = array_map('trim', explode(',', strtolower((string)ini_get('disable_functions'))));
+    return !in_array('proc_open', $off, true);
+}
+
+function fb_wget_start($user, $in, &$error)
+{
+    $g = function ($k, $d = '') use ($in) { return isset($in[$k]) && is_scalar($in[$k]) ? trim((string)$in[$k]) : $d; };
+    $w = fb_wget_info();
+    if ($w === null) { $error = 'This NAS has no wget.'; return null; }
+    if (!fb_can_exec() || !fb_can_proc()) { $error = 'This NAS\'s PHP is not allowed to start programs, so wget cannot run.'; return null; }
+    $loc = null;
+    $dir = fb_resolve_writable($user, $g('loc'), $g('path'), $error, $loc);
+    if ($dir === null) return null;
+    if (fb_root_top($loc, $dir)) { $error = FB_ROOT_TOP; return null; }
+    $url = $g('url');
+    if (strlen($url) > 4000 || !preg_match('#^(https?|ftp)://[^\s/?\#@]+#i', $url) || preg_match('/[\x00-\x20\x7f]/', $url)) {
+        $error = 'Give a web address that starts with http://, https:// or ftp://.'; return null;
+    }
+    $name = $g('name');
+    if ($name === '') { $error = 'Give the file a name.'; return null; }
+    $final = fb_child($user, $dir, $name, $loc, $error);
+    if ($final === null) return null;
+    $policy = in_array($g('policy'), array('overwrite', 'rename', 'skip'), true) ? $g('policy') : 'rename';
+    $cont = !empty($in['cont']);
+    if (file_exists($final) || is_link($final)) {
+        if (is_dir($final)) { $error = '"' . $name . '" is a folder.'; return null; }
+        if ($policy === 'skip' && !$cont) { $error = '"' . $name . '" is already there.'; return null; }
+    }
+    // a login goes into the address (both wgets understand it)
+    $login = $g('login');
+    if ($login !== '') {
+        $url = preg_replace('#^([a-z]+://)#i', '$1' . rawurlencode($login) . ':' . rawurlencode($g('password')) . '@', $url, 1);
+    }
+    $args = array($w['path']);
+    if (!empty($in['nocert'])) $args[] = '--no-check-certificate';
+    if (!empty($in['agent'])) { $args[] = '-U'; $args[] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0'; }
+    $hdr = $g('header');
+    if ($hdr !== '') {
+        if (strlen($hdr) > 2000 || !preg_match('/^[A-Za-z0-9-]+:\s?[^\r\n]*$/', $hdr)) { $error = 'An extra header is one line: Name: value.'; return null; }
+        $args[] = '--header'; $args[] = $hdr;
+    }
+    $to = (int)$g('timeout', '0');
+    if ($to > 0) { $args[] = '-T'; $args[] = (string)min(3600, $to); }
+    if ($w['gnu']) {
+        $tries = (int)$g('tries', '0');
+        if ($tries > 0) { $args[] = '-t'; $args[] = (string)min(100, $tries); }
+        $rate = $g('rate');
+        if ($rate !== '') {
+            if (!preg_match('/^\d+(\.\d+)?[kKmM]?$/', $rate)) { $error = 'Speed limit: a number, with k or m (like 500k or 2m).'; return null; }
+            $args[] = '--limit-rate=' . $rate;
+        }
+        $args[] = '--progress=dot:mega';
+    }
+    else $args[] = '-S';                                 // BusyBox: the server's headers, for the length
+    if ($cont) $args[] = '-c';
+    $own = null;
+    $owner = $g('owner');
+    if ($owner !== '' && $owner !== $user) {
+        if (!fb_user_is_admin($user)) { $error = 'Only administrators can choose the owner.'; return null; }
+        if ($owner === ':target') { $ds = @stat($dir); if ($ds) $own = array($ds['uid'], $ds['gid']); }
+        else {
+            if (!in_array($owner, fb_owner_choices(), true)) { $error = 'No such user: ' . $owner; return null; }
+            $ids = fb_user_ids($owner);
+            $own = array($ids[0], $ids[1]);
+        }
+    }
+    $p = fb_paths();
+    fb_mkdir_private($p['data']);
+    fb_mkdir_private($p['jobs']);
+    $id = bin2hex(random_bytes(8));
+    $job = array('id' => $id, 'user' => $user, 'op' => 'wget', 'label' => 'wget ' . $name, 'url' => $url, 'args' => $args, 'gnu' => $w['gnu'],
+        'dir' => $dir, 'final' => $final, 'name' => $name, 'policy' => $policy, 'cont' => $cont, 'own' => $own, 'mode' => fb_new_mode($loc, false),
+        'state' => 'queued', 'started' => time(), 'files' => 1, 'filesDone' => 0, 'bytes' => 0, 'bytesDone' => 0, 'speed' => 0,
+        'current' => $name, 'errors' => array(), 'items' => array());
+    if (!fb_write_file(fb_job_file($id), json_encode($job))) { $error = 'The download could not be started.'; return null; }
+    fb_job_spawn($id);
+    return array('id' => $id);
 }
 
 // ---------------------------------------------------------------------------------------------
