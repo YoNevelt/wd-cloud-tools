@@ -1,13 +1,14 @@
 // The page in a real browser (Playwright/Chromium): inside a fake dashboard as the administrator, and as its own
 // page with the app's sign-in for other NAS users. Run by test_nas.sh:  node ui.test.js http://127.0.0.1:8099
-const { chromium } = require('playwright');
+const pw = require('playwright');
+const engine = pw[process.env.BROWSER || 'chromium'];        // BROWSER=firefox to test with Firefox
 const base = process.argv[2];
 let fails = 0;
 const assert = (cond, what) => { console.log((cond ? '  ok    ' : '  FAIL  ') + what); if (!cond) fails++; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 (async () => {
-  const b = await chromium.launch();
+  const b = await engine.launch();
   const host = new URL(base).hostname;
   const errors = [];
 
@@ -33,16 +34,25 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const modes = await p.$$eval('#fbx-modes button', els => els.map(e => e.textContent.trim()));
   assert(modes.join('|') === 'Dashboard|Floating|Full screen', 'window buttons: ' + modes.join('|'));
   const keys = await p.$$eval('#fbx-keys button', els => els.map(e => e.textContent.trim()));
-  assert(keys.join('|') === 'F3 View|F4 Edit|F5 Copy|F6 Move|F7 New folder|F8 Delete|F2 Rename|Upload|Download', 'function keys: ' + keys.join('|'));
+  assert(keys.join('|') === 'F3 View|F4 Edit|F5 Copy|F6 Move|F7 New folder|F8 Delete|F2 Rename|F9 Info|Upload|Download', 'function keys: ' + keys.join('|'));
   assert(await p.$$eval('#fbx-keys [data-cmd=upload] svg, #fbx-keys [data-cmd=download] svg', e => e.length) === 2, 'Upload and Download have icons');
 
   await openLoc('FbtShare');
+  const heads = () => p.$$eval('#fbx-grid .fbx-th button', e => e.map(x => x.textContent.replace(/[\u25b2\u25bc]/g, '').trim()).filter(t => t !== '\u2713'));
+  assert((await heads()).join('|') === 'Name|Ext', 'in the dashboard pane: only Name and Ext');
   assert((await names()).join('|') === 'Docs|readme.txt', 'FbtShare: folders first, hidden .wdmc not shown: ' + (await names()).join('|'));
   assert(/\/mnt\/HD\/HD_a2\/FbtShare$/.test(await p.textContent('#fbx-path .fbx-real')), 'administrator sees the real path');
   await p.click('#fbx-hidden');
   await waitList(() => Array.from(document.querySelectorAll('#fbx-grid .fbx-n span')).some(e => e.textContent === '.wdmc'), 'hidden shown');
   assert((await names()).includes('.wdmc'), 'administrator: Hidden files shows .wdmc');
+  assert((await p.$$eval('#fbx-locs .fbx-loc span', els => els.map(e => e.firstChild.textContent)))[0] === 'Root', 'Hidden files: Root on top of the locations');
+  await openLoc('Root');
+  await p.dblclick('#fbx-grid .fbx-row .fbx-n span:text-is("srv")');
+  await p.waitForSelector('#fbx-grid .fbx-row .fbx-n span:text-is("fbt-root")');
+  assert(/^\/srv$/.test(await p.textContent('#fbx-path .fbx-real')), 'Root: browse the whole system (/srv)');
+  await openLoc('FbtShare');
   await p.click('#fbx-hidden');
+  assert(!(await p.$$eval('#fbx-locs .fbx-loc span', els => els.map(e => e.firstChild.textContent))).includes('Root'), 'Hidden files off: Root not listed');
 
   // keyboard: move, open, back up
   await p.focus('#fbx-panel');
@@ -133,13 +143,55 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await p.dblclick('#fbx-grid .fbx-row.fbx-dir .fbx-n:has-text("Docs")');
   await waitList(() => /Docs/.test(document.querySelector('#fbx-path').textContent), 'Docs');
   await p.setInputFiles('#fbx-file', '/tmp/fb-up.bin');
+  await p.waitForSelector('#fbx-own');
+  assert(/Create "fb-up\.bin" as/.test(await p.textContent('#fbx-modal')) && (await p.inputValue('#fbx-own')) === 'fbtadmin', 'administrator: asked who the new file belongs to');
+  await p.selectOption('#fbx-own', 'fbtuser');
+  await p.click('#fbx-modal .fbx-pri');
   await waitList(() => Array.from(document.querySelectorAll('#fbx-grid .fbx-n span')).some(e => e.textContent === 'fb-up.bin'), 'uploaded');
   await sleep(300);
-  assert((await names()).includes('fb-up.bin') && (await p.textContent('#fbx-job')) === '', 'upload finished and listed');
+  const jobText = await p.textContent('#fbx-job');
+  assert((await names()).includes('fb-up.bin') && !/Uploading/.test(jobText), 'upload finished and listed' + (jobText ? ' (status: ' + jobText + ')' : ''));
   await p.setInputFiles('#fbx-file', '/tmp/fb-up.bin');
-  await p.waitForSelector('#fbx-modal.fbx-show');
+  await p.waitForSelector('#fbx-own');
+  assert((await p.inputValue('#fbx-own')) === 'fbtuser', 'the last owner is offered again');
+  await p.click('#fbx-modal .fbx-pri');
+  await p.waitForSelector('#fbx-modal button:has-text("Skip them")');
   assert(/already in this folder/.test(await p.textContent('#fbx-modal')), 'uploading it again asks: overwrite / skip / keep both');
   await p.click('#fbx-modal button:has-text("Skip them")');
+
+  // colours by file type
+  const kinds = await p.$$eval('#fbx-grid .fbx-row', rows => Object.fromEntries(rows.map(r => [r.querySelector('.fbx-n span').textContent, (r.className.match(/fbx-k-(\w+)/) || [])[1] || ''])));
+  assert(kinds['run.sh'] === 'script' && kinds['tool'] === 'exe' && kinds['photo.jpg'] === 'media' && kinds['notes.txt'] === 'doc' && kinds['archive.zip'] === '', 'colours: script, program, media, document, other: ' + JSON.stringify(kinds));
+  const col = await p.$eval('#fbx-grid .fbx-row.fbx-k-media .fbx-n span', e => getComputedStyle(e).color);
+  assert(col === 'rgb(31, 91, 208)', 'media in blue: ' + col);
+
+  // a web server that refuses big pieces (413), and one that answers with an error page
+  await openLoc('FbtPublic');
+  await p.dblclick('#fbx-grid .fbx-row .fbx-n span:text-is("Music")');
+  await waitList(() => /Music/.test(document.querySelector('#fbx-path').textContent), 'Music');
+  let refused = 0;
+  await p.route('**/api.php?action=upload_chunk*', route => {
+    if (refused++ === 0) return route.fulfill({ status: 413, contentType: 'text/html', body: '<html><body><h1>Request Entity Too Large</h1></body></html>' });
+    return route.continue();
+  });
+  await p.setInputFiles('#fbx-file', '/tmp/fb-up.bin');
+  await p.waitForSelector('#fbx-own');
+  await p.click('#fbx-modal .fbx-pri');
+  await waitList(() => Array.from(document.querySelectorAll('#fbx-grid .fbx-n span')).some(e => e.textContent === 'fb-up.bin'), 'uploaded in small pieces');
+  assert(refused > 3 && await p.evaluate(() => FBX._state.chunk) === 1048576, '413: the rest goes in 1 MB pieces (' + refused + ' requests)');
+  await p.unroute('**/api.php?action=upload_chunk*');
+  await p.route('**/api.php?action=upload_chunk*', route => route.fulfill({ status: 500, contentType: 'text/html', body: '<br />\n<b>Fatal error</b>:  Something broke in <b>api.php</b>' }));
+  await p.evaluate(() => { const f = new File(['abc'], 'small.txt'); const dt = new DataTransfer(); dt.items.add(f); const i = document.getElementById('fbx-file'); i.files = dt.files; i.dispatchEvent(new Event('change')); });
+  await p.waitForSelector('#fbx-own');
+  await p.click('#fbx-modal .fbx-pri');
+  await p.waitForSelector('#fbx-modal.fbx-show .fbx-db:has-text("small.txt")', { timeout: 15000 });
+  const upErr = await p.textContent('#fbx-modal .fbx-db');
+  assert(/small\.txt: the NAS answered HTTP 500: "Fatal error : Something broke in api\.php"/.test(upErr), 'an error page is shown as text: ' + upErr.trim());
+  await p.click('#fbx-modal .fbx-pri');
+  await p.unroute('**/api.php?action=upload_chunk*');
+  await openLoc('FbtShare');
+  await p.dblclick('#fbx-grid .fbx-row .fbx-n span:text-is("Docs")');
+  await waitList(() => /Docs/.test(document.querySelector('#fbx-path').textContent), 'Docs again');
 
   // F4 edit and save
   await p.click('#fbx-grid .fbx-row .fbx-n:has-text("notes.txt")');
@@ -153,14 +205,39 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await key('Escape');
   assert(await p.isHidden('#fbx-modal textarea'), 'Esc closes the editor after saving');
 
-  // settings: hide the Owner column (saved per user)
+  // F9: file info, rights changed by number
+  await key('Backspace');
+  await waitList(() => document.querySelector('#fbx-path').querySelectorAll('button').length === 1, 'up to FbtShare');
+  await p.click('#fbx-grid .fbx-row .fbx-n span:text-is("readme.txt")');
+  await key('F9');
+  await p.waitForSelector('#fbx-i-oct');
+  const inf = await p.textContent('#fbx-modal .fbx-info');
+  assert(/21 B \(21 bytes\)/.test(inf) && /fbtadmin|root/.test(inf) && /\/mnt\/HD\/HD_a2\/FbtShare\/readme\.txt/.test(inf), 'F9: size, owner, real path');
+  assert((await p.inputValue('#fbx-i-oct')) === '0777' && (await p.textContent('#fbx-i-str')) === '-rwxrwxrwx', 'rights as text and number');
+  await p.fill('#fbx-i-oct', '0640');
+  assert((await p.textContent('#fbx-i-str')) === '-rw-r-----' && !(await p.isChecked('[data-bit="4"]')) && await p.isChecked('[data-bit="32"]'), 'typing the number updates the ticks');
+  await p.click('#fbx-modal .fbx-pri');
+  await p.waitForFunction(() => !document.querySelector('#fbx-modal.fbx-show'));
+  await p.click('#fbx-grid .fbx-row .fbx-n span:text-is("Docs")');
+  await key('F9');
+  await p.waitForSelector('#fbx-modal .fbx-info');
+  assert(/[4-9] files, 0 folders/.test(await p.textContent('#fbx-modal .fbx-info')), 'F9 on a folder: what is inside');
+  await key('Escape');
+
+  // settings: hide the Owner column, row height, font (saved per user)
   await p.click('#fbx-settings');
   await p.uncheck('[data-col=owner]');
+  await p.selectOption('#fbx-s-rows', 'large');
+  await p.selectOption('#fbx-s-fsz', '16');
+  assert((await p.$$eval('#fbx-s-ff2 option', o => o.length)) >= 1, 'font families offered');
   await p.click('#fbx-modal .fbx-pri');
-  assert(!(await p.$$eval('#fbx-grid .fbx-th button', e => e.map(x => x.textContent))).some(t => /Owner/.test(t)), 'settings: Owner column hidden');
+  const ico = await p.$eval('#fbx-grid .fbx-row .fbx-n svg', e => e.getBoundingClientRect().width);
+  const fsz = await p.$eval('#fbx-grid .fbx-row .fbx-n span', e => getComputedStyle(e).fontSize);
+  assert(ico >= 29 && fsz === '16px', 'Large rows, 16 px font: icons grow too (' + ico + ' px)');
 
   // window modes
   await p.click('#fbx-modes [data-mode=floating]');
+  assert((await heads()).join('|') === 'Name|Ext|Size|Modified|Rights', 'Floating: the columns from the settings (Owner hidden)');
   const r1 = await p.$eval('#fbx', e => { const r = e.getBoundingClientRect(); return { pos: getComputedStyle(e).position, x: r.x, w: r.width }; });
   assert(r1.pos === 'fixed' && r1.w > 400, 'Floating: a window of its own');
   await p.mouse.move(r1.x + 300, (await p.$eval('#fbx-head', e => e.getBoundingClientRect().y)) + 15);
@@ -173,6 +250,21 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await p.focus('#fbx-panel');
   await key('Escape');
   assert(await p.$eval('#fbx', e => e.classList.contains('fbx-docked')), 'Esc leaves full screen');
+
+  // work as another user
+  await p.click('#fbx-userbtn');
+  const menu = await p.$$eval('#fbx-menu button', b => b.map(x => x.textContent));
+  assert(menu.some(t => /^fbtadmin \(you\)administrator · full access/.test(t.replace('\u2713', ''))) && menu.some(t => /fbtro.*1 share: 1 read only|fbtro.*2 shares: 1 read\/write, 1 read only/.test(t)), 'user list with their levels: ' + menu.join(' / '));
+  await p.click('#fbx-menu [data-as=fbtro]');
+  await p.waitForFunction(() => /working as/.test(document.querySelector('#fbx-who').textContent));
+  const l3 = await p.$$eval('#fbx-locs .fbx-loc span', els => els.map(e => e.firstChild.textContent));
+  assert(l3.join(',') === 'FbtPublic,FbtShare' && /read only/.test(await p.textContent('#fbx-badge')), 'working as fbtro: only fbtro\'s shares');
+  await openLoc('FbtShare');
+  assert(await p.isVisible('#fbx-note') && await p.isDisabled('#fbx-keys [data-cmd=delete]'), 'working as fbtro: FbtShare read only');
+  await p.click('#fbx-userbtn');
+  await p.click('#fbx-menu [data-as=fbtadmin]');
+  await p.waitForFunction(() => !/working as/.test(document.querySelector('#fbx-who').textContent));
+  assert(await p.isHidden('#fbx-note'), 'back to fbtadmin: full access again');
   await sleep(1800);
   await ctx.close();
 

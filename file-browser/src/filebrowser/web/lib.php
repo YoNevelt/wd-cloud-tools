@@ -3,8 +3,9 @@
 // (dl.php) and background jobs (job.php). Compatible with PHP 7.0+ (OS 5 firmware ships PHP 7.4).
 //
 // Who sees what:
-//  - administrators (the dashboard's admin, or a NAS user in the "administrators" group) see every data volume
-//    (/mnt/HD/HD_*) and every share;
+//  - administrators (the dashboard's admin, or a NAS user in the "administrators" group) see the whole system
+//    (Root, "/"), every data volume (/mnt/HD/HD_*) and every share. They can also work as another user, with
+//    exactly that user's rights ("as"), e.g. to check what someone can see;
 //  - other NAS users sign in with their NAS user name and password and see only the shares Samba would let them
 //    open, read only or read/write exactly as Samba decides from smb.conf (valid users, invalid users,
 //    read list, write list, read only / writable, guest ok). Folders Samba hides ("veto files") stay hidden.
@@ -199,6 +200,43 @@ function fb_current_user(&$how)
     $u = fb_app_user();
     if ($u !== '') { $how = 'app'; return $u; }
     return '';
+}
+
+// Administrators may work as another NAS user, with that user's rights. Returns the user to work as.
+function fb_act_as($real, $as, &$error)
+{
+    if (!is_string($as) || $as === '' || $as === $real) return $real;
+    if (!fb_user_is_admin($real)) { $error = 'Only administrators can work as another user.'; return ''; }
+    if (!in_array($as, fb_sign_in_users(), true)) { $error = 'No such user: ' . $as; return ''; }
+    return $as;
+}
+
+// NAS users that can use the app (sorted), for the administrators' user list
+function fb_sign_in_users()
+{
+    static $c = null;
+    if ($c !== null) return $c;
+    $c = array();
+    foreach (fb_passwd() as $n => $ids) if (fb_user_may_sign_in($n)) $c[] = $n;
+    natcasesort($c);
+    return $c = array_values($c);
+}
+
+// what a user can reach: administrator, or how many shares read/write and read only
+function fb_user_level($user)
+{
+    if (fb_user_is_admin($user)) return array('admin' => true, 'rw' => 0, 'ro' => 0);
+    $rw = 0; $ro = 0;
+    foreach (fb_locations($user) as $l) { if ($l['access'] === 'rw') $rw++; else $ro++; }
+    return array('admin' => false, 'rw' => $rw, 'ro' => $ro);
+}
+
+// who an administrator may give a new file to
+function fb_owner_choices()
+{
+    $o = array('root');
+    foreach (fb_sign_in_users() as $u) $o[] = $u;
+    return $o;
 }
 
 function fb_client_ip()
@@ -420,7 +458,13 @@ function fb_volumes()
 function fb_locations($user)
 {
     $admin = fb_user_is_admin($user);
-    $locs = $admin ? fb_volumes() : array();
+    $locs = array();
+    if ($admin) {
+        $r = fb_test_env('FB_ROOT');
+        $real = realpath($r !== false ? $r : '/');
+        if ($real !== false) $locs['r:'] = array('label' => 'Root', 'path' => $real, 'kind' => 'root', 'access' => 'rw');
+        $locs += fb_volumes();
+    }
     foreach (fb_shares() as $name => $s) {
         $a = fb_share_access($user, $name);
         if ($a === '') continue;
@@ -459,7 +503,7 @@ function fb_split_rel($rel, $user)
 
 function fb_inside($real, $root)
 {
-    return $real === $root || strpos($real, rtrim($root, '/') . '/') === 0;
+    return $real === $root || $root === '/' || strpos($real, rtrim($root, '/') . '/') === 0;
 }
 
 // Real path of an existing file or folder in a location; null with $error otherwise.
@@ -495,6 +539,13 @@ function fb_child($user, $dir, $name, $loc, &$error)
         if ($t !== false && !fb_inside($t, $loc['path'])) { $error = '"' . $name . '" leads outside ' . $loc['label'] . '.'; return null; }
     }
     return $p;
+}
+
+// permissions for something new: as Samba makes them on the data volume, the usual ones in the system (Root)
+function fb_new_mode($loc, $isDir)
+{
+    if ($loc['kind'] === 'root') return $isDir ? 0755 : 0644;
+    return 0777;
 }
 
 // gives a new file or folder to the user (and their main group), as Samba does
@@ -580,8 +631,9 @@ function fb_mkdir($user, $locId, $rel, $name, &$error)
     $p = fb_child($user, $dir, $name, $loc, $error);
     if ($p === null) return false;
     if (file_exists($p) || is_link($p)) { $error = '"' . $name . '" already exists.'; return false; }
-    if (!@mkdir($p, 0777)) { $error = 'The folder could not be created.'; return false; }
-    @chmod($p, 0777);
+    $mode = fb_new_mode($loc, true);
+    if (!@mkdir($p, $mode)) { $error = 'The folder could not be created.'; return false; }
+    @chmod($p, $mode);
     fb_give($p, $user);
     return true;
 }
@@ -617,8 +669,9 @@ function fb_read_text($user, $locId, $rel, $name, $max, &$error)
     if (!is_file($p)) { $error = 'Not a file.'; return null; }
     $size = filesize($p);
     if ($size > $max) { $error = 'The file is larger than ' . round($max / 1048576) . ' MB.'; return null; }
-    $s = @file_get_contents($p);
+    $s = @file_get_contents($p, false, null, 0, $max + 1);
     if ($s === false) { $error = 'The file cannot be read.'; return null; }
+    if (strlen($s) > $max) { $error = 'The file is larger than ' . round($max / 1048576) . ' MB.'; return null; }
     if (fb_is_binary($s)) { $error = 'This is not a text file.'; return null; }
     if (!preg_match('//u', $s)) $s = utf8_encode_fallback($s);
     clearstatcache(true, $p);
@@ -657,11 +710,133 @@ function fb_save_text($user, $locId, $rel, $name, $text, $mtime, &$error)
     $tmp = dirname($target) . '/.fb-save-' . bin2hex(random_bytes(6));
     if (@file_put_contents($tmp, $text) !== strlen($text)) { @unlink($tmp); $error = 'The file could not be saved (disk full?).'; return false; }
     if ($st) { @chmod($tmp, $st['mode'] & 07777); @chown($tmp, $st['uid']); @chgrp($tmp, $st['gid']); }
-    else { @chmod($tmp, 0777); }
+    else { @chmod($tmp, fb_new_mode($loc, false)); }
     if (!@rename($tmp, $target)) { @unlink($tmp); $error = 'The file could not be saved.'; return false; }
     if (!$st) fb_give($target, $user);
     clearstatcache(true, $target);
     return filemtime($target);
+}
+
+// ---------------------------------------------------------------------------------------------
+// File info (F9): everything about one item; administrators can change its rights and owner
+
+function fb_kind($mode)
+{
+    $t = $mode & 0170000;
+    $k = array(0100000 => 'file', 0040000 => 'folder', 0120000 => 'link', 0010000 => 'pipe', 0140000 => 'socket',
+        0020000 => 'character device', 0060000 => 'block device');
+    return isset($k[$t]) ? $k[$t] : 'unknown';
+}
+
+function fb_item($user, $locId, $rel, $name, &$error, &$loc = null)
+{
+    $dir = fb_resolve($user, $locId, $rel, $error, $loc);
+    if ($dir === null) return null;
+    $p = fb_child($user, $dir, $name, $loc, $error);
+    if ($p === null) return null;
+    if (!file_exists($p) && !is_link($p)) { $error = '"' . $name . '" is not there any more.'; return null; }
+    return $p;
+}
+
+function fb_info($user, $locId, $rel, $name, &$error)
+{
+    $loc = null;
+    $p = fb_item($user, $locId, $rel, $name, $error, $loc);
+    if ($p === null) return null;
+    clearstatcache();
+    $l = lstat($p);
+    $isLink = fb_kind($l['mode']) === 'link';
+    $s = $isLink ? @stat($p) : $l;
+    $admin = fb_user_is_admin($user);
+    $uids = fb_uid_names();
+    $gids = array();
+    foreach (fb_groups() as $g => $info) if (!isset($gids[$info[0]])) $gids[$info[0]] = $g;
+    $out = array(
+        'name' => $name, 'path' => trim($rel . '/' . $name, '/'), 'real' => $admin ? $p : '',
+        'kind' => fb_kind($l['mode']), 'target' => $isLink ? (string)@readlink($p) : '',
+        'targetKind' => $isLink ? ($s ? fb_kind($s['mode']) : 'missing') : '',
+        'size' => $l['size'], 'disk' => isset($l['blocks']) && $l['blocks'] >= 0 ? $l['blocks'] * 512 : null,
+        'mtime' => $l['mtime'], 'ctime' => $l['ctime'], 'atime' => $l['atime'],
+        'uid' => $l['uid'], 'gid' => $l['gid'],
+        'owner' => isset($uids[$l['uid']]) ? $uids[$l['uid']] : (string)$l['uid'],
+        'group' => isset($gids[$l['gid']]) ? $gids[$l['gid']] : (string)$l['gid'],
+        'mode' => $l['mode'] & 07777, 'perms' => fb_perms($l['mode']),
+        'canChange' => $admin, 'inside' => null,
+    );
+    if (!$isLink && $out['kind'] === 'folder') $out['inside'] = fb_count_inside($p, $admin, 4.0);
+    if ($admin) {
+        $out['owners'] = array_values(array_unique(array_merge(array('root'), array_values($uids))));
+        $out['groups'] = array_keys(fb_groups());
+    }
+    return $out;
+}
+
+// files, folders, bytes and space on disk inside a folder - for a few seconds at most (huge folders: "at least")
+function fb_count_inside($dir, $admin, $seconds)
+{
+    $r = array('files' => 0, 'folders' => 0, 'size' => 0, 'disk' => 0, 'partial' => false);
+    $end = microtime(true) + $seconds;
+    $stack = array($dir);
+    while ($stack) {
+        $d = array_pop($stack);
+        $h = @opendir($d);
+        if (!$h) continue;
+        while (($n = readdir($h)) !== false) {
+            if ($n === '.' || $n === '..') continue;
+            if (!$admin && fb_is_vetoed($n)) continue;
+            $p = $d . '/' . $n;
+            $l = @lstat($p);
+            if ($l === false) continue;
+            $r['disk'] += isset($l['blocks']) && $l['blocks'] > 0 ? $l['blocks'] * 512 : 0;
+            if (($l['mode'] & 0170000) === 0040000) { $r['folders']++; $stack[] = $p; }
+            else { $r['files']++; $r['size'] += $l['size']; }
+            if (microtime(true) > $end) { $r['partial'] = true; closedir($h); return $r; }
+        }
+        closedir($h);
+    }
+    return $r;
+}
+
+// administrators only: rights ("0755" or null to keep), owner and group (names, '' to keep), optionally inside too
+function fb_chattr($user, $locId, $rel, $name, $mode, $owner, $group, $recursive, &$error)
+{
+    if (!fb_user_is_admin($user)) { $error = 'Only administrators can change rights and owners.'; return false; }
+    $loc = null;
+    $p = fb_item($user, $locId, $rel, $name, $error, $loc);
+    if ($p === null) return false;
+    $m = null;
+    if ($mode !== null && $mode !== '') {
+        if (!preg_match('/^[0-7]{3,4}$/', $mode)) { $error = 'Rights are 3 or 4 digits from 0 to 7, like 0755.'; return false; }
+        $m = octdec($mode);
+    }
+    $uid = null;
+    $gid = null;
+    if ($owner !== '') {
+        $ids = fb_user_ids($owner);
+        if ($ids === null) { $error = 'No such user: ' . $owner; return false; }
+        $uid = $ids[0];
+    }
+    if ($group !== '') {
+        $g = fb_groups();
+        if (!isset($g[$group])) { $error = 'No such group: ' . $group; return false; }
+        $gid = $g[$group][0];
+    }
+    $fails = 0;
+    $one = function ($f) use ($m, $uid, $gid, &$fails) {
+        $isLink = is_link($f);
+        if ($m !== null && !$isLink && !@chmod($f, $m)) $fails++;
+        if ($uid !== null && !@lchown($f, $uid)) $fails++;
+        if ($gid !== null && !@lchgrp($f, $gid)) $fails++;
+    };
+    @set_time_limit(0);
+    if ($recursive && is_dir($p) && !is_link($p)) {
+        $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($p, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::SELF_FIRST);
+        foreach ($it as $f) $one($f->getPathname());
+    }
+    $one($p);
+    clearstatcache();
+    if ($fails) { $error = $fails . ' change(s) could not be made.'; return false; }
+    return true;
 }
 
 // "name.ext" -> "name (2).ext", the first that is free in $dir
@@ -690,6 +865,8 @@ function fb_default_settings()
         'sizes' => 'short',
         'dates' => 'iso',
         'rows' => 'normal',
+        'font' => array('family' => '', 'style' => 'regular', 'size' => 13),
+        'colors' => true,
         'start' => 'last',
         'dblclick' => 'view',
         'window' => 'docked',
@@ -719,11 +896,17 @@ function fb_clean_settings($in)
     if (isset($in['widths']) && is_array($in['widths'])) {
         foreach ($in['widths'] as $k => $v) if (in_array($k, array('name', 'ext', 'size', 'date', 'owner', 'perms'), true)) $o['widths'][$k] = max(40, min(900, (int)$v));
     }
-    foreach (array('hidden', 'foldersFirst') as $k) if (isset($in[$k])) $o[$k] = (bool)$in[$k];
+    foreach (array('hidden', 'foldersFirst', 'colors') as $k) if (isset($in[$k])) $o[$k] = (bool)$in[$k];
+    if (isset($in['font']) && is_array($in['font'])) {
+        $f = $in['font'];
+        if (isset($f['family']) && is_string($f['family']) && preg_match('/^[A-Za-z0-9 ._-]{0,60}$/', $f['family'])) $o['font']['family'] = trim($f['family']);
+        if (isset($f['style']) && in_array($f['style'], array('regular', 'bold', 'italic', 'bolditalic'), true)) $o['font']['style'] = $f['style'];
+        if (isset($f['size'])) $o['font']['size'] = max(9, min(24, (int)$f['size']));
+    }
     $enums = array('sizes' => array('short', 'exact'), 'dates' => array('iso', 'dmy', 'mdy', 'long'), 'rows' => array('compact', 'normal', 'large'),
         'dblclick' => array('view', 'download', 'tick'), 'window' => array('docked', 'floating', 'full'));
     foreach ($enums as $k => $vals) if (isset($in[$k]) && in_array($in[$k], $vals, true)) $o[$k] = $in[$k];
-    if (isset($in['start']) && is_string($in['start']) && ($in['start'] === 'last' || preg_match('/^[vs]:.{1,128}$/', $in['start']))) $o['start'] = $in['start'];
+    if (isset($in['start']) && is_string($in['start']) && ($in['start'] === 'last' || preg_match('/^(r:|[vs]:.{1,128})$/', $in['start']))) $o['start'] = $in['start'];
     if (isset($in['float']) && is_array($in['float'])) {
         foreach (array('x' => array(0, 4000), 'y' => array(0, 3000), 'w' => array(480, 6000), 'h' => array(320, 4000)) as $k => $r) {
             if (isset($in['float'][$k])) $o['float'][$k] = max($r[0], min($r[1], (int)$in['float'][$k]));
@@ -745,6 +928,27 @@ function fb_save_settings($user, $in)
     return fb_write_file(fb_settings_file($user), json_encode($s)) ? $s : null;
 }
 
+// the largest upload piece PHP accepts here (upload_max_filesize, post_max_size; 0 = no limit)
+function fb_ini_bytes($v)
+{
+    $v = trim((string)$v);
+    if ($v === '') return 0;
+    $n = (float)$v;
+    $u = strtolower(substr($v, -1));
+    if ($u === 'g') $n *= 1073741824; elseif ($u === 'm') $n *= 1048576; elseif ($u === 'k') $n *= 1024;
+    return (int)$n;
+}
+
+function fb_max_piece()
+{
+    $max = 4 * 1048576;
+    $u = fb_ini_bytes(ini_get('upload_max_filesize'));
+    $p = fb_ini_bytes(ini_get('post_max_size'));
+    if ($u > 0) $max = min($max, $u);
+    if ($p > 0) $max = min($max, $p - 65536);
+    return max(65536, $max);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Uploads: the page sends a file in pieces, written straight into a hidden part file next to the target
 
@@ -753,8 +957,14 @@ function fb_upload_file($id)
     return fb_paths()['uploads'] . '/' . $id . '.json';
 }
 
-function fb_upload_start($user, $locId, $rel, $name, $size, $policy, &$error)
+function fb_upload_start($user, $locId, $rel, $name, $size, $policy, &$error, $owner = '')
 {
+    if ($owner !== '' && $owner !== $user) {
+        if (!fb_user_is_admin($user)) { $error = 'Only administrators can choose the owner.'; return null; }
+        if (!in_array($owner, fb_owner_choices(), true)) { $error = 'No such user: ' . $owner; return null; }
+    } else {
+        $owner = $user;
+    }
     $loc = null;
     $dir = fb_resolve_writable($user, $locId, $rel, $error, $loc);
     if ($dir === null) return null;
@@ -779,8 +989,8 @@ function fb_upload_start($user, $locId, $rel, $name, $size, $policy, &$error)
     $part = $dir . '/.fb-upload-' . $id . '.part';
     if (@file_put_contents($part, '') !== 0) { $error = 'Cannot write in this folder.'; return null; }
     @chmod($part, 0666);
-    fb_write_file(fb_upload_file($id), json_encode(array('user' => $user, 'part' => $part, 'target' => $dir . '/' . $name,
-        'name' => $name, 'size' => $size, 'done' => 0, 'loc' => $loc['path'])));
+    fb_write_file(fb_upload_file($id), json_encode(array('user' => $user, 'owner' => $owner, 'part' => $part, 'target' => $dir . '/' . $name,
+        'name' => $name, 'size' => $size, 'done' => 0, 'loc' => $loc['path'], 'mode' => fb_new_mode($loc, false))));
     return array('id' => $id, 'name' => $name);
 }
 
@@ -818,8 +1028,8 @@ function fb_upload_finish($user, $id, &$error)
     if (!is_file($u['part']) || filesize($u['part']) !== $u['size']) { $error = 'The upload is not complete.'; return false; }
     if (is_dir($u['target'])) { $error = 'A folder with this name appeared meanwhile.'; return false; }
     if (!@rename($u['part'], $u['target'])) { $error = 'The file could not be put in place.'; return false; }
-    @chmod($u['target'], 0777);
-    fb_give($u['target'], $user);
+    @chmod($u['target'], isset($u['mode']) ? (int)$u['mode'] : 0777);
+    fb_give($u['target'], isset($u['owner']) ? $u['owner'] : $user);
     @unlink(fb_upload_file($id));
     return array('name' => $u['name']);
 }
@@ -869,11 +1079,13 @@ function fb_job_start($user, $in, &$error)
         $items[] = $p;
     }
     $dest = '';
+    $keep = false;
     if ($op !== 'delete') {
         $dloc = null;
         $dest = fb_resolve_writable($user, isset($in['dest_loc']) ? $in['dest_loc'] : '', isset($in['dest_path']) ? $in['dest_path'] : '', $error, $dloc);
         if ($dest === null) return null;
         if (!is_dir($dest)) { $error = 'The destination is not a folder.'; return null; }
+        $keep = $dloc['kind'] === 'root';
         foreach ($items as $p) {
             $r = is_link($p) ? $p : realpath($p);
             if ($r === $dest || ($op === 'move' && dirname($p) === $dest)) { $error = 'The destination is the folder the items are already in.'; return null; }
@@ -886,7 +1098,7 @@ function fb_job_start($user, $in, &$error)
     fb_mkdir_private($p['jobs']);
     foreach (glob($p['jobs'] . '/*.json') ?: array() as $f) if (time() - (int)@filemtime($f) > 7 * 86400) @unlink($f);
     $id = bin2hex(random_bytes(8));
-    $job = array('id' => $id, 'user' => $user, 'op' => $op, 'items' => $items, 'dest' => $dest, 'policy' => $policy,
+    $job = array('id' => $id, 'user' => $user, 'op' => $op, 'items' => $items, 'dest' => $dest, 'policy' => $policy, 'keep' => $keep,
         'state' => 'queued', 'started' => time(), 'files' => 0, 'filesDone' => 0, 'bytes' => 0, 'bytesDone' => 0,
         'current' => '', 'errors' => array(), 'skipped' => 0,
         'label' => ucfirst($op) . ' ' . (count($names) === 1 ? '"' . $names[0] . '"' : count($names) . ' items'));
@@ -898,7 +1110,9 @@ function fb_job_start($user, $in, &$error)
 function fb_job_spawn($id)
 {
     $php = 'php';
-    foreach (array('/usr/bin/php', '/usr/local/bin/php') as $c) if (is_executable($c)) { $php = $c; break; }
+    foreach (array('/usr/bin/php', '/usr/local/bin/php') as $c) {
+        if (is_executable($c)) { $php = $c; break; }
+    }
     $cmd = escapeshellarg($php) . ' -f ' . escapeshellarg(__DIR__ . '/job.php') . ' ' . escapeshellarg($id);
     if (fb_test_env('FB_JOB_SYNC') !== false) { exec($cmd); return; }
     exec('nohup ' . $cmd . ' > /dev/null 2>&1 &');

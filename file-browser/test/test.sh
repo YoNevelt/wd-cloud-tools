@@ -134,7 +134,8 @@ ok(fb_share_access('fbtest2', 'Public') === 'rw', 'Public (guest ok, writable): 
 ok(fb_smb_list('"@users","fbtest2", fbtest +grp') === array('@users', 'fbtest2', 'fbtest', '+grp'), 'list parsing');
 $l = fb_locations('fbtest2');
 ok(array_keys($l) === array('s:Public', 's:test'), 'fbtest2 sees Public and test only');
-ok(array_keys(fb_locations('yonevelt')) === array('v:HD_a2', 's:fbtest', 's:Public', 's:test') && fb_locations('yonevelt')['v:HD_a2']['label'] === 'Volume_1', 'administrator: Volume_1 and every share');
+ok(array_keys(fb_locations('yonevelt')) === array('r:', 'v:HD_a2', 's:fbtest', 's:Public', 's:test') && fb_locations('yonevelt')['v:HD_a2']['label'] === 'Volume_1', 'administrator: Root, Volume_1 and every share');
+ok(fb_locations('yonevelt')['r:']['path'] === realpath(getenv('R')) && !isset(fb_locations('fbtest')['r:']), 'Root: the whole system, administrators only');
 
 echo "paths stay inside\n";
 ok(fb_resolve('fbtest', 's:Public', 'Docs', $e) === realpath("$V/Public/Docs"), 'folder resolved');
@@ -248,6 +249,67 @@ echo "settings\n";
 $s = fb_save_settings('fbtest', array('columns' => array('owner' => false), 'sizes' => 'exact', 'window' => 'floating', 'float' => array('w' => 50), 'evil' => 1, 'dates' => 'bad'));
 ok($s && !$s['columns']['owner'] && $s['columns']['size'] && $s['sizes'] === 'exact' && $s['float']['w'] === 480 && !isset($s['evil']) && $s['dates'] === 'iso', 'cleaned and saved');
 ok(fb_settings('fbtest')['window'] === 'floating' && fb_settings('nobody-yet')['window'] === 'docked', 'read back; defaults for others');
+$s = fb_save_settings('fbtest', array('font' => array('family' => 'Consolas', 'style' => 'bold', 'size' => 99), 'colors' => false, 'start' => 'r:'));
+ok($s['font'] === array('family' => 'Consolas', 'style' => 'bold', 'size' => 24) && $s['colors'] === false && $s['start'] === 'r:', 'font, colours, start in Root');
+$s = fb_save_settings('fbtest', array('font' => array('family' => 'x"; } body { y', 'style' => 'wild')));
+ok($s['font']['family'] === '' && $s['font']['style'] === 'regular', 'bad font values refused');
+
+echo "administrators working as another user
+";
+ok(fb_act_as('yonevelt', 'fbtest', $e) === 'fbtest' && fb_act_as('yonevelt', '', $e) === 'yonevelt', 'administrator works as fbtest');
+ok(fb_act_as('fbtest', 'yonevelt', $e) === '' && strpos($e, 'Only administrators') === 0, 'users cannot');
+ok(fb_act_as('yonevelt', 'root', $e) === '' && fb_act_as('yonevelt', 'nobody', $e) === '' && fb_act_as('yonevelt', 'ghost', $e) === '', 'not as root, system accounts or unknown users');
+ok(fb_sign_in_users() === array('admin', 'fbtest', 'fbtest2', 'nopass', 'yonevelt'), 'user list: ' . implode(',', fb_sign_in_users()));
+ok(fb_user_level('fbtest') === array('admin' => false, 'rw' => 2, 'ro' => 1) && fb_user_level('yonevelt')['admin'], 'levels: fbtest 2 read/write, 1 read only; yonevelt administrator');
+ok(fb_owner_choices()[0] === 'root' && in_array('fbtest2', fb_owner_choices(), true), 'owners an administrator can choose');
+
+echo "Root (the whole system)
+";
+$R = getenv('R');
+mkdir("$R/srv/conf.d", 0755, true);
+file_put_contents("$R/srv/app.conf", "a=1\n");
+chmod("$R/srv/app.conf", 0640);
+posix_mkfifo("$R/srv/pipe", 0600);
+$r = fb_list('yonevelt', 'r:', 'srv', $e);
+$names = array_map(function ($i) { return $i['n']; }, $r['items']); sort($names);
+ok($names === array('app.conf', 'conf.d', 'pipe'), 'Root: lists system folders: ' . implode(',', $names));
+ok(fb_list('yonevelt', 'r:', 'mnt/HD/HD_a2/Public', $e) !== null, 'Root reaches the volumes too');
+ok(fb_mkdir('yonevelt', 'r:', 'srv', 'made', $e) && (fileperms("$R/srv/made") & 0777) === 0755, 'new folder in the system: 0755 (not 0777)');
+$j = fb_job_start('yonevelt', array('op' => 'copy', 'loc' => 'r:', 'path' => 'srv', 'names' => array('app.conf', 'pipe'), 'dest_loc' => 'r:', 'dest_path' => 'srv/conf.d'), $e);
+$d = fb_read_json(fb_job_file($j['id']));
+ok(is_file("$R/srv/conf.d/app.conf") && (fileperms("$R/srv/conf.d/app.conf") & 0777) === 0640, 'copy into the system keeps the rights (0640)');
+ok(!file_exists("$R/srv/conf.d/pipe") && $d['state'] === 'failed' && strpos(json_encode($d['errors']), 'special file') !== false, 'a pipe is not copied (it would wait for ever)');
+ok(fb_read_text('yonevelt', 'r:', 'srv', 'pipe', FB_TEXT_VIEW_MAX, $e) === null, 'a pipe is not read');
+
+echo "file info and rights (F9)\n";
+$i = fb_info('fbtest', 's:Public', 'Docs', 'notes.txt', $e);
+ok($i && $i['kind'] === 'file' && $i['size'] === 8 && $i['disk'] >= 0 && $i['real'] === '' && !$i['canChange'] && !isset($i['owners']), 'user: info, no changes, no real path');
+$i = fb_info('yonevelt', 's:Public', '', 'Docs', $e);
+ok($i['kind'] === 'folder' && $i['inside']['files'] >= 4 && $i['inside']['folders'] >= 1 && $i['inside']['size'] >= 3000000 && !$i['inside']['partial'] && $i['canChange'], 'administrator: folder contents counted: ' . json_encode($i['inside']));
+$i = fb_info('yonevelt', 's:Public', '', 'inside-link', $e);
+ok($i && $i['kind'] === 'link' && $i['target'] === 'Docs/notes.txt' && $i['targetKind'] === 'file', 'a link and where it points');
+ok(!fb_chattr('fbtest', 's:Public', 'Docs', 'notes.txt', '0600', '', '', false, $e) && strpos($e, 'Only administrators') === 0, 'users cannot change rights');
+ok(!fb_chattr('yonevelt', 's:Public', 'Docs', 'notes.txt', '999', '', '', false, $e), 'bad rights refused');
+ok(fb_chattr('yonevelt', 's:Public', 'Docs', 'notes.txt', '0640', '', '', false, $e) && (fileperms("$V/Public/Docs/notes.txt") & 07777) === 0640, 'rights changed (0640)');
+ok(fb_chattr('yonevelt', 's:Public', '', 'Docs', '0750', '', '', true, $e) && (fileperms("$V/Public/Docs/Deep/x.txt") & 0777) === 0750, 'rights changed inside too');
+if ($root) {
+    ok(fb_chattr('yonevelt', 's:Public', '', 'Docs', null, 'fbtest2', 'users', true, $e) && fileowner("$V/Public/Docs/Deep/x.txt") === 1008 && filegroup("$V/Public/Docs") === 2003, 'owner and group changed, inside too');
+    ok(!fb_chattr('yonevelt', 's:Public', '', 'Docs', null, 'ghost', '', false, $e), 'unknown owner refused');
+}
+fb_chattr('yonevelt', 's:Public', '', 'Docs', '0777', '', '', true, $e);
+
+echo "uploads: an administrator chooses the owner\n";
+ok(fb_upload_start('fbtest', 's:Public', '', 'o.bin', 1, '', $e, 'fbtest2') === null && strpos($e, 'Only administrators') === 0, 'users cannot choose');
+$u = fb_upload_start('yonevelt', 's:Public', '', 'o.bin', 1, '', $e, 'fbtest2');
+$s5 = fopen('php://memory', 'r+'); fwrite($s5, 'z'); rewind($s5);
+fb_upload_chunk('yonevelt', $u['id'], 0, $s5, $e);
+ok(fb_upload_finish('yonevelt', $u['id'], $e) && (fileperms("$V/Public/o.bin") & 0777) === 0777, 'uploaded into a share: 0777');
+if ($root) ok(fileowner("$V/Public/o.bin") === 1008, '... and belongs to fbtest2');
+$u = fb_upload_start('yonevelt', 'r:', 'srv', 'up.conf', 1, '', $e, 'root');
+$s6 = fopen('php://memory', 'r+'); fwrite($s6, 'z'); rewind($s6);
+fb_upload_chunk('yonevelt', $u['id'], 0, $s6, $e);
+ok(fb_upload_finish('yonevelt', $u['id'], $e) && (fileperms("$R/srv/up.conf") & 0777) === 0644, 'uploaded into the system: 0644');
+if ($root) ok(fileowner("$R/srv/up.conf") === 0, '... and belongs to root');
 exit($fails ? 1 : 0);
 EOF
 

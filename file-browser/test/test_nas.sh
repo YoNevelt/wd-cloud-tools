@@ -5,7 +5,7 @@
 #
 # Changes the machine it runs on (users fbtadmin, fbtuser, fbtro, fbtdeny; /etc/samba/smb.conf, put back
 # afterwards; /mnt/HD/HD_a2/...; /var/www/apps/filebrowser), so run it in a throwaway container, as root,
-# with jquery.js in /var/www.   Usage: [PW=/folder/with/node_modules] ./test/test_nas.sh
+# with jquery.js in /var/www.   Usage: [PW=/folder/with/node_modules] [BROWSER=firefox] ./test/test_nas.sh
 set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 NP=/mnt/HD/HD_a2/Nas_Prog
@@ -22,7 +22,7 @@ check() { if eval "$2"; then echo "  ok    $1"; else echo "  FAIL  $1"; FAILS=$(
 cleanup() {
     [ -n "${WWW:-}" ] && kill "$WWW" 2>/dev/null
     [ -x "$APP/clean.sh" ] && sh "$APP/clean.sh"
-    rm -rf "$APP" "$DATA" "$S" "$V/FbtShare" "$V/FbtPublic" /var/www/fb-dash.html /tmp/fb-up.bin /tmp/fb-dl
+    rm -rf "$APP" "$DATA" "$S" "$V/FbtShare" "$V/FbtPublic" /var/www/fb-dash.html /tmp/fb-up.bin /tmp/fb-dl /srv/fbt-root
     [ -f /tmp/fb-smb.conf.bak ] && mv /tmp/fb-smb.conf.bak /etc/samba/smb.conf
     for u in fbtadmin fbtuser fbtro fbtdeny; do userdel "$u" 2>/dev/null; done
 }
@@ -69,6 +69,10 @@ mkdir -p "$V/FbtShare/Docs" "$V/FbtPublic/Music" "$V/FbtShare/.wdmc"
 printf 'hello from the share\n' > "$V/FbtShare/readme.txt"
 printf 'line 1\nline 2\n' > "$V/FbtShare/Docs/notes.txt"
 head -c 200000 /dev/urandom > "$V/FbtShare/Docs/photo.jpg"
+printf '#!/bin/sh\necho hi\n' > "$V/FbtShare/Docs/run.sh"
+echo "tool" > "$V/FbtShare/Docs/tool"
+echo "zip" > "$V/FbtShare/Docs/archive.zip"
+mkdir -p /srv/fbt-root && echo "a=1" > /srv/fbt-root/app.conf && chmod 600 /srv/fbt-root/app.conf
 echo "thumb" > "$V/FbtShare/.wdmc/x"
 echo "pub" > "$V/FbtPublic/public.txt"
 chmod -R 777 "$V/FbtShare" "$V/FbtPublic"
@@ -80,7 +84,7 @@ check "installed into Nas_Prog" '[ -f "$APP/web/lib.php" ] && [ ! -e /tmp/fb-pkg
 sh "$APP/init.sh" "$APP"
 check "page linked" '[ "$(readlink /var/www/apps/filebrowser)" = "$APP/web" ]'
 
-php -d session.save_path="$S" -S "127.0.0.1:$PORT" -t /var/www > /tmp/fb-www.log 2>&1 & WWW=$!
+php -d session.save_path="$S" -d upload_max_filesize=0 -d post_max_size=0 -S "127.0.0.1:$PORT" -t /var/www > /tmp/fb-www.log 2>&1 & WWW=$!
 sleep 1
 B="http://127.0.0.1:$PORT"
 J=/tmp/fb-cookies
@@ -98,7 +102,10 @@ check "nobody signed in: listing refused" 'api $J.none "{\"action\":\"list\",\"l
 check "nobody signed in: download refused" '[ "$(curl -s -o /dev/null -w "%{http_code}" "$B/apps/filebrowser/dl.php?loc=s:FbtPublic&path=&name=public.txt")" = 403 ]'
 echo "PHPSESSID=fbadmin1" > /dev/null
 printf '127.0.0.1\tFALSE\t/\tFALSE\t0\tPHPSESSID\tfbadmin1\n' > $J.admin
-check "dashboard session: administrator, every volume and share" 'api $J.admin "{\"action\":\"whoami\"}" | jq_ "(d[\"user\"], d[\"admin\"], d[\"how\"], [l[\"id\"] for l in d[\"locations\"]][:1])" | grep -q "('"'"'fbtadmin'"'"', True, '"'"'dashboard'"'"', \['"'"'v:HD_a2'"'"'\])"'
+check "dashboard session: administrator, Root, every volume and share" 'api $J.admin "{\"action\":\"whoami\"}" | jq_ "(d[\"user\"], d[\"admin\"], d[\"how\"], [l[\"id\"] for l in d[\"locations\"]][:2])" | grep -q "('"'"'fbtadmin'"'"', True, '"'"'dashboard'"'"', \['"'"'r:'"'"', '"'"'v:HD_a2'"'"'\])"'
+check "administrator works as fbtro: fbtro's shares and rights" '[ "$(api $J.admin "{\"action\":\"whoami\",\"as\":\"fbtro\"}" | jq_ "(d[\"user\"], d[\"real\"], d[\"admin\"], [(l[\"id\"], l[\"access\"]) for l in d[\"locations\"]])")" = "('"'"'fbtro'"'"', '"'"'fbtadmin'"'"', False, [('"'"'s:FbtPublic'"'"', '"'"'rw'"'"'), ('"'"'s:FbtShare'"'"', '"'"'ro'"'"')])" ]'
+check "... and cannot change FbtShare as fbtro" 'api $J.admin "{\"action\":\"mkdir\",\"as\":\"fbtro\",\"loc\":\"s:FbtShare\",\"path\":\"\",\"name\":\"x\"}" | grep -q "only read"'
+check "... nor download from a share fbtdeny cannot open, as fbtdeny" '[ "$(curl -s -b $J.admin -o /dev/null -w "%{http_code}" "$B/apps/filebrowser/dl.php?loc=s:FbtShare&path=&name=readme.txt&as=fbtdeny")" = 404 ]'
 check "wrong password: refused" 'api $J.user "{\"action\":\"signin\",\"user\":\"fbtuser\",\"pass\":\"nope\"}" | grep -q "Wrong user name or password"'
 check "right password: signed in" 'api $J.user "{\"action\":\"signin\",\"user\":\"fbtuser\",\"pass\":\"pw-fbtuser\"}" | grep -q "\"ok\":true" && grep -q fb_auth $J.user'
 check "cookie: HttpOnly, SameSite=Strict" 'curl -s -D - -o /dev/null -H "X-FileBrowser: 1" -H "Content-Type: application/json" -d "{\"action\":\"signin\",\"user\":\"fbtro\",\"pass\":\"pw-fbtro\"}" "$B/apps/filebrowser/api.php" | grep -i "set-cookie: fb_auth" | grep -qi "httponly.*samesite=strict"'
@@ -116,6 +123,9 @@ check "fbtuser: volume refused" 'api $J.user "{\"action\":\"list\",\"loc\":\"v:H
 check "download with resume (Range)" '[ "$(curl -s -b $J.user -H "Range: bytes=6-9" "$B/apps/filebrowser/dl.php?loc=s:FbtShare&path=&name=readme.txt")" = "from" ]'
 check "inline text is text/plain, nosniff" 'curl -s -b $J.user -D - -o /dev/null "$B/apps/filebrowser/dl.php?loc=s:FbtShare&path=&name=readme.txt&inline=1" | grep -qi "content-type: text/plain"'
 check "an .html file is never shown as a page" 'echo "<script>x</script>" > "$V/FbtPublic/a.html"; curl -s -b $J.user -D - -o /dev/null "$B/apps/filebrowser/dl.php?loc=s:FbtPublic&path=&name=a.html&inline=1" | grep -qi "content-type: text/plain"'
+check "users cannot work as someone else" 'api $J.user "{\"action\":\"whoami\",\"as\":\"fbtadmin\"}" | grep -q "Only administrators"'
+check "upload pieces as a form (multipart)" 'id=$(api $J.user "{\"action\":\"upload_start\",\"loc\":\"s:FbtPublic\",\"path\":\"\",\"name\":\"form.txt\",\"size\":5}" | jq_ "d[\"upload\"][\"id\"]"); printf hello > /tmp/fb-piece; curl -s -b $J.user -H "X-FileBrowser: 1" -F "chunk=@/tmp/fb-piece" "$B/apps/filebrowser/api.php?action=upload_chunk&id=$id&offset=0" | grep -q "\"have\":5" && api $J.user "{\"action\":\"upload_finish\",\"id\":\"$id\"}" | grep -q ok && [ "$(cat "$V/FbtPublic/form.txt")" = hello ]'
+check "file info for users: no changes" 'api $J.user "{\"action\":\"info\",\"loc\":\"s:FbtShare\",\"path\":\"\",\"name\":\"readme.txt\"}" | jq_ "(d[\"info\"][\"size\"], d[\"info\"][\"canChange\"])" | grep -qx "(21, False)" && api $J.user "{\"action\":\"chattr\",\"loc\":\"s:FbtShare\",\"path\":\"\",\"name\":\"readme.txt\",\"mode\":\"0600\"}" | grep -q "Only administrators"'
 check "signed out: refused again" 'api $J.deny "{\"action\":\"signout\"}" >/dev/null; api $J.deny "{\"action\":\"whoami\"}" | jq_ "d[\"user\"]" | grep -qx ""'
 
 if [ -n "${PW:-}" ] && [ -d "$PW/node_modules/playwright" ]; then
@@ -123,7 +133,9 @@ if [ -n "${PW:-}" ] && [ -d "$PW/node_modules/playwright" ]; then
     head -c 9500000 /dev/urandom > /tmp/fb-up.bin
     mkdir -p /tmp/fb-dl
     NODE_PATH="$PW/node_modules" node "$HERE/test/ui.test.js" "$B" || FAILS=$((FAILS + 1))
-    check "uploaded in pieces: same bytes, belongs to fbtadmin" 'cmp -s /tmp/fb-up.bin "$V/FbtShare/Docs/fb-up.bin" && [ "$(stat -c %U "$V/FbtShare/Docs/fb-up.bin")" = fbtadmin ] && ! ls -a "$V/FbtShare/Docs" | grep -q fb-upload'
+    check "uploaded in pieces: same bytes, belongs to the chosen owner (fbtuser)" 'cmp -s /tmp/fb-up.bin "$V/FbtShare/Docs/fb-up.bin" && [ "$(stat -c %U "$V/FbtShare/Docs/fb-up.bin")" = fbtuser ] && ! ls -a "$V/FbtShare/Docs" | grep -q fb-upload'
+    check "web server refused a big piece (413): smaller pieces, same bytes" 'cmp -s /tmp/fb-up.bin "$V/FbtPublic/Music/fb-up.bin"'
+    check "rights changed with F9 (0640)" '[ "$(stat -c %a "$V/FbtShare/readme.txt")" = 640 ]'
     check "copied by the background job" 'cmp -s "$V/FbtShare/readme.txt" "$V/FbtPublic/Music/readme.txt"'
     check "downloaded file is the same" 'cmp -s /tmp/fb-dl/readme.txt "$V/FbtShare/readme.txt"'
     check "downloaded several as a tar" 'tar -tf /tmp/fb-dl/several.tar | grep -q "Docs/notes.txt"'

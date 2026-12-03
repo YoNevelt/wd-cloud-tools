@@ -75,8 +75,7 @@ function fbj_copy_file($src, $dst)
     if (!$ok) { @unlink($tmp); fbj_error('Could not copy ' . fbj_rel($src) . ' (disk full?)'); return false; }
     $st = @stat($src);
     if ($st) @touch($tmp, $st['mtime']);
-    @chmod($tmp, 0777);
-    fb_give($tmp, $job['user']);
+    fbj_owner($tmp, $st, false);
     if (is_dir($dst) && !is_link($dst)) { @unlink($tmp); fbj_error('A folder called ' . basename($dst) . ' is in the way'); return false; }
     if (!@rename($tmp, $dst)) { @unlink($tmp); fbj_error('Could not put ' . basename($dst) . ' in place'); return false; }
     return true;
@@ -99,6 +98,21 @@ function fbj_delete($p)
     return true;
 }
 
+// permissions and owner of a copy: into the system (Root) as the original (like cp -p),
+// elsewhere as Samba makes them (0777, the user's)
+function fbj_owner($p, $st, $isLink)
+{
+    global $job;
+    if (!empty($job['keep']) && $st) {
+        if (!$isLink) @chmod($p, $st['mode'] & 07777);
+        @lchown($p, $st['uid']);
+        @lchgrp($p, $st['gid']);
+        return;
+    }
+    if (!$isLink) @chmod($p, 0777);
+    fb_give($p, $job['user']);
+}
+
 // copies $src to $dst (which may exist: merge folders, policy for files)
 function fbj_copy($src, $dst, $top)
 {
@@ -118,16 +132,15 @@ function fbj_copy($src, $dst, $top)
             @unlink($dst);
         }
         $ok = @symlink(readlink($src), $dst);
-        if ($ok) fb_give($dst, $job['user']); else fbj_error('Could not copy the link ' . fbj_rel($src));
+        if ($ok) fbj_owner($dst, @lstat($src), true); else fbj_error('Could not copy the link ' . fbj_rel($src));
         $job['filesDone']++;
         return $ok;
     }
     if (is_dir($src)) {
         if ($exists && !(is_dir($dst) && !is_link($dst))) { fbj_error(basename($dst) . ' exists and is not a folder'); return false; }
         if (!$exists) {
-            if (!@mkdir($dst, 0777)) { fbj_error('Could not create the folder ' . basename($dst)); return false; }
-            @chmod($dst, 0777);
-            fb_give($dst, $job['user']);
+            if (!@mkdir($dst, 0700)) { fbj_error('Could not create the folder ' . basename($dst)); return false; }
+            fbj_owner($dst, @stat($src), false);
         }
         $job['filesDone']++;
         $ok = true;
@@ -137,6 +150,12 @@ function fbj_copy($src, $dst, $top)
         $st = @stat($src);
         if ($st) @touch($dst, $st['mtime']);
         return $ok;
+    }
+    $l = @lstat($src);
+    if ($l && ($l['mode'] & 0170000) !== 0100000) {                 // devices, pipes, sockets: not copied
+        fbj_error(fbj_rel($src) . ' is a special file (device, pipe or socket) and was left out');
+        $job['filesDone']++;
+        return false;
     }
     if ($exists && !$top && $job['policy'] !== 'overwrite') {
         if ($job['policy'] === 'rename') $dst = dirname($dst) . '/' . fb_free_name(dirname($dst), basename($dst));

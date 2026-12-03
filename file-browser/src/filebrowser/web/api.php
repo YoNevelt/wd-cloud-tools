@@ -1,7 +1,9 @@
 <?php
 // File Browser - JSON API for the page. Every request: POST, from this site (same origin), with the
 // X-FileBrowser header. Everything but "whoami" and "signin" needs a signed-in user.
-// Upload pieces come as the raw request body: api.php?action=upload_chunk&id=..&offset=..
+// Upload pieces: api.php?action=upload_chunk&id=..&offset=..[&as=..], the piece as the form field "chunk"
+// (multipart/form-data, like any browser upload) or as the raw request body.
+// "as": an administrator working as another user, with that user's rights.
 require __DIR__ . '/lib.php';
 
 header('Content-Type: application/json; charset=utf-8');
@@ -36,11 +38,17 @@ if ($action !== 'upload_chunk') {
 $s = function ($k) use (&$in) { return isset($in[$k]) && is_scalar($in[$k]) ? (string)$in[$k] : ''; };
 
 $how = '';
-$user = fb_current_user($how);
+$real = fb_current_user($how);
+$user = $real;
 $error = '';
+$as = $action === 'upload_chunk' ? (isset($_GET['as']) ? (string)$_GET['as'] : '') : $s('as');
+if ($real !== '' && $as !== '') {
+    $user = fb_act_as($real, $as, $error);
+    if ($user === '') fb_fail($error);
+}
 
 if ($action === 'signin') {
-    if ($user !== '' && $how !== 'test') fb_reply(array('ok' => true));
+    if ($real !== '' && $how !== 'test') fb_reply(array('ok' => true));
     $token = fb_sign_in($s('user'), isset($in['pass']) && is_string($in['pass']) ? $in['pass'] : '', $error);
     if ($token === '') fb_fail($error);
     $secure = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
@@ -49,17 +57,25 @@ if ($action === 'signin') {
 }
 
 if ($action === 'whoami') {
-    if ($user === '') fb_reply(array('ok' => true, 'user' => '', 'version' => FB_VERSION));
+    if ($real === '') fb_reply(array('ok' => true, 'user' => '', 'version' => FB_VERSION));
     $locs = array();
     foreach (fb_locations($user) as $id => $l) {
         $locs[] = array('id' => $id, 'label' => $l['label'], 'kind' => $l['kind'], 'access' => $l['access'],
             'real' => fb_user_is_admin($user) ? $l['path'] : '');
     }
-    fb_reply(array('ok' => true, 'user' => $user, 'admin' => fb_user_is_admin($user), 'how' => $how,
-        'version' => FB_VERSION, 'settings' => fb_settings($user), 'locations' => $locs));
+    $realAdmin = fb_user_is_admin($real);
+    $users = array();
+    if ($realAdmin) {
+        $list = fb_sign_in_users();
+        if (!in_array($real, $list, true)) array_unshift($list, $real);
+        foreach ($list as $u) $users[] = array('user' => $u) + fb_user_level($u);
+    }
+    fb_reply(array('ok' => true, 'user' => $user, 'real' => $real, 'admin' => fb_user_is_admin($user), 'realAdmin' => $realAdmin,
+        'how' => $how, 'version' => FB_VERSION, 'settings' => fb_settings($real), 'locations' => $locs, 'users' => $users,
+        'owners' => fb_user_is_admin($user) ? fb_owner_choices() : array(), 'maxPiece' => fb_max_piece()));
 }
 
-if ($user === '') fb_fail('Your sign-in has expired. Please sign in again.', 401);
+if ($real === '') fb_fail('Your sign-in has expired. Please sign in again.', 401);
 
 switch ($action) {
     case 'signout':
@@ -97,6 +113,16 @@ switch ($action) {
         if ($t === false) fb_fail($error);
         fb_reply(array('ok' => true, 'mtime' => $t));
 
+    case 'info':
+        $r = fb_info($user, $s('loc'), $s('path'), $s('name'), $error);
+        if ($r === null) fb_fail($error);
+        fb_reply(array('ok' => true, 'info' => $r));
+
+    case 'chattr':
+        if (!fb_chattr($user, $s('loc'), $s('path'), $s('name'), isset($in['mode']) && is_string($in['mode']) ? $in['mode'] : null,
+            $s('owner'), $s('group'), !empty($in['recursive']), $error)) fb_fail($error);
+        fb_reply(array('ok' => true, 'info' => fb_info($user, $s('loc'), $s('path'), $s('name'), $error)));
+
     case 'conflicts':
         $r = fb_conflicts($user, $s('dest_loc'), $s('dest_path'), isset($in['names']) && is_array($in['names']) ? $in['names'] : array(), $error);
         if ($r === null) fb_fail($error);
@@ -115,13 +141,13 @@ switch ($action) {
         fb_reply(array('ok' => true));
 
     case 'settings':
-        $r = fb_save_settings($user, isset($in['settings']) ? $in['settings'] : null);
+        $r = fb_save_settings($real, isset($in['settings']) ? $in['settings'] : null);
         if ($r === null) fb_fail('The settings could not be saved.');
         fb_reply(array('ok' => true, 'settings' => $r));
 
     case 'upload_start':
         $r = fb_upload_start($user, $s('loc'), $s('path'), $s('name'), isset($in['size']) && is_int($in['size']) ? $in['size'] : -1,
-            $s('policy'), $error);
+            $s('policy'), $error, $s('owner'));
         if ($r === null) {
             if ($error === 'exists') fb_reply(array('ok' => false, 'exists' => true, 'error' => '"' . $s('name') . '" is already there.'));
             fb_fail($error);
@@ -131,9 +157,21 @@ switch ($action) {
     case 'upload_chunk':
         $id = isset($_GET['id']) ? (string)$_GET['id'] : '';
         $off = isset($_GET['offset']) && ctype_digit((string)$_GET['offset']) ? (int)$_GET['offset'] : -1;
-        $body = fopen('php://input', 'rb');
+        if (isset($_FILES['chunk'])) {
+            $f = $_FILES['chunk'];
+            if (!isset($f['error']) || $f['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($f['tmp_name'])) {
+                $code = isset($f['error']) ? (int)$f['error'] : -1;
+                if ($code === UPLOAD_ERR_INI_SIZE || $code === UPLOAD_ERR_FORM_SIZE) fb_reply(array('ok' => false, 'smaller' => true, 'error' => 'The piece is too large for PHP here.'));
+                fb_fail('The NAS did not receive the piece (upload error ' . $code . ').');
+            }
+            $body = fopen($f['tmp_name'], 'rb');
+        } else {
+            $body = fopen('php://input', 'rb');
+        }
+        if (!$body) fb_fail('The NAS could not read the piece.');
         $r = fb_upload_chunk($user, $id, $off, $body, $error);
         fclose($body);
+        if (isset($f['tmp_name'])) @unlink($f['tmp_name']);
         if ($r === false) fb_fail($error);
         if ($error === 'out of step') fb_reply(array('ok' => false, 'resync' => true, 'have' => $r['have']));
         fb_reply(array('ok' => true, 'have' => $r['have']));
