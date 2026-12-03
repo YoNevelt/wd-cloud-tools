@@ -154,7 +154,7 @@ if [ -n "${PW:-}" ] && [ -d "$PW/node_modules/playwright" ]; then
     NODE_PATH="$PW/node_modules" node "${UI_TEST:-$HERE/test/ui.test.js}" "$B" || FAILS=$((FAILS + 1))
     check "uploaded in pieces: same bytes, belongs to the chosen owner (fbtuser)" 'cmp -s /tmp/fb-up.bin "$V/FbtShare/Docs/fb-up.bin" && [ "$(stat -c %U "$V/FbtShare/Docs/fb-up.bin")" = fbtuser ] && ! ls -a "$V/FbtShare/Docs" | grep -q fb-upload'
     check "web server refused a big piece (413): smaller pieces, same bytes, the new name" 'cmp -s /tmp/fb-up.bin "$V/FbtPublic/Music/renamed.bin"'
-    check "rights changed with F9 (0640)" '[ "$(stat -c %a "$V/FbtShare/readme.txt")" = 640 ]'
+    check "rights changed in the properties (0640)" '[ "$(stat -c %a "$V/FbtShare/readme.txt")" = 640 ]'
     check "copied by the background job" 'cmp -s "$V/FbtShare/readme.txt" "$V/FbtPublic/Music/readme.txt"'
     check "downloaded file is the same" 'cmp -s /tmp/fb-dl/readme.txt "$V/FbtShare/readme.txt"'
     check "downloaded several as a tar" 'tar -tf /tmp/fb-dl/several.tar | grep -q "Docs/notes.txt"'
@@ -165,6 +165,7 @@ if [ -n "${PW:-}" ] && [ -d "$PW/node_modules/playwright" ]; then
     check "wget cancelled: nothing left behind" '[ ! -e "$V/FbtPublic/slow.bin" ] && ! ls -a "$V/FbtPublic" | grep -q "fb-wget"'
     check "edited text saved" 'grep -q "edited in the browser" "$V/FbtShare/Docs/notes.txt"'
     check "settings saved per user" 'grep -q "\"owner\":false" "$DATA/users/fbtadmin.json"'
+    check "a dragged column width saved" 'grep -q "\"widths\":{\"size\":1[0-9][0-9]" "$DATA/users/fbtadmin.json" || { grep -o "\"widths\":[^}]*}" "$DATA/users/fbtadmin.json"; false; }'
 else
     echo "(browser test skipped: set PW to a folder with node_modules/playwright)"
 fi

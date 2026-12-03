@@ -20,7 +20,7 @@ other users here as well, and nobody can leave a share by a `..` path or a link 
 
 ## Install
 
-1. Download `MyCloudEX2Ultra_filebrowser_1.00.bin` from the [Releases](../../releases) page (or `dist/`).
+1. Download `MyCloudEX2Ultra_filebrowser_1.15.bin` (the newest version) from the [Releases](../../releases) page (or `dist/`).
 2. In the NAS dashboard: **Apps → Install an app manually** → choose the `.bin` file.
 3. Click **Configure**.
 
@@ -34,7 +34,7 @@ checks the password against the NAS's own user list (`/etc/shadow`), so there is
 * **Locations** on the left: volumes (administrators only) and shares. A lock marks a read-only share,
   and a yellow note above the list says so too. With **Hidden files** on, administrators also get **Root** at
   the top: the whole system from `/`. The top of the system itself (the folders directly in `/`, such as `lib`
-  or `usr`) is protected even for administrators: there only View (F3), New folder (F7), Info (F9) and Download
+  or `usr`) is protected even for administrators: there only View (F3), New folder (F7), Properties (Alt+Enter) and Download
   work - nothing in `/` is renamed, deleted, moved, edited, overwritten, uploaded into or has its rights changed.
   Inside those folders everything works as usual.
 * **Your name** at the top right shows what you can reach. For administrators it is a menu of all NAS users with
@@ -51,11 +51,13 @@ checks the password against the NAS's own user list (`/etc/shadow`), so there is
   which is narrow, only Name and Ext are shown and the name column takes the width that is left, so nothing
 scrolls sideways; Floating and Full screen show the columns you chose. Click a header to sort by
   it (again to reverse; the tick column sorts ticked/unticked), drag a header's edge to change its width.
+  **Right-click a header** to choose the columns: Name and Ext always stay (shown greyed), Size, Modified, Owner
+  and Rights can be ticked on and off, and **Panel settings...** is there too.
   Folders stay on top; `..` goes up.
 * **Status line**: how many are ticked and their size, and the free space. Above the function keys: the
   progress of a copy, move, delete or upload, with **Stop**.
 * **Function keys** at the bottom, also clickable: F3 View, F4 Edit, F5 Copy, F6 Move, F7 New folder,
-  F8 Delete, F2 Rename, F9 Info, **Upload** and **Download**. Keys that would change a read-only share are greyed out.
+  F8 Delete, F2 Rename, Alt+Enter Properties, **Upload** and **Download**. Keys that would change a read-only share are greyed out.
   They work on the active panel.
 
 ### Single and Dual
@@ -94,7 +96,8 @@ shortcuts are left alone.)
 | typing | filters the list: a box opens at the bottom (`*` and `?` work); Esc clears it and the cursor goes back |
 | + / - (number pad, or the keys when not filtering) | tick / untick by mask (`*.jpg;*.png`, or a predefined type) |
 | * | invert the ticks (files; also folders if ticked in the mask window) |
-| F2 F3 F4 F5 F6 F7 F8 F9, Delete | as on the key bar |
+| F2 F3 F4 F5 F6 F7 F8, Delete | as on the key bar |
+| Alt+Enter | properties (again to close them) |
 | Alt+F7 | find files |
 | Ctrl+C / Ctrl+X / Ctrl+V | copy / cut / paste |
 | Ctrl+D | download |
@@ -134,17 +137,25 @@ copies keep the rights and owner of the original (like `cp -p`). Devices, pipes 
 
 ### Find files (Alt+F7)
 
-Like Double Commander's, with three pages:
+Like Double Commander's, with two pages:
 
-* **Standard**: where to start (a location and a folder in it), subfolders to leave out, how deep (all, the
-  current folder only, or 1-10 levels), follow links to folders; the file mask (`*.jpg;*.png`; *Search for part
-  of the file name* finds `notes` in `my notes.txt`; or a regular expression) and files to leave out; text in
-  the files - or files *not* containing it - case sensitive or not, as a regular expression, or as
-  hexadecimal bytes (`4D 5A 90 00`).
-* **Advanced**: files and / or folders, modified between two dates, not older than so many minutes / hours /
-  days / weeks / months / years, the file size between two values, the rights (`?rwx??????`, `?` = any) and the
-  owner.
-* **Results**: the files found (up to 10 000) with their folder, size and date - sortable, with ticks.
+* **Conditions**, in frames:
+  * **Folders** - where to start: the panel's folder, or any folder chosen with **Browse...** (a folder chooser:
+    a location, **Current path** to go back, double-click or Enter opens a folder, Backspace goes up);
+    how deep (all, the current folder only, or 1-10 levels), subfolders to leave out, follow links to folders.
+  * **Files** - the file mask (`*.jpg;*.png`; *Part of the name* finds `notes` in
+    `my notes.txt`; or a regular expression) and files to leave out.
+  * **Find text in file** (ON / OFF; its fields are greyed when OFF) - text in the files, or files *not*
+    containing it, case sensitive or not, as a regular expression, or as hexadecimal bytes (`4D 5A 90 00`).
+  * **Properties** - files and / or folders, modified between two dates, not older than so many minutes /
+    hours / days / weeks / months / years, the file size between two values, the owner (from a list), and the
+    rights as in Properties - each box *any* (a dash), *set* (ticked) or *not set* (empty), a click goes round.
+    With *Regular expression* ticked for the mask, `*` and `?` are not wildcards: `\.conf$` finds names
+    ending in `.conf`.
+* **Copy paths** and **Go to file** show on the Results page, **Stop** only while a search runs.
+* **Results** - shown once something is found, and opened by itself when the search is finished (if nothing
+  matches, the line at the bottom says so): the files found (up to 10 000) with their folder, size and date -
+  sortable, with ticks.
   **Go to file** (or Enter, or a double-click) opens its folder in the active panel with the cursor on it;
   **Copy paths** copies the full paths of the ticked ones; Shift+click opens one in a new browser tab.
 
@@ -152,7 +163,7 @@ The search runs on the NAS in the background with progress (folders and files lo
 **Stop** ends it. It sees exactly what you see in the panel: other users never find hidden names or anything
 outside their shares.
 
-### File info (F9)
+### Properties (Alt+Enter)
 
 Everything about the item under the cursor: where it is (administrators also see the real path), type (a link
 shows where it points), size and space used on disk (for a folder: how many files and folders are inside and
@@ -223,20 +234,52 @@ The buttons at the top right:
 
 * **Dashboard** - inside the dashboard's app pane, using its full height.
 * **Floating** - a window of its own over the dashboard: drag it by its title bar, resize it at the bottom
-  right corner. Double-click the title bar for full screen.
+  right corner (not smaller than 766 x 870, so everything fits). Double-click the title bar for full screen; double-click anywhere outside the window to put it
+  back into the dashboard (not while another window, such as Copy or the settings, is open).
 * **Full screen** - the whole browser window. Esc goes back.
 
 The choice, the floating window's place and size, the columns and widths, and the last folder are saved for
 each user.
 
+View (F3) and Edit (F4) open smaller and can be resized at their bottom right corner (not smaller than their
+content); text shows line numbers, with a **Word wrap** box. Every window (settings, copy, find, properties...)
+can be moved by its title bar; a window opened from another
+one (such as Browse... in Find) stands over it.
+
 ### Panel settings
 
-Columns shown, hidden files, folders first, sizes (short or exact bytes), date format, row height (the icons
-grow with it), the font of the list and the locations (family, style, size - the fonts this computer has from a list of common ones;
-Chrome and Edge over HTTPS can list every installed font), file type colours, where to start (the last folder
-or a chosen location), and what a double-click on a file does. Saved per user.
+Three pages, saved per user; the window takes the size of the page you are on:
 
-**File type colours** (ON / OFF):
+* **Columns** - Size, Modified, Owner and Rights (Name and Ext are always shown), width reset, hidden files,
+  folders first.
+* **Style** - sizes (short or exact bytes), date format, row height (the icons grow with it), the font of the
+  list and the locations (family, style, size - the fonts this computer has from a list of common ones; Chrome
+  and Edge over HTTPS can list every installed font), and the colours, as in Double Commander's *File panels*
+  colours: text, background, background 2 (every other row), mark (ticked) text and background, cursor and
+  cursor text, inactive cursor and inactive mark (Dual), cursor border; **Use frame cursor** (only a frame in the
+  cursor colour - the File Browser's own look) or a filled cursor, optionally with a border; **Use inverted
+  selection** (ticked rows filled with the mark colour); **Use inactive selection colours** (the other panel's
+  cursor and marks in the inactive colours); the brightness of the inactive panel; and the current path's
+  text and background, active and inactive. A preview shows an active and an inactive panel as you change
+  them. **Presets**: **System default** (the File Browser's own colours - fixed ones, not read from the
+  computer) and **Nostalgic theme** (the classic blue file manager look) fill in every colour at once. Each colour is a
+  drop-down of the standard colours, as in Double Commander (Black, Maroon, Green ... White, Money Green, Sky
+  Blue, Cream, Medium Gray); **Custom...** opens the browser's colour picker for any other. (Double Commander's
+  list also has the Windows system colours, such as Window or Menu Highlight; they follow the Windows theme, so
+  they are not offered here.)
+* **Behaviour** - where to start (the last folder or a chosen location), what a double-click on a file does,
+  opening folders with one click, and **Warnings**: each warning with an ON / OFF switch - the read-only share
+  note, the protected top of the system note, and the question before an archive download larger than 2 GB -
+  and **All warnings** under them to switch them all off (or on) at once.
+
+The notes above the list have a **×** to close them (they come back after a reload) and **Don't show again**
+(switches that warning off; Panel settings › Behaviour turns it on again). The large-download question has a
+**Don't ask again** tick.
+
+**File type colours** (on the Style page: a colour for programs, scripts, media - pictures, video and sound - and
+documents, and an ON / OFF switch): ON colours the names
+by type over the text colour (a ticked row or the cursor still uses its own colours); OFF uses the text colour
+only. The System default colours:
 
 | Colour | Files |
 |---|---|
@@ -278,6 +321,10 @@ is why it only counts without an extension or for program extensions.
 builds `dist/MyCloudEX2Ultra_filebrowser_<version>.bin` (other models: `./build.sh <model>`, see
 [My Cloud Upgrade's README](../my-cloud-upgrade/README.md#building-for-another-model)). WD's packaging
 tool is downloaded into `tools/` the first time. The app is PHP only - no programs for the NAS.
+
+The minor version is the internal build number (`FB_BUILD` in `web/lib.php`): build 9 is version 1.09. When
+the files change, raise `FB_BUILD` (also in `api.php`, `dl.php` and `index.php`) and the version in `apkg.rc`
+and `FB_VERSION`; `build.sh` stops if they do not match.
 
 
 ## Tests

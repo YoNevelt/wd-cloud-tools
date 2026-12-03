@@ -12,8 +12,8 @@
 // The web server runs PHP as root, so every path is checked here: it must stay inside the location after
 // resolving links. New files and folders are given to the signed-in user, as Samba does.
 
-define('FB_VERSION', '1.00');
-define('FB_BUILD', 5);                 // the same number in api.php, dl.php and index.php: all files from one package
+define('FB_VERSION', '1.15');
+define('FB_BUILD', 15);                 // the same number in api.php, dl.php and index.php: all files from one package
 define('FB_NAME', 'File Browser');
 define('FB_PKG', 'filebrowser');
 define('FB_ADMIN_GROUP', 'administrators');
@@ -984,6 +984,9 @@ function fb_default_settings()
         'rows' => 'normal',
         'font' => array('family' => '', 'style' => 'regular', 'size' => 13),
         'colors' => true,
+        'theme' => array(),
+        'warn' => array(),                 // a warning switched off: its name => false (readonly, top, bigtar)
+        'warnAll' => true,                 // all warnings on / off
         'oneClick' => false,
         'dual' => false,
         'panels' => array(),
@@ -1017,7 +1020,20 @@ function fb_clean_settings($in)
     if (isset($in['widths']) && is_array($in['widths'])) {
         foreach ($in['widths'] as $k => $v) if (in_array($k, array('name', 'ext', 'size', 'date', 'owner', 'perms'), true)) $o['widths'][$k] = max(40, min(900, (int)$v));
     }
-    foreach (array('hidden', 'foldersFirst', 'colors', 'oneClick', 'dual') as $k) if (isset($in[$k])) $o[$k] = (bool)$in[$k];
+    foreach (array('hidden', 'foldersFirst', 'colors', 'oneClick', 'dual', 'warnAll') as $k) if (isset($in[$k])) $o[$k] = (bool)$in[$k];
+    if (isset($in['warn']) && is_array($in['warn'])) {
+        $o['warn'] = array();
+        foreach (array('readonly', 'top', 'bigtar') as $k) if (isset($in['warn'][$k])) $o['warn'][$k] = (bool)$in['warn'][$k];
+    }
+    // the panels' colours (Style): #rrggbb colours, switches, and the brightness of the inactive panel
+    if (isset($in['theme']) && is_array($in['theme'])) {
+        $o['theme'] = array();
+        foreach (array('text', 'bg', 'bg2', 'mark', 'markBg', 'cursor', 'cursorText', 'border', 'inCursor', 'inMark', 'pText', 'pBg', 'pInText', 'pInBg', 'kExe', 'kScript', 'kMedia', 'kDoc') as $k) {
+            if (isset($in['theme'][$k]) && is_string($in['theme'][$k]) && preg_match('/^#[0-9a-fA-F]{6}$/', $in['theme'][$k])) $o['theme'][$k] = strtolower($in['theme'][$k]);
+        }
+        foreach (array('frame', 'useBorder', 'inverted', 'inactiveSel') as $k) if (isset($in['theme'][$k])) $o['theme'][$k] = (bool)$in['theme'][$k];
+        if (isset($in['theme']['dim'])) $o['theme']['dim'] = max(40, min(100, (int)$in['theme']['dim']));
+    }
     $place = function ($t) {
         if (!is_array($t) || !isset($t['loc']) || !is_string($t['loc']) || !preg_match('/^(r:|[vs]:.{1,128})$/', $t['loc'])) return null;
         $path = isset($t['path']) && is_string($t['path']) ? substr($t['path'], 0, 4000) : '';
@@ -1467,7 +1483,7 @@ function fb_search_start($user, $in, &$error)
         'smin' => (float)$g('smin', '-1'), 'smax' => (float)$g('smax', '-1'),
         'rights' => substr($g('rights'), 0, 10), 'owner' => substr($g('owner'), 0, 64),
     );
-    if ($q['re'] && @preg_match('/' . str_replace('/', '\\/', $q['mask']) . '/i', '') === false) { $error = 'The file mask is not a valid regular expression.'; return null; }
+    if ($q['re'] && @preg_match('/' . str_replace('/', '\\/', $q['mask']) . '/i', '') === false) { $error = 'The file mask is not a valid regular expression. "Regular expression" is ticked for the mask, so * and ? are not wildcards there: .*\\.conf$ (or \\.conf$) finds names ending in .conf - or untick it to use *.conf.'; return null; }
     if ($q['text'] !== '' && $q['hex']) {
         $h = preg_replace('/[\s:,-]/', '', $q['text']);
         if ($h === '' || !preg_match('/^([0-9a-fA-F]{2})+$/', $h)) { $error = 'Hexadecimal text is pairs of digits 0-9 and a-f, like 4D 5A 90 00.'; return null; }

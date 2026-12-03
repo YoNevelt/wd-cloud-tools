@@ -5,7 +5,7 @@
 ini_set('display_errors', '0');
 require __DIR__ . '/lib.php';
 // PHP may still have older copies of these files in its cache right after an update: then drop them
-if (!defined('FB_BUILD') || FB_BUILD !== 5) {
+if (!defined('FB_BUILD') || FB_BUILD !== 15) {
     if (function_exists('opcache_invalidate')) foreach (glob(__DIR__ . '/*.php') ?: array() as $f) @opcache_invalidate($f, true);
     header('Cache-Control: no-store');
     echo '<div style="font:14px Arial;padding:20px">The File Browser was just updated. Please reload the page.</div>';
@@ -73,8 +73,6 @@ if (!$fragment) {
 #fbx .fbx-panel[hidden] { display: none; }
 #fbx .fbx-panel:focus-within { border-color: #7fb3d5; }
 #fbx.fbx-dual .fbx-panel.fbx-act { border-color: #0067a6; box-shadow: 0 0 0 1px #0067a6; }
-#fbx.fbx-dual .fbx-panel:not(.fbx-act) .fbx-row.fbx-cur > div { box-shadow: none; }
-#fbx.fbx-dual .fbx-panel:not(.fbx-act) .fbx-row.fbx-cur > div:first-child { box-shadow: inset 2px 0 0 #9fb0bb; }
 #fbx .fbx-tabs { display: flex; align-items: stretch; gap: 2px; min-height: 28px; padding: 3px 6px 0; background: #f7f9fa; border-bottom: 1px solid #dde3e7; overflow-x: auto; }
 #fbx .fbx-tab { display: flex; align-items: center; gap: 5px; max-width: 220px; border: 1px solid #dde3e7; border-bottom: 0; border-radius: 4px 4px 0 0; background: #eef2f4; padding: 2px 6px 2px 10px; cursor: pointer; white-space: nowrap; font-size: 12px; }
 #fbx .fbx-tab span { overflow: hidden; text-overflow: ellipsis; }
@@ -94,37 +92,56 @@ if (!$fragment) {
 #fbx .fbx-ib:disabled { opacity: .4; cursor: default; }
 #fbx .fbx-tbtn { height: 30px; border: 1px solid #c9d2d8; background: #fff; border-radius: 3px; padding: 0 10px; cursor: pointer; }
 #fbx .fbx-tbtn[aria-pressed="true"] { background: #0067a6; color: #fff; border-color: #0067a6; }
-#fbx .fbx-path { flex: 1 1 240px; min-width: 0; height: 30px; display: flex; align-items: center; gap: 2px; border: 1px solid #c9d2d8; background: #fff; border-radius: 3px; padding: 0 8px; overflow: hidden; white-space: nowrap; }
-#fbx .fbx-path button { border: 0; background: none; color: #0067a6; cursor: pointer; padding: 2px 3px; }
-#fbx .fbx-path .fbx-real { margin-left: auto; padding-left: 10px; color: #5f6b73; font-family: Consolas, monospace; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
-#fbx .fbx-note { padding: 6px 12px; background: #fff7e6; border-bottom: 1px solid #f0dcb0; color: #7a5200; font-size: 12px; }
-#fbx .fbx-list { flex: 1; min-height: 120px; overflow: auto; position: relative; }
+#fbx .fbx-path { flex: 1 1 240px; min-width: 0; height: 30px; display: flex; align-items: center; gap: 2px; border: 1px solid #c9d2d8; background: var(--t-pbg); color: var(--t-ptext); border-radius: 3px; padding: 0 8px; overflow: hidden; white-space: nowrap; }
+#fbx .fbx-path button { border: 0; background: none; color: var(--t-ptext); cursor: pointer; padding: 2px 3px; }
+#fbx .fbx-path .fbx-real { margin-left: auto; padding-left: 10px; color: var(--t-ptext); opacity: .7; font-family: Consolas, monospace; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+#fbx.fbx-dual .fbx-panel:not(.fbx-act) .fbx-path { background: var(--t-pinbg); color: var(--t-pintext); }
+#fbx.fbx-dual .fbx-panel:not(.fbx-act) .fbx-path button, #fbx.fbx-dual .fbx-panel:not(.fbx-act) .fbx-path .fbx-real { color: var(--t-pintext); }
+#fbx.fbx-dual .fbx-panel:not(.fbx-act) .fbx-list { filter: brightness(var(--t-dim)); }
+#fbx .fbx-note { padding: 6px 6px 6px 12px; background: #fff7e6; border-bottom: 1px solid #f0dcb0; color: #7a5200; font-size: 12px; display: flex; align-items: flex-start; gap: 8px; }
+#fbx .fbx-note[hidden] { display: none; }
+#fbx .fbx-note > span { flex: 1; min-width: 0; }
+#fbx .fbx-note button { flex: none; border: 0 !important; background: none !important; box-shadow: none !important; color: #7a5200; cursor: pointer; font: inherit; padding: 0 4px; text-decoration: underline; white-space: nowrap; }
+#fbx .fbx-note .fbx-nx { text-decoration: none; font-size: 16px; line-height: 14px; border-radius: 3px; }
+#fbx .fbx-note .fbx-nx:hover { background: #f5e3bd !important; }
+#fbx .fbx-list { flex: 1; min-height: 120px; overflow: auto; position: relative; background: var(--t-bg); }
 #fbx .fbx-grid { display: grid; grid-template-columns: var(--fbx-cols); min-width: max-content; }
 #fbx .fbx-grid.fbx-fit { min-width: 0; }
 #fbx .fbx-grid.fbx-fit .fbx-rs { display: none; }
 #fbx .fbx-th { position: sticky; top: 0; z-index: 2; background: #eef2f4; border-bottom: 1px solid #c9d2d8; }
 #fbx .fbx-th button { position: relative; width: 100%; height: 30px; border: 0; background: transparent; padding: 0 8px; text-align: left; font-weight: 600; color: #3d474d; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #fbx .fbx-th button.fbx-r { text-align: right; }
-#fbx .fbx-th .fbx-rs { position: absolute; top: 0; right: -3px; width: 7px; height: 30px; cursor: col-resize; z-index: 3; }
+#fbx .fbx-th .fbx-rs { position: absolute; top: 0; right: 0; width: 6px; height: 30px; cursor: col-resize; z-index: 3; }
 #fbx .fbx-row { cursor: default; }
-#fbx .fbx-row > div { display: flex; align-items: center; padding: 0 8px; height: var(--fbx-rowh); border-bottom: 1px solid #eef1f3; white-space: nowrap; overflow: hidden; }
+#fbx .fbx-row > div { display: flex; align-items: center; padding: 0 8px; height: var(--fbx-rowh); border-bottom: 1px solid var(--t-line); white-space: nowrap; overflow: hidden; color: var(--t-text); background: var(--t-bg); }
+#fbx .fbx-row.fbx-alt > div { background: var(--t-bg2); }
 #fbx .fbx-row > div.fbx-r { justify-content: flex-end; font-variant-numeric: tabular-nums; }
 #fbx .fbx-row > div.fbx-c { justify-content: center; padding: 0; }
 #fbx .fbx-row > div.fbx-mono { font-family: Consolas, monospace; font-size: 12px; }
-#fbx .fbx-row.fbx-tick > div { background: #e3f1fb; }
-#fbx .fbx-row.fbx-cur > div { box-shadow: inset 0 1px 0 #0067a6, inset 0 -1px 0 #0067a6; }
-#fbx .fbx-row.fbx-cur > div:first-child { box-shadow: inset 2px 1px 0 #0067a6, inset 0 -1px 0 #0067a6; }
-#fbx .fbx-row.fbx-dot { color: #6b7a84; }
+#fbx .fbx-row.fbx-dot > div { opacity: .72; }
 #fbx .fbx-row > div, #fbx .fbx-row > div span { font-family: var(--fbx-ff) !important; font-size: var(--fbx-fs); font-weight: var(--fbx-fw); font-style: var(--fbx-fst); }
 #fbx .fbx-row .fbx-n { gap: 7px; }
 #fbx .fbx-row svg { width: var(--fbx-ico); height: var(--fbx-ico); flex: none; }
 #fbx .fbx-row input[type=checkbox] { width: var(--fbx-cb); height: var(--fbx-cb); margin: 0; }
 #fbx .fbx-row .fbx-n span { overflow: hidden; text-overflow: ellipsis; }
 #fbx .fbx-row.fbx-dir .fbx-n span { font-weight: 700; }
-#fbx .fbx-colors .fbx-k-exe .fbx-n span, #fbx .fbx-colors .fbx-k-exe .fbx-e { color: #0b6b1d; }
-#fbx .fbx-colors .fbx-k-script .fbx-n span, #fbx .fbx-colors .fbx-k-script .fbx-e { color: #3a9446; }
-#fbx .fbx-colors .fbx-k-media .fbx-n span, #fbx .fbx-colors .fbx-k-media .fbx-e { color: #1f5bd0; }
-#fbx .fbx-colors .fbx-k-doc .fbx-n span, #fbx .fbx-colors .fbx-k-doc .fbx-e { color: #7b3aa8; }
+#fbx .fbx-colors .fbx-k-exe .fbx-n span, #fbx .fbx-colors .fbx-k-exe .fbx-e { color: var(--t-kexe); }
+#fbx .fbx-colors .fbx-k-script .fbx-n span, #fbx .fbx-colors .fbx-k-script .fbx-e { color: var(--t-kscript); }
+#fbx .fbx-colors .fbx-k-media .fbx-n span, #fbx .fbx-colors .fbx-k-media .fbx-e { color: var(--t-kmedia); }
+#fbx .fbx-colors .fbx-k-doc .fbx-n span, #fbx .fbx-colors .fbx-k-doc .fbx-e { color: var(--t-kdoc); }
+/* ticked (marked) rows, the cursor - after the type colours, so they win */
+#fbx .fbx-grid .fbx-row.fbx-tick > div, #fbx .fbx-grid .fbx-row.fbx-tick > div span { background: var(--t-markbg); color: var(--t-mark); }
+#fbx.fbx-inv .fbx-row.fbx-tick > div, #fbx.fbx-inv .fbx-row.fbx-tick > div span { background: var(--t-mark); color: var(--t-bg); }
+#fbx.fbx-frame .fbx-panel:not(.fbx-in) .fbx-row.fbx-cur > div { box-shadow: inset 0 1px 0 var(--t-cur), inset 0 -1px 0 var(--t-cur); }
+#fbx.fbx-frame .fbx-panel:not(.fbx-in) .fbx-row.fbx-cur > div:first-child { box-shadow: inset 2px 1px 0 var(--t-cur), inset 0 -1px 0 var(--t-cur); }
+#fbx.fbx-fill .fbx-panel:not(.fbx-in) .fbx-row.fbx-cur > div, #fbx.fbx-fill .fbx-panel:not(.fbx-in) .fbx-row.fbx-cur > div span { background: var(--t-cur); color: var(--t-curtext); }
+#fbx.fbx-fill.fbx-bord .fbx-panel:not(.fbx-in) .fbx-row.fbx-cur > div { box-shadow: inset 0 1px 0 var(--t-border), inset 0 -1px 0 var(--t-border); }
+#fbx.fbx-fill.fbx-bord .fbx-panel:not(.fbx-in) .fbx-row.fbx-cur > div:first-child { box-shadow: inset 1px 1px 0 var(--t-border), inset 0 -1px 0 var(--t-border); }
+#fbx.fbx-fill.fbx-bord .fbx-panel:not(.fbx-in) .fbx-row.fbx-cur > div:last-child { box-shadow: inset -1px 1px 0 var(--t-border), inset 0 -1px 0 var(--t-border); }
+/* the inactive panel (Dual): a mark on its cursor row; filled and its marks coloured with "inactive selection colours" */
+#fbx .fbx-in .fbx-row.fbx-cur > div:first-child { box-shadow: inset 2px 0 0 var(--t-incur); }
+#fbx.fbx-insel .fbx-in .fbx-row.fbx-cur > div, #fbx.fbx-insel .fbx-in .fbx-row.fbx-cur > div span { background: var(--t-incur); color: var(--t-curtext); }
+#fbx.fbx-insel .fbx-in .fbx-row.fbx-tick > div, #fbx.fbx-insel .fbx-in .fbx-row.fbx-tick > div span { color: var(--t-inmark); }
 #fbx.fbx-shift .fbx-row.fbx-file:hover .fbx-n span, #fbx.fbx-shift .fbx-row.fbx-dir:hover .fbx-n span { color: #0067a6; text-decoration: underline; cursor: pointer; }
 #fbx.fbx-shift .fbx-row:hover { cursor: pointer; }
 #fbx .fbx-oneclick .fbx-row.fbx-dir .fbx-n span { color: #0067a6; cursor: pointer; }
@@ -156,12 +173,37 @@ if (!$fragment) {
 #fbx .fbx-ctx kbd { font: inherit; font-size: 12px; color: #5f6b73; padding-left: 18px; background: none !important; border: 0 !important; box-shadow: none !important; }
 #fbx .fbx-ctx .fbx-sep { height: 1px; background: #e3e8eb; margin: 4px 0; }
 #fbx .fbx-row.fbx-cutrow > div { opacity: .5; }
-#fbx-modal { position: fixed; inset: 0; z-index: 100100; background: rgba(20, 30, 38, .35); display: none; align-items: center; justify-content: center; font-family: 'Segoe UI', Arial, Helvetica, sans-serif; font-size: 13px; color: #2b3135; }
-#fbx-modal.fbx-show { display: flex; }
+#fbx-modal { position: fixed; inset: 0; z-index: 100100; display: none; font-family: 'Segoe UI', Arial, Helvetica, sans-serif; font-size: 13px; color: #2b3135; }
+#fbx-modal.fbx-show { display: block; }
+/* one layer per open window: a window opened from another one stands over it */
+#fbx-modal .fbx-mlayer { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(20, 30, 38, .35); }
+#fbx-modal .fbx-mlayer + .fbx-mlayer { background: rgba(20, 30, 38, .18); }
+#fbx-modal .fbx-dh { cursor: move; user-select: none; }
+#fbx-modal .fbx-dh button, #fbx-modal .fbx-dh a, #fbx-modal .fbx-dh input, #fbx-modal .fbx-dh select { cursor: pointer; }
+#fbx-modal .fbx-dlg.fbx-placed { position: fixed; margin: 0; }
 #fbx-modal .fbx-dlg { background: #fff; border: 1px solid #9fb0bb; border-radius: 4px; box-shadow: 0 12px 40px rgba(20, 40, 55, .3); width: min(560px, 94vw); max-height: 90vh; display: flex; flex-direction: column; }
 #fbx-modal .fbx-dlg.fbx-wide { width: min(1100px, 96vw); height: 90vh; }
+#fbx-modal .fbx-dlg.fbx-ved { width: min(900px, 94vw); height: min(62vh, 600px); }
+#fbx-modal .fbx-dlg.fbx-rsz { resize: both; overflow: hidden; min-width: min-content; max-width: 98vw; max-height: 96vh; }
+#fbx-modal .fbx-dlg.fbx-rsz .fbx-db { contain: inline-size; }
+#fbx-modal .fbx-dlg.fbx-rsz .fbx-dh h2 { min-width: 100px; }
+#fbx-modal .fbx-wrapl[hidden] { display: none; }
+#fbx-modal .fbx-wrapl { display: inline-flex; align-items: center; gap: 5px; margin-left: 12px; font-size: 13px; white-space: nowrap; }
+/* text with line numbers (view and edit) */
+#fbx-modal .fbx-code { flex: 1; align-self: stretch; overflow: auto; background: #fff; display: grid; grid-template-columns: max-content max-content; align-content: start; font: 12px/1.45 Consolas, monospace; }
+#fbx-modal .fbx-code.fbx-wrap { grid-template-columns: max-content minmax(0, 1fr); }
+#fbx-modal .fbx-code i { font-style: normal; color: #8a959c; text-align: right; padding: 0 8px 0 10px; background: #f4f6f7; border-right: 1px solid #e3e8eb; user-select: none; position: sticky; left: 0; }
+#fbx-modal .fbx-code span { white-space: pre; padding: 0 10px; }
+#fbx-modal .fbx-code.fbx-wrap span { white-space: pre-wrap; word-break: break-word; }
+#fbx-modal .fbx-ed { flex: 1; min-height: 0; display: flex; border: 1px solid #c9d2d8; border-radius: 3px; overflow: hidden; }
+#fbx-modal .fbx-gut { flex: none; overflow: hidden; background: #f4f6f7; border-right: 1px solid #e3e8eb; color: #8a959c; text-align: right; padding: 8px 8px 60px 10px; font: 12px/1.45 Consolas, monospace; user-select: none; white-space: pre; }
+#fbx-modal .fbx-gut div { overflow: hidden; }
+/* the dashboard sets its own font on every div and span: the code font wins here */
+#fbx-modal .fbx-code i, #fbx-modal .fbx-code span, #fbx-modal .fbx-gut, #fbx-modal .fbx-gut div, #fbx-modal .fbx-mirror, #fbx-modal .fbx-mirror div { font-family: Consolas, 'DejaVu Sans Mono', monospace !important; font-size: 12px !important; line-height: 1.45 !important; }
+#fbx-modal .fbx-wrapl, #fbx-modal .fbx-dh .fbx-switch { align-self: center; }
+#fbx-modal .fbx-mirror { position: absolute; visibility: hidden; left: -9999px; top: 0; font: 12px/1.45 Consolas, monospace; white-space: pre-wrap; word-break: break-word; tab-size: 4; }
 #fbx-modal .fbx-dlg.fbx-mid { width: min(760px, 96vw); }
-#fbx-modal .fbx-dlg.fbx-find { width: min(1000px, 96vw); max-height: 94vh; }
+#fbx-modal .fbx-dlg.fbx-find { width: min(1100px, 96vw); max-height: 94vh; }
 #fbx-modal .fbx-dh { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid #dde3e7; }
 #fbx-modal .fbx-dh h2 { margin: 0; font-size: 17px; font-weight: 400; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #fbx-modal .fbx-db { padding: 14px 16px; overflow: auto; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
@@ -187,7 +229,8 @@ if (!$fragment) {
 #fbx-modal .fbx-view img, #fbx-modal .fbx-view video { max-width: 100%; max-height: 100%; }
 #fbx-modal .fbx-view iframe { width: 100%; height: 100%; border: 0; background: #fff; }
 #fbx-modal .fbx-view pre { margin: 0; align-self: stretch; flex: 1; overflow: auto; padding: 10px; background: #fff; font: 12px/1.45 Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
-#fbx-modal textarea.fbx-edit { flex: 1; width: 100%; min-height: 300px; resize: none; border: 1px solid #c9d2d8; padding: 8px; font: 12px/1.45 Consolas, monospace; tab-size: 4; }
+#fbx-modal textarea.fbx-edit { flex: 1; min-width: 0; min-height: 0; resize: none; border: 0; outline: none; padding: 8px; font: 12px/1.45 Consolas, 'DejaVu Sans Mono', monospace; tab-size: 4; }
+#fbx-modal textarea.fbx-edit[wrap=off] { white-space: pre; overflow: auto; }
 #fbx-modal ul { margin: 0; padding-left: 20px; max-height: 200px; overflow: auto; }
 #fbx-modal .fbx-info { display: grid; grid-template-columns: 130px 1fr; gap: 6px 12px; align-items: baseline; }
 #fbx-modal .fbx-info > span { color: #5f6b73; }
@@ -200,7 +243,6 @@ if (!$fragment) {
 #fbx-modal .fbx-switch { display: inline-flex; border: 1px solid #c9d2d8; border-radius: 3px; overflow: hidden; vertical-align: middle; }
 #fbx-modal .fbx-switch button { border: 0; background: #fff; padding: 3px 12px; cursor: pointer; }
 #fbx-modal .fbx-switch button[aria-pressed="true"] { background: #0067a6; color: #fff; }
-#fbx-modal .fbx-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-weight: 600; }
 #fbx-modal .fbx-sec { color: #5f6b73; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; margin-top: 4px; }
 #fbx-modal .fbx-bar { display: block; background: #dde3e7; overflow: hidden; }
 #fbx-modal .fbx-bar i { display: block; height: 100%; background: #0067a6; transition: width .3s; }
@@ -211,6 +253,39 @@ if (!$fragment) {
 #fbx-modal .fbx-fpage { grid-area: 1 / 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 #fbx-modal .fbx-fpage.fbx-off { visibility: hidden; }
 #fbx-modal .fbx-fpage.fbx-resp { height: 0; min-height: 100%; }
+/* Find: Conditions in two columns of frames */
+#fbx-modal .fbx-fcols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 0 16px; align-items: stretch; }
+#fbx-modal .fbx-fcol { display: flex; flex-direction: column; min-width: 0; }
+#fbx-modal .fbx-chk2 { display: grid; grid-template-columns: var(--c2w, max-content) max-content; gap: 4px 20px; }
+#fbx-modal .fbx-chk2 > label { white-space: nowrap; }
+#fbx-modal .fbx-tf > .fbx-swcell { grid-row: 1 / 3; align-self: center; }
+#fbx-modal .fbx-tf > .fbx-chk2 { grid-column: 2; }
+#fbx-modal .fbx-offd .fbx-chk2 label { color: #9aa5ac; }
+#fbx-modal .fbx-box .fbx-field { grid-template-columns: max-content minmax(0, 1fr); }
+#fbx-modal .fbx-fcols .fbx-field { grid-template-columns: 140px minmax(0, 1fr); }
+#fbx-modal .fbx-fcols .fbx-field > input, #fbx-modal .fbx-fcols .fbx-field > select { width: 100%; justify-self: stretch; }
+#fbx-modal .fbx-fcols .fbx-field > span > label { white-space: nowrap; }
+#fbx-modal .fbx-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
+#fbx-modal .fbx-pair3 { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; gap: 6px; align-items: center; }
+#fbx-modal .fbx-pair input, #fbx-modal .fbx-pair select, #fbx-modal .fbx-pair3 input, #fbx-modal .fbx-pair3 select { width: 100%; min-width: 0; }
+/* Find › Properties › Rights: "Rights" in the label column, on the line of Read / Write / Execute; the boxes under the fields */
+#fbx-modal .fbx-rrow { grid-column: 1 / -1; }
+#fbx-modal #ff-rwx th:first-child { width: 150px; padding: 3px 0; }
+#fbx-modal #ff-rwx td:first-child { padding-left: 16px; }
+#fbx-modal #ff-rwx + .fbx-hint { padding-left: 150px; }
+/* the Properties frame as tall as the three frames beside it */
+#fbx-modal .fbx-fcol > .fbx-box:only-child { flex: 1; }
+/* a tick box with its text is clickable only as wide as it is, not across the window */
+#fbx-modal label:has(> input[type=checkbox]), #fbx-modal label:has(> input[type=radio]) { width: fit-content; max-width: 100%; align-self: flex-start; justify-self: start; }
+/* the folder chooser */
+#fbx-modal .fbx-fpath { padding: 4px 2px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#fbx-modal .fbx-flist { height: 300px; overflow-y: scroll; border: 1px solid #dde3e7; border-radius: 3px; outline: none; }
+#fbx-modal .fbx-flist:focus { border-color: #7fb3d5; }
+#fbx-modal .fbx-flist .fbx-th { position: sticky; top: 0; background: #eef2f4; border-bottom: 1px solid #c9d2d8; }
+#fbx-modal .fbx-flist .fbx-th button { width: 100%; height: 26px; border: 0; background: none; text-align: left; font-weight: 600; padding: 0 8px; cursor: pointer; }
+#fbx-modal .fbx-fpr { display: flex; align-items: center; gap: 6px; padding: 3px 8px; cursor: default; white-space: nowrap; }
+#fbx-modal .fbx-fpr:hover { background: #f2f7fb; }
+#fbx-modal .fbx-fpr.fbx-cur { background: #0067a6; color: #fff; }
 #fbx-modal .fbx-fres { flex: 1; min-height: 220px; overflow: auto; border: 1px solid #dde3e7; border-radius: 3px; outline: none; }
 #fbx-modal .fbx-fres:focus { border-color: #7fb3d5; }
 #fbx-modal .fbx-fgrid { display: grid; grid-template-columns: 34px minmax(140px, 1.2fr) minmax(140px, 1.5fr) max-content max-content; }
@@ -227,6 +302,66 @@ if (!$fragment) {
 #fbx-modal .fbx-field input[type=text], #fbx-modal .fbx-field input[type=number], #fbx-modal .fbx-field input[type=datetime-local] { height: 30px; border: 1px solid #c9d2d8; border-radius: 3px; padding: 0 8px; min-width: 0; }
 #fbx-modal .fbx-field > input[type=text] { width: 100%; }
 #fbx-modal.fbx-shift .fbx-frow:hover .fbx-n span { color: #0067a6; text-decoration: underline; cursor: pointer; }
+#fbx-modal .fbx-spages { flex: none; }
+/* frames (div, not fieldset: the dashboard styles fieldsets) */
+#fbx-modal .fbx-box { position: relative; min-width: 0; border: 1px solid #d3dbe0; border-radius: 4px; padding: 16px 12px 10px; margin-top: 9px; display: flex; flex-direction: column; gap: 6px; }
+#fbx-modal .fbx-boxt { position: absolute; top: -8px; left: 8px; padding: 0 5px; background: #fff; color: #5f6b73; font-size: 11px; line-height: 15px; text-transform: uppercase; letter-spacing: .05em; white-space: nowrap; }
+#fbx-modal .fbx-boxr { position: absolute; top: -13px; right: 8px; padding: 0 4px; background: #fff; }
+#fbx-modal .fbx-boxr .fbx-switch button { padding: 1px 10px; }
+#fbx-modal .fbx-box > .fbx-field { margin: 0; }
+#fbx-modal .fbx-box > .fbx-btn { align-self: stretch; }
+/* Panel settings: the window takes the size of the page shown, and keeps its top where it is (as on a Mac) */
+#fbx-modal .fbx-dlg.fbx-set { width: fit-content; min-width: min(540px, 96vw); max-width: min(1100px, 96vw); max-height: 94vh; }
+#fbx-modal .fbx-dlg.fbx-set.fbx-anim { overflow: hidden; transition: width .2s ease, height .2s ease; }
+#fbx-modal .fbx-spages > .fbx-fpage.fbx-off { display: none; }
+#fbx-modal .fbx-spages.fbx-meas > .fbx-fpage.fbx-off { display: flex; visibility: hidden; position: absolute; }
+#fbx-modal .fbx-spages .fbx-hint { max-width: 560px; }
+#fbx-modal #fbx-s-warns { align-self: flex-start; width: max-content; max-width: 100%; }
+#fbx-modal .fbx-wrow { display: flex; align-items: center; justify-content: space-between; gap: 40px; }
+#fbx-modal .fbx-wrow > span:first-child { min-width: 0; }
+#fbx-modal .fbx-switch { flex: none; }
+#fbx-modal .fbx-switch button { white-space: nowrap; }
+#fbx-modal .fbx-wall { border-top: 1px solid #e3e8eb; padding-top: 8px; margin-top: 2px; }
+#fbx-modal .fbx-alloff .fbx-wrow:not(.fbx-wall) { opacity: .45; pointer-events: none; }
+#fbx-modal .fbx-scols { display: grid; grid-template-columns: max-content minmax(max-content, 1fr); gap: 0 16px; align-items: stretch; }
+/* Style: the frames on the left; Preview level with Colours down to Cursor and marks, Presets level with Current path */
+#fbx-modal .fbx-slay { display: grid; grid-template-columns: max-content 250px; gap: 0 16px; align-items: start; justify-content: start; }
+#fbx-modal .fbx-slay > .fbx-box { grid-column: 1; }
+#fbx-modal .fbx-slay > #fbx-s-pvbox { grid-column: 2; grid-row: 1 / 3; align-self: stretch; }
+#fbx-modal .fbx-slay > #fbx-s-psbox { grid-column: 2; grid-row: 3 / 5; }
+#fbx-modal #fbx-s-psbox .fbx-btn { height: 26px; padding: 0 10px; }
+#fbx-modal #fbx-s-pvbox .fbx-tpv { position: absolute; inset: 16px 12px 10px; grid-template-rows: 1fr 1fr; }
+/* file type colours: the ON / OFF switch standing on the left, in the label column, so the drop-downs line up with the other frames */
+#fbx-modal .fbx-tg { position: relative; }
+#fbx-modal .fbx-tg > .fbx-switch { position: absolute; left: 0; top: 50%; transform: translateY(-50%); }
+#fbx-modal .fbx-tg > .fbx-cl1 { padding-left: 62px; }
+#fbx-modal .fbx-switch.fbx-vert { flex-direction: column; }
+#fbx-modal .fbx-switch.fbx-vert button { padding: 4px 12px; }
+#fbx-modal .fbx-switch.fbx-vert button + button { border-top: 1px solid #c9d2d8; }
+#fbx-modal .fbx-tpv { grid-template-columns: 1fr; }
+/* colour rows: label, drop-down, label, drop-down - the same on every row, every frame */
+#fbx-modal .fbx-cg4 { display: grid; grid-template-columns: var(--clw, 150px) max-content var(--clw, 150px) max-content; gap: 6px 14px; align-items: center; justify-content: start; }
+#fbx-modal .fbx-cg2 { display: grid; grid-template-columns: calc(var(--clw, 150px) + var(--cpw, 168px) + 14px) max-content; gap: 4px 14px; }
+#fbx-modal .fbx-cl { min-width: 0; white-space: nowrap; }
+#fbx-modal .fbx-crow2 { display: flex; align-items: center; gap: 14px; }
+#fbx-modal .fbx-crow2 input[type=range] { width: 160px; flex: none; }
+#fbx-modal .fbx-cpick { flex: none; width: var(--cpw, 168px); height: 26px; display: flex; align-items: center; gap: 7px; padding: 0 6px; border: 1px solid #c9d2d8; border-radius: 3px; background: #fff; cursor: pointer; font: inherit; color: #2b3135; text-align: left; }
+#fbx-modal .fbx-cpick:focus { outline: 2px solid #7fb3d5; outline-offset: -1px; }
+#fbx-modal .fbx-cpick span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#fbx-modal .fbx-cpick b { font-weight: 400; color: #5f6b73; }
+#fbx-modal .fbx-cpick i, #fbx-modal .fbx-ci i { flex: none; width: 16px; height: 14px; border: 1px solid #6b7a84; }
+#fbx-modal .fbx-clist { position: fixed; z-index: 3; max-height: 194px; overflow-y: scroll; background: #fff; border: 1px solid #7fb3d5; box-shadow: 0 6px 18px rgba(20, 40, 55, .25); }
+#fbx-modal .fbx-clist[hidden] { display: none; }
+#fbx-modal .fbx-ci { display: flex; align-items: center; gap: 8px; height: 24px; padding: 0 8px; cursor: pointer; white-space: nowrap; }
+#fbx-modal .fbx-ci:hover { background: #eef5fa; }
+#fbx-modal .fbx-ci.fbx-on { background: #0067a6; color: #fff; }
+#fbx-modal #fbx-s-cust { position: fixed; left: 50%; top: 40%; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; pointer-events: none; }
+#fbx-modal .fbx-dim { color: #9aa5ac; }
+#fbx-modal .fbx-tpv { display: grid; gap: 8px; }
+#fbx-modal .fbx-tpvp { border: 1px solid #c9d2d8; border-radius: 3px; overflow: hidden; min-height: 0; }
+#fbx-modal .fbx-tpvh { padding: 3px 8px; font-size: 12px; }
+#fbx-modal .fbx-tpvr { display: flex; align-items: center; gap: 6px; padding: 2px 8px; white-space: nowrap; overflow: hidden; }
+#fbx-modal .fbx-tpvr svg { flex: none; }
 #fbx-modal .fbx-preview { border: 1px solid #dde3e7; border-radius: 3px; padding: 6px 10px; white-space: nowrap; overflow: hidden; }
 #fbx-signin { max-width: 380px; margin: 12vh auto; padding: 28px; border: 1px solid #dde3e7; border-radius: 4px; display: none; flex-direction: column; gap: 12px; }
 #fbx-signin.fbx-show { display: flex; }
@@ -276,7 +411,7 @@ if (!$fragment) {
                     <div class="fbx-tabs" id="fbx-tabs<?php echo $sfx; ?>" role="tablist" title="Double-click an empty place for a new tab; right-click for the tab menu"></div>
                     <div class="fbx-note" id="fbx-note<?php echo $sfx; ?>" hidden></div>
                     <div class="fbx-list" id="fbx-list<?php echo $sfx; ?>"><div class="fbx-grid" id="fbx-grid<?php echo $sfx; ?>"></div></div>
-                    <div class="fbx-qf" id="fbx-qf<?php echo $sfx; ?>" hidden><label for="fbx-qfi<?php echo $sfx; ?>">Filter</label><input type="text" id="fbx-qfi<?php echo $sfx; ?>" spellcheck="false" autocomplete="off" placeholder="type to filter, * and ? work"><span class="fbx-hint">Esc clears</span></div>
+                    <div class="fbx-qf" id="fbx-qf<?php echo $sfx; ?>" hidden><label for="fbx-qfi<?php echo $sfx; ?>">Filter</label><input type="text" id="fbx-qfi<?php echo $sfx; ?>" spellcheck="false" autocomplete="off" placeholder="type to filter, * and ? work"></div>
                     <div class="fbx-status"><span id="fbx-sel<?php echo $sfx; ?>"></span><span id="fbx-free<?php echo $sfx; ?>"></span></div>
                     <div class="fbx-drop" id="fbx-drop<?php echo $sfx; ?>">Drop files here to upload them to this folder</div>
                 </section>
@@ -341,7 +476,7 @@ var FBX = (function () {
 
     var S = {
         me: null, set: null, locs: [], loc: null, path: '', list: null, items: [], view: [], ticked: {}, cur: 0,
-        sort: { k: 'name', d: 1 }, back: [], fwd: [], filter: '', standalone: false, jobs: [], uploads: null, saveT: 0, lastTouch: 0,
+        sort: { k: 'name', d: 1 }, back: [], fwd: [], filter: '', standalone: false, jobs: [], uploads: null, lastTouch: 0,
         as: '', chunk: CHUNK, tabs: [], tab: 0, qf: false, qfFrom: null, pi: 0, act: 0, dual: false
     };
     // what each panel has of its own; the active panel's is in S, the other one's in P[i]
@@ -368,7 +503,7 @@ var FBX = (function () {
         if (!S.dual) i = 0;
         S.act = i;
         swapTo(i);
-        [0, 1].forEach(function (k) { document.getElementById(k ? 'fbx-panel-r' : 'fbx-panel').classList.toggle('fbx-act', k === i); });
+        [0, 1].forEach(function (k) { var el = document.getElementById(k ? 'fbx-panel-r' : 'fbx-panel'); el.classList.toggle('fbx-act', k === i); el.classList.toggle('fbx-in', !!S.dual && k !== i); });
         if (S.me) { drawLocs(); drawKeys(); }
     }
 
@@ -446,10 +581,19 @@ var FBX = (function () {
         });
         S.set.dual = S.dual;
     }
+    var SAVE = { t: 0, set: null };                       // a save waiting (shared by both panels)
     function saveSettings(now) {
         if (S.me) syncPanels();
-        clearTimeout(S.saveT);
-        S.saveT = setTimeout(function () { api('settings', { settings: S.set }); }, now ? 0 : 1500);
+        clearTimeout(SAVE.t);
+        SAVE.set = S.set;
+        SAVE.t = setTimeout(flushSettings, now ? 0 : 1500);
+    }
+    // send a waiting save now - before the settings are read again (work as another user), so nothing is lost
+    function flushSettings() {
+        clearTimeout(SAVE.t);
+        var x = SAVE.set;
+        SAVE.set = null;
+        return x ? api('settings', { settings: x }) : Promise.resolve(null);
     }
 
     // --- locations and folders ----------------------------------------------------------------------------
@@ -543,9 +687,20 @@ var FBX = (function () {
         { k: 'date', label: 'Modified', w: 150 }, { k: 'owner', label: 'Owner', w: 110 }, { k: 'perms', label: 'Rights', w: 100 }
     ];
     function docked() { return !S.standalone && S.set.window === 'docked'; }
+    // warnings (Panel settings › Behaviour): each can be switched off, and all of them at once
+    var WARNS = [['readonly', 'Read-only share (the note above the list)'], ['top', 'The protected top of the system, / (the note above the list)'],
+        ['bigtar', 'Downloads as an archive larger than 2 GB (asks first)']];
+    var NOTEX = {};                                       // notes closed with × in this page: name:location
+    // PHP sends an empty map as [] - keys added to an array would be lost when saved
+    function normSet(x) { ['widths', 'theme', 'warn'].forEach(function (k) { if (!x[k] || Array.isArray(x[k])) x[k] = {}; }); return x; }
+    function warnOn(k) { return S.set.warnAll !== false && !(S.set.warn && S.set.warn[k] === false); }
+    function warnOff(k) {
+        S.set.warn[k] = false;
+        saveSettings(true);
+    }
     function shownCols() {
         if (docked()) return COLS.filter(function (c) { return c.k === 'name' || c.k === 'ext'; });   // the dashboard's pane is narrow
-        return COLS.filter(function (c) { return c.k === 'name' || S.set.columns[c.k]; });
+        return COLS.filter(function (c) { return c.k === 'name' || c.k === 'ext' || S.set.columns[c.k]; });   // Name and Ext always
     }
     function fontCss(f) {
         if (!f || !f.family) return "'Segoe UI', Arial, Helvetica, sans-serif";
@@ -556,6 +711,39 @@ var FBX = (function () {
         var tick = Math.max(36, rm.cb + 18) + 'px ';
         if (fit) return tick + cols.map(function (c) { return c.k === 'name' ? 'minmax(0, 1fr)' : Math.round(rm.fs * 3.6 + 18) + 'px'; }).join(' ');
         return tick + cols.map(function (c) { var w = S.set.widths[c.k] || c.w; return c.k === 'name' ? 'minmax(' + w + 'px, 1fr)' : w + 'px'; }).join(' ');
+    }
+    // the panels' colours (Panel settings › Style); "System default" is the File Browser's own look (fixed colours, not read from the computer)
+    var THEME0 = { text: '#2b3135', bg: '#ffffff', bg2: '#ffffff', mark: '#2b3135', markBg: '#e3f1fb', cursor: '#0067a6', cursorText: '#ffffff', border: '#0067a6',
+        inCursor: '#9fb0bb', inMark: '#7b8a94', pText: '#0067a6', pBg: '#ffffff', pInText: '#5f6b73', pInBg: '#f4f6f7',
+        kExe: '#0b6b1d', kScript: '#3a9446', kMedia: '#1f5bd0', kDoc: '#7b3aa8',
+        frame: true, useBorder: false, inverted: false, inactiveSel: false, dim: 100 };
+    // "Nostalgic theme": the classic blue file manager look (Norton / Double Commander)
+    var THEME_DC = { text: '#00ffff', bg: '#000080', bg2: '#000080', mark: '#ffff00', markBg: '#000080', cursor: '#00ffff', cursorText: '#000080', border: '#0078d7',
+        inCursor: '#3c3c3c', inMark: '#800000', pText: '#ffffff', pBg: '#0078d7', pInText: '#000000', pInBg: '#f0f0f0',
+        kExe: '#00ff00', kScript: '#c0dcc0', kMedia: '#ff00ff', kDoc: '#ffffff',
+        frame: false, useBorder: false, inverted: false, inactiveSel: false, dim: 100 };
+    // the colour lists' standard colours, as in Double Commander (its colour box); any other is "Custom"
+    var STDCOLS = [['Black', '#000000'], ['Maroon', '#800000'], ['Green', '#008000'], ['Olive', '#808000'], ['Navy', '#000080'], ['Purple', '#800080'],
+        ['Teal', '#008080'], ['Gray', '#808080'], ['Silver', '#c0c0c0'], ['Red', '#ff0000'], ['Lime', '#00ff00'], ['Yellow', '#ffff00'], ['Blue', '#0000ff'],
+        ['Fuchsia', '#ff00ff'], ['Aqua', '#00ffff'], ['White', '#ffffff'], ['Money Green', '#c0dcc0'], ['Sky Blue', '#a6caf0'], ['Cream', '#fffbf0'], ['Medium Gray', '#a4a0a0']];
+    function colName(v) {
+        v = String(v).toLowerCase();
+        for (var i = 0; i < STDCOLS.length; i++) if (STDCOLS[i][1] === v) return STDCOLS[i][0];
+        return 'Custom ' + v;
+    }
+    function theme() { var t = {}, x = S.set.theme || {}; for (var k in THEME0) t[k] = x[k] !== undefined ? x[k] : THEME0[k]; return t; }
+    function applyTheme(t) {
+        t = t || theme();
+        var w = $('fbx'), v = { text: t.text, bg: t.bg, bg2: t.bg2, mark: t.mark, markbg: t.markBg, cur: t.cursor, curtext: t.cursorText, border: t.border,
+            incur: t.inCursor, inmark: t.inMark, ptext: t.pText, pbg: t.pBg, pintext: t.pInText, pinbg: t.pInBg, kexe: t.kExe, kscript: t.kScript, kmedia: t.kMedia, kdoc: t.kDoc };
+        for (var k in v) w.style.setProperty('--t-' + k, v[k]);
+        w.style.setProperty('--t-dim', String((t.dim || 100) / 100));
+        w.style.setProperty('--t-line', t.bg.toLowerCase() === '#ffffff' ? '#eef1f3' : 'transparent');
+        w.classList.toggle('fbx-frame', !!t.frame);
+        w.classList.toggle('fbx-fill', !t.frame);
+        w.classList.toggle('fbx-bord', !!t.useBorder);
+        w.classList.toggle('fbx-inv', !!t.inverted);
+        w.classList.toggle('fbx-insel', !!t.inactiveSel);
     }
     // font, row height and icon size for the list and the locations
     function applyFont() {
@@ -625,7 +813,7 @@ var FBX = (function () {
             n = 1;
         }
         S.view.forEach(function (it, i) {
-            var t = !!S.ticked[it.n], k = kindOf(it), cls = 'fbx-row ' + (it.d ? 'fbx-dir' : 'fbx-file') + (t ? ' fbx-tick' : '') + (S.cur === i + n ? ' fbx-cur' : '') + (it.n.charAt(0) === '.' ? ' fbx-dot' : '') + (k ? ' fbx-k-' + k : '') + (cutHere && cutHere.indexOf(it.n) >= 0 ? ' fbx-cutrow' : '');
+            var t = !!S.ticked[it.n], k = kindOf(it), cls = 'fbx-row ' + (it.d ? 'fbx-dir' : 'fbx-file') + (t ? ' fbx-tick' : '') + (S.cur === i + n ? ' fbx-cur' : '') + ((i + n) % 2 ? ' fbx-alt' : '') + (it.n.charAt(0) === '.' ? ' fbx-dot' : '') + (k ? ' fbx-k-' + k : '') + (cutHere && cutHere.indexOf(it.n) >= 0 ? ' fbx-cutrow' : '');
             h += '<div class="' + cls + '" data-i="' + i + '" style="display:contents">';
             h += '<div class="fbx-c"><input type="checkbox" tabindex="-1" aria-label="Tick ' + esc(it.n) + '"' + (t ? ' checked' : '') + '></div>';
             h += '<div class="fbx-n" title="' + esc(it.n) + (it.l ? ' (link)' : '') + '">' + (it.d ? FOLDER : FILE) + '<span>' + esc(it.n) + '</span>' + (it.l ? svg('link', 12, '#6b7a84') : '') + '</div>';
@@ -649,11 +837,23 @@ var FBX = (function () {
         $('fbx-back').disabled = !S.back.length;
         $('fbx-fwd').disabled = !S.fwd.length;
         $('fbx-up').disabled = !S.path;
-        var ro = S.loc && S.loc.access !== 'rw', top = rootTop();
-        $('fbx-note').hidden = !ro && !top;
-        if (ro) $('fbx-note').textContent = 'Read only: you can open, view, download and copy from "' + S.loc.label + '", but not change it.';
-        else if (top) $('fbx-note').textContent = 'The top of the system (/) is protected: here you can view (F3), make a new folder (F7) and see info (F9). Open a folder to work inside it.';
+        var ro = S.loc && S.loc.access !== 'rw', top = rootTop(), nk = ro ? 'readonly' : top ? 'top' : '';
+        if (nk && (!warnOn(nk) || NOTEX[nk + ':' + S.loc.id])) nk = '';
+        $('fbx-note').hidden = !nk;
+        if (nk) $('fbx-note').innerHTML = '<span>' + esc(nk === 'readonly' ? 'Read only: you can open, view, download and copy from "' + S.loc.label + '", but not change it.' :
+            'The top of the system (/) is protected: here you can view (F3), make a new folder (F7) and see the properties (Alt+Enter). Open a folder to work inside it.') + '</span>' +
+            '<button type="button" data-nk="' + nk + '" data-never="1" title="Turn this warning off (Panel settings › Behaviour › Warnings)">Don\'t show again</button>' +
+            '<button type="button" class="fbx-nx" data-nk="' + nk + '" title="Close (it shows again after a reload)" aria-label="Close">×</button>';
         scrollToCur();
+        keepFocus();
+    }
+    // the keys stay with the panel: when what had the focus went away (the filter box closed as Enter opened a
+    // folder, a location button drawn again), the active panel takes it - unless the user was busy elsewhere
+    var LASTIN = false;
+    function keepFocus() {
+        if (S.pi !== S.act || modalStack.length || !LASTIN) return;
+        var a = document.activeElement;
+        if (!a || a === document.body || !document.contains(a) || (a.offsetParent === null && $('fbx').contains(a))) $('fbx-panel').focus({ preventScroll: true });
     }
     function drawPath() {
         var h = '<button type="button" data-p="">' + esc(S.loc.label) + '</button>', acc = [];
@@ -689,9 +889,9 @@ var FBX = (function () {
     function drawKeys() {
         var ok = cmdState();
         var keys = [['F3', 'View', 'view'], ['F4', 'Edit', 'edit'], ['F5', 'Copy', 'copy'], ['F6', 'Move', 'move'], ['F7', 'New folder', 'mkdir'],
-            ['F8', 'Delete', 'delete'], ['F2', 'Rename', 'rename'], ['F9', 'Info', 'info'], ['upload', 'Upload', 'upload'], ['download', 'Download', 'download']];
+            ['F8', 'Delete', 'delete'], ['F2', 'Rename', 'rename'], ['Alt+Enter', 'Properties', 'info'], ['upload', 'Upload', 'upload'], ['download', 'Download', 'download']];
         $('fbx-keys').innerHTML = keys.map(function (k) {
-            var lead = k[0].charAt(0) === 'F' ? '<b>' + k[0] + '</b>' : svg(k[0], 16, '#0067a6');
+            var lead = k[0] === 'upload' || k[0] === 'download' ? svg(k[0], 16, '#0067a6') : '<b>' + k[0] + '</b>';
             var dl = k[2] === 'download', soft = dl && !ok.download && ok.wget;
             return '<button type="button" data-cmd="' + k[2] + '"' + (ok[k[2]] || soft ? '' : ' disabled') + (soft ? ' class="fbx-soft"' : '') +
                 (dl && ok.wget ? ' title="Shift+click: download from a web address into this folder (wget)"' : '') + '>' + lead + ' ' + k[1] + '</button>';
@@ -711,7 +911,7 @@ var FBX = (function () {
         m.innerHTML = clean.map(function (it, i) {
             if (it === '-') return '<div class="fbx-sep" role="separator"></div>';
             return '<div class="fbx-mi' + (it.disabled ? ' fbx-dis' : '') + '" role="menuitem" tabindex="-1" data-mi="' + i + '"' + (it.id ? ' data-ctx="' + it.id + '"' : '') + '>' +
-                (it.checked !== undefined ? '<b class="fbx-chk">' + (it.checked ? '●' : '') + '</b>' : svg(it.icon || 'blank', 16, '#3d474d')) +
+                (it.checked !== undefined ? '<b class="fbx-chk">' + (it.checked ? (it.check ? '✓' : '●') : '') + '</b>' : svg(it.icon || 'blank', 16, '#3d474d')) +
                 '<span>' + esc(it.label) + '</span><kbd>' + (it.sub ? '›' : esc(it.key || '')) + '</kbd></div>';
         }).join('');
         m.hidden = false;
@@ -762,7 +962,7 @@ var FBX = (function () {
         ['copy', 'Copy to...', 'copyto', 'F5'], ['move', 'Move to...', 'moveto', 'F6'], '-',
         ['delete', 'Delete', 'trash', 'F8'], ['rename', 'Rename', 'rename', 'F2'], '-',
         ['download', 'Download', 'download', 'Ctrl+D'], ['wget', 'Download from a URL (wget)...', 'globe', 'Shift+Download'], ['cpath', 'Copy full path', 'pathc', 'Ctrl+Shift+C'], '-',
-        ['info', 'Properties', 'info', 'F9']];
+        ['info', 'Properties', 'info', 'Alt+Enter']];
     // the file menu: only what can run here
     function ctxMenu(x, y, noItem) {
         var ok = cmdState(noItem);
@@ -773,6 +973,20 @@ var FBX = (function () {
         }), x, y);
     }
     function ctxClose() { menuClose(); }
+    // right-click on the column headers: which columns are shown (Name and Ext always), and the panel settings
+    function colMenu(x, y) {
+        var items = [{ label: 'Name', check: true, checked: true, disabled: true }, { label: 'Ext', check: true, checked: true, disabled: true }, '-'];
+        COLS.slice(2).forEach(function (c) {
+            items.push({ id: 'col-' + c.k, label: c.label, check: true, checked: !!S.set.columns[c.k], run: function () {
+                S.set.columns[c.k] = !S.set.columns[c.k];
+                saveSettings(true);
+                renderAll();
+            } });
+        });
+        if (docked()) items.push({ label: 'Shown in Floating and Full screen', icon: 'info', disabled: true });
+        items.push('-', { id: 'settings', label: 'Panel settings...', icon: 'gear', run: function () { settingsDlg(); } });
+        menuShow(items, x, y);
+    }
 
     // --- tabs (each panel has its own; kept in the settings) ---------------------------------------------------
     function tabTitle(t) {
@@ -1026,24 +1240,35 @@ var FBX = (function () {
 
     // --- dialogs -------------------------------------------------------------------------------------------
     var modalStack = [];
+    // a window over the page: it can be dragged by its title bar; once placed (dragged, or o.place for one that
+    // changes size), it grows to the right and down from its top left corner and is kept on the screen
     function modal(o) {
-        var m = $('fbx-modal');
+        var root = $('fbx-modal'), m = document.createElement('div'), back = document.activeElement;
+        m.className = 'fbx-mlayer';
         m.innerHTML = '<div class="fbx-dlg' + (o.wide ? ' fbx-wide' : '') + (o.size ? ' fbx-' + o.size : '') + '"><div class="fbx-dh"><h2' + (o.headLeft ? ' style="flex:0 1 auto"' : '') + '>' + esc(o.title) + '</h2>' +
             (o.headLeft ? o.headLeft + '<span style="flex:1"></span>' : '') + (o.headExtra || '') +
             '<button type="button" class="fbx-btn" data-x="1" aria-label="Close" style="border:0;font-size:18px;padding:0 6px">×</button></div><div class="fbx-db">' + (o.body || '') + '</div>' +
             (o.buttons ? '<div class="fbx-df">' + o.buttons.map(function (b, i) { return '<button type="button" class="fbx-btn' + (b.cls ? ' ' + b.cls : '') + '" data-b="' + i + '">' + esc(b.label) + '</button>'; }).join('') + '</div>' : '') + '</div>';
-        m.classList.add('fbx-show');
+        root.appendChild(m);
+        root.classList.add('fbx-show');
+        var dlg = m.firstChild, ro = null;
+        var top = function () { return modalStack[modalStack.length - 1] === close; };
         var close = function (v) {
-            m.classList.remove('fbx-show');
-            m.innerHTML = '';
+            var i = modalStack.indexOf(close);
+            if (i < 0) return;
+            modalStack.splice(i, 1);
+            if (ro) ro.disconnect();
             document.removeEventListener('keydown', onKey, true);
-            modalStack.pop();
+            if (m.parentNode) m.parentNode.removeChild(m);
+            if (!modalStack.length) root.classList.remove('fbx-show');
             if (o.onClose) o.onClose(v);
-            // back to the list - unless the closing opened another window
-            if (!modalStack.length) $('fbx-panel').focus({ preventScroll: true });
-            setTimeout(function () { if (!modalStack.length && !m.classList.contains('fbx-show')) $('fbx-panel').focus({ preventScroll: true }); }, 0);
+            // back to the window below, or to the list - unless the closing opened another window
+            if (modalStack.length) { if (back && document.contains(back)) back.focus({ preventScroll: true }); return; }
+            $('fbx-panel').focus({ preventScroll: true });
+            setTimeout(function () { if (!modalStack.length && !root.classList.contains('fbx-show')) $('fbx-panel').focus({ preventScroll: true }); }, 0);
         };
         var onKey = function (e) {
+            if (!top()) return;                                         // a window over this one has the keys
             if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (!o.beforeClose || o.beforeClose()) close(null); }
             else if (e.key === 'Enter' && o.enter !== false && e.target.tagName !== 'TEXTAREA' && e.target.tagName !== 'BUTTON') {
                 var pri = (o.buttons || []).findIndex(function (b) { return b.cls && b.cls.indexOf('fbx-pri') >= 0 || b.cls === 'fbx-danger'; });
@@ -1059,10 +1284,112 @@ var FBX = (function () {
             if (b) { var btn = o.buttons[+b.getAttribute('data-b')]; if (!btn.action || btn.action(m) !== false) close(btn.value === undefined ? btn.label : btn.value); }
             if (o.onClick) o.onClick(e, m);
         };
+        // placing and moving
+        var place = function (x, y) {
+            var w = dlg.offsetWidth, h = dlg.offsetHeight;
+            dlg.classList.add('fbx-placed');
+            dlg.style.left = Math.round(Math.max(4, Math.min(x, innerWidth - w - 4))) + 'px';
+            dlg.style.top = Math.round(Math.max(4, Math.min(y, innerHeight - h - 4))) + 'px';
+        };
+        var keepIn = function () { if (dlg.classList.contains('fbx-placed')) place(parseFloat(dlg.style.left) || 0, parseFloat(dlg.style.top) || 0); };
+        var pin = function () { if (dlg.classList.contains('fbx-placed')) return; var r = dlg.getBoundingClientRect(); place(r.left, r.top); };
+        if (window.ResizeObserver) { ro = new ResizeObserver(keepIn); ro.observe(dlg); }
+        if (o.resizable) {
+            // resized at the bottom right corner; never smaller than its title bar, its buttons and a few lines
+            dlg.classList.add('fbx-rsz');
+            var df = dlg.querySelector('.fbx-df');
+            dlg.style.minHeight = Math.min(innerHeight - 8, dlg.querySelector('.fbx-dh').offsetHeight + (df ? df.offsetHeight : 0) + 150) + 'px';
+            pin();
+        }
+        dlg.querySelector('.fbx-dh').addEventListener('mousedown', function (e) {
+            if (e.button !== 0 || e.target.closest('button, a, input, select, textarea, label')) return;
+            e.preventDefault();
+            pin();
+            var x0 = e.clientX - parseFloat(dlg.style.left), y0 = e.clientY - parseFloat(dlg.style.top);
+            var mv = function (ev) {
+                dlg.style.left = Math.round(Math.max(40 - dlg.offsetWidth, Math.min(ev.clientX - x0, innerWidth - 40))) + 'px';
+                dlg.style.top = Math.round(Math.max(0, Math.min(ev.clientY - y0, innerHeight - 30))) + 'px';
+            };
+            var up = function () { document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up); };
+            document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up);
+        });
         var f = m.querySelector('[autofocus]') || m.querySelector('.fbx-pri') || m.querySelector('[data-x]');
         if (f) setTimeout(function () { f.focus(); if (f.select && f.type === 'text') f.select(); }, 0);
         if (o.init) o.init(m);
-        return { close: close, el: m };
+        return { close: close, el: m, dlg: dlg, place: place };
+    }
+    // choose a folder of a location: double-click (or Enter) opens one, Backspace goes up; Choose takes the
+    // highlighted folder, or the open one when none is highlighted
+    function folderPicker(locId, path, home) {
+        return new Promise(function (done) {
+            var cur = { loc: locId, path: path || '' }, dirs = [], sel = -1, sort = 1, out = null;
+            var d = modal({ title: 'Choose a folder', size: 'mid', enter: false,
+                body: '<div class="fbx-field"><span>Location</span><div class="fbx-row2"><select id="fp-loc">' + S.locs.map(function (l) { return '<option value="' + esc(l.id) + '"' + (l.id === cur.loc ? ' selected' : '') + '>' + esc(l.label) + '</option>'; }).join('') + '</select>' +
+                    (home ? '<button type="button" class="fbx-btn" id="fp-home" title="' + esc(placeLabel(home.loc, home.path)) + '">Current path</button>' : '') + '</div></div>' +
+                    '<div class="fbx-fpath" id="fp-path"></div><div class="fbx-flist" id="fp-list" tabindex="0" role="listbox"></div><div class="fbx-hint" id="fp-sel"></div>',
+                buttons: [{ label: 'Cancel', value: null }, { label: 'Choose', cls: 'fbx-pri', action: function () { out = chosen(); } }],
+                onKey: function (e) {
+                    if (e.target.id !== 'fp-list') return;
+                    var k = e.key, n = dirs.length + (cur.path ? 1 : 0);
+                    if (k === 'ArrowDown') sel = Math.min(n - 1, sel + 1);
+                    else if (k === 'ArrowUp') sel = Math.max(0, sel - 1);
+                    else if (k === 'Home') sel = 0;
+                    else if (k === 'End') sel = n - 1;
+                    else if (k === 'Enter') { if (sel >= 0) openRow(sel); }
+                    else if (k === 'Backspace') { if (cur.path) up(); }
+                    else return;
+                    e.preventDefault();
+                    mark();
+                },
+                onClick: function (e) {
+                    if (e.target.id === 'fp-home') { load(home); return; }
+                    var h = e.target.closest('[data-fpsort]');
+                    if (h) {
+                        var b = cur.path ? 1 : 0, name = sel >= b ? dirs[sel - b] : null;
+                        sort = -sort; dirs.sort(cmp);
+                        if (name !== null && name !== undefined) sel = dirs.indexOf(name) + b;
+                        draw(); return;
+                    }
+                    var r = e.target.closest('[data-fpi]');
+                    if (r) { sel = +r.getAttribute('data-fpi'); mark(); d.el.querySelector('#fp-list').focus(); }
+                },
+                onClose: function () { done(out); } });
+            var list = d.el.querySelector('#fp-list');
+            list.addEventListener('dblclick', function (e) { var r = e.target.closest('[data-fpi]'); if (r) openRow(+r.getAttribute('data-fpi')); });
+            d.el.querySelector('#fp-loc').addEventListener('change', function (e) { load({ loc: e.target.value, path: '' }); });
+            function cmp(a, b) { a = a.toLowerCase(); b = b.toLowerCase(); return (a < b ? -1 : a > b ? 1 : 0) * sort; }
+            function chosen() { var b = cur.path ? 1 : 0; return sel >= b && dirs[sel - b] ? { loc: cur.loc, path: (cur.path ? cur.path + '/' : '') + dirs[sel - b] } : { loc: cur.loc, path: cur.path }; }
+            function up() { var p = cur.path.split('/'), was = p.pop(); load({ loc: cur.loc, path: p.join('/') }, was); }
+            function openRow(i) { if (cur.path && i === 0) return up(); load(chosen()); }
+            function load(to, focus) {
+                api('list', { loc: to.loc, path: to.path }).then(function (r) {
+                    if (!r.ok) { alertBox('Choose a folder', r.error); return; }
+                    cur = { loc: to.loc, path: r.list.path };
+                    dirs = r.list.items.filter(function (it) { return it.d && (S.set.hidden || it.n.charAt(0) !== '.'); }).map(function (it) { return it.n; }).sort(cmp);
+                    sel = focus ? dirs.indexOf(focus) + (cur.path ? 1 : 0) : -1;
+                    d.el.querySelector('#fp-loc').value = cur.loc;
+                    draw();
+                    list.focus();
+                });
+            }
+            function draw() {
+                var rows = (cur.path ? ['..'] : []).concat(dirs);
+                d.el.querySelector('#fp-path').textContent = placeLabel(cur.loc, cur.path);
+                list.innerHTML = '<div class="fbx-th"><button type="button" data-fpsort="1">Folder ' + (sort > 0 ? '▲' : '▼') + '</button></div>' +
+                    rows.map(function (n, i) { return '<div class="fbx-fpr" data-fpi="' + i + '" role="option">' + (n === '..' ? svg('up', 16, '#5f6b73') : FOLDER) + '<span>' + esc(n) + '</span></div>'; }).join('') +
+                    (rows.length ? '' : '<div class="fbx-empty">No folders here.</div>');
+                mark();
+            }
+            // the highlighted row, without drawing the list again (so a double-click still finds its row)
+            function mark() {
+                list.querySelectorAll('.fbx-fpr').forEach(function (r) { r.classList.toggle('fbx-cur', +r.getAttribute('data-fpi') === sel); });
+                var c = list.querySelector('.fbx-cur');
+                if (c) { if (c.offsetTop - 30 < list.scrollTop) list.scrollTop = c.offsetTop - 30; else if (c.offsetTop + c.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = c.offsetTop + c.offsetHeight - list.clientHeight; }
+                var ch = chosen();
+                d.el.querySelector('#fp-sel').textContent = 'Choose takes: ' + placeLabel(ch.loc, ch.path);
+            }
+            load(cur);
+        });
     }
     function alertBox(title, msg) { return new Promise(function (res) { modal({ title: title, body: '<div style="white-space:pre-wrap">' + esc(msg) + '</div>', buttons: [{ label: 'OK', cls: 'fbx-pri' }], onClose: res }); }); }
     function prompt(title, label, value, okLabel, check) {
@@ -1193,7 +1520,7 @@ var FBX = (function () {
         $('fbx').classList.toggle('fbx-dual', S.dual);
         document.getElementById('fbx-panel-r').hidden = !S.dual;
         $('fbx-pmode').querySelectorAll('[data-pm]').forEach(function (b) { b.setAttribute('aria-pressed', String((b.getAttribute('data-pm') === 'dual') === S.dual)); });
-        [0, 1].forEach(function (k) { document.getElementById(k ? 'fbx-panel-r' : 'fbx-panel').classList.toggle('fbx-act', S.dual && k === S.act); });
+        [0, 1].forEach(function (k) { var el = document.getElementById(k ? 'fbx-panel-r' : 'fbx-panel'); el.classList.toggle('fbx-act', S.dual && k === S.act); el.classList.toggle('fbx-in', !!S.dual && k !== S.act); });
     }
     // open panel i at its tab (or where the other panel is)
     function loadPanel(i) {
@@ -1314,11 +1641,12 @@ var FBX = (function () {
         if (one) return startDownload(url);
         api('tar_size', { loc: S.loc.id, path: S.path, names: names }).then(function (r) {
             if (!r.ok) return alertBox('Download', r.error);
-            if (r.size <= 2 * 1073741824) return startDownload(url);
+            if (r.size <= 2 * 1073741824 || !warnOn('bigtar')) return startDownload(url);
             modal({ title: 'A large download',
                 body: '<div>The archive will be ' + (r.partial ? 'at least ' : '') + '<b>' + fmtSize(r.size, false) + '</b> (' + r.files + ' files' + (r.partial ? ' counted so far' : '') + ').</div>' +
-                    '<div class="fbx-hint">It is made while it downloads, so nothing is stored on the NAS, but your computer needs that much free space, and it takes a while. You can stop it in the browser\'s downloads.</div>',
-                buttons: [{ label: 'Cancel', value: null }, { label: 'Download', cls: 'fbx-pri', value: 1 }],
+                    '<div class="fbx-hint">It is made while it downloads, so nothing is stored on the NAS, but your computer needs that much free space, and it takes a while. You can stop it in the browser\'s downloads.</div>' +
+                    '<label><input type="checkbox" id="fbx-never"> Don\'t ask again</label>',
+                buttons: [{ label: 'Cancel', value: null }, { label: 'Download', cls: 'fbx-pri', action: function (m) { if (m.querySelector('#fbx-never').checked) warnOff('bigtar'); }, value: 1 }],
                 onClose: function (v) { if (v) startDownload(url); } });
         });
     }
@@ -1427,7 +1755,8 @@ var FBX = (function () {
         else if (kind === 'audio') body = '<div class="fbx-view"><audio src="' + esc(url) + '" controls autoplay></audio></div>';
         else if (kind === 'pdf') body = '<div class="fbx-view"><iframe src="' + esc(url) + '" title="' + esc(n) + '"></iframe></div>';
         else body = '<div class="fbx-view" id="fbx-vt"><div class="fbx-hint">Loading...</div></div>';
-        var d = modal({ title: n, wide: true, body: body, headLeft: kind === 'text' ? '<span class="fbx-switch" id="fbx-vmodes" role="group" aria-label="Show as"></span>' : '', headExtra: nav + '<a class="fbx-btn" style="display:inline-flex;align-items:center;text-decoration:none" href="' + esc(dlUrl([n], false)) + '" download>' + svg('download', 14) + '&nbsp;Download</a>',
+        var d = modal({ title: n, size: 'ved', resizable: true, body: body, headLeft: kind === 'text' ? '<span class="fbx-switch" id="fbx-vmodes" role="group" aria-label="Show as"></span>' +
+                '<label class="fbx-wrapl" id="fbx-vwrapl" hidden><input type="checkbox" id="fbx-vwrap"' + (S.wrap !== false ? ' checked' : '') + '> Word wrap</label>' : '', headExtra: nav + '<a class="fbx-btn" style="display:inline-flex;align-items:center;text-decoration:none" href="' + esc(dlUrl([n], false)) + '" download>' + svg('download', 14) + '&nbsp;Download</a>',
             onKey: function (e) {
                 if (idx >= 0 && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) { e.preventDefault(); step(e.key === 'ArrowRight' ? 1 : -1); }
                 if (e.key === 'F3') { e.preventDefault(); d.close(); }
@@ -1492,10 +1821,14 @@ var FBX = (function () {
             var b = box();
             if (!b) return;
             setModes();
+            var wl = document.getElementById('fbx-vwrapl');
+            if (wl) wl.hidden = st.mode !== 'text' || st.text === null;
             if (st.mode === 'text') {
                 if (st.text === null) { b.innerHTML = '<div style="text-align:center"><div>' + esc(st.textErr) + '</div><div class="fbx-hint" style="margin-top:8px">Try Hex or Text only, or Download it.</div></div>'; return; }
-                b.innerHTML = '<pre></pre>';
-                b.firstChild.textContent = st.text;
+                // line numbers beside each line; with word wrap the number stays at the start of its line
+                var lines = st.text.split('\n');
+                if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
+                b.innerHTML = '<div class="fbx-code' + (S.wrap !== false ? ' fbx-wrap' : '') + '">' + lines.map(function (l, i) { return '<i>' + (i + 1) + '</i><span>' + esc(l.replace(/\r$/, '')) + '</span>'; }).join('') + '</div>';
                 return;
             }
             b.innerHTML = '<div style="flex:1;align-self:stretch;overflow:auto;background:#fff"><pre style="overflow:visible"></pre>' + more() + '</div>';
@@ -1521,6 +1854,11 @@ var FBX = (function () {
         document.getElementById('fbx-vmodes').addEventListener('click', function (e) {
             var x = e.target.closest('[data-vm]');
             if (x) { st.mode = x.getAttribute('data-vm'); show(); }
+        });
+        document.getElementById('fbx-vwrap').addEventListener('change', function (e) {
+            S.wrap = e.target.checked;
+            var c = box() && box().querySelector('.fbx-code');
+            if (c) c.classList.toggle('fbx-wrap', S.wrap);
         });
         load().then(function (ok) {
             if (!ok) return;
@@ -1550,8 +1888,10 @@ var FBX = (function () {
                     return true;
                 });
             };
-            var dlg = modal({ title: 'Edit: ' + name, wide: true, enter: false,
-                body: '<textarea class="fbx-edit" spellcheck="false" autofocus></textarea><div class="fbx-hint" id="fbx-es">Ctrl+S saves. Esc closes.</div>',
+            var dlg = modal({ title: 'Edit: ' + name, size: 'ved', resizable: true, enter: false,
+                headLeft: '<label class="fbx-wrapl"><input type="checkbox" id="fbx-ewrap"' + (S.wrap !== false ? ' checked' : '') + '> Word wrap</label>',
+                body: '<div class="fbx-ed"><div class="fbx-gut" aria-hidden="true"></div><textarea class="fbx-edit" spellcheck="false" autofocus></textarea></div><div class="fbx-mirror" aria-hidden="true"></div>' +
+                    '<div class="fbx-hint" id="fbx-es">Ctrl+S saves. Esc closes.</div>',
                 buttons: [{ label: 'Close', value: null }, { label: 'Save', cls: 'fbx-pri', action: function (m) { save(m, false); return false; } }],
                 init: function (m) { var ta = m.querySelector('textarea'); ta.value = orig; ta.addEventListener('keydown', function (e) {
                     if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); var s = ta.selectionStart; ta.setRangeText('\t', s, ta.selectionEnd, 'end'); }
@@ -1561,7 +1901,35 @@ var FBX = (function () {
                     var ta = dlg.el.querySelector('textarea');
                     return !ta || ta.value === orig || window.confirm('Close without saving your changes?');
                 } });
+            lineNumbers(dlg.el);
         });
+    }
+    // the editor's line numbers: one per line, as tall as the line is with word wrap (measured on a hidden copy)
+    function lineNumbers(m) {
+        var ta = m.querySelector('textarea'), gut = m.querySelector('.fbx-gut'), mir = m.querySelector('.fbx-mirror'), wrap = m.querySelector('#fbx-ewrap'), t = 0;
+        var draw = function () {
+            var lines = ta.value.split('\n'), on = S.wrap !== false;
+            ta.setAttribute('wrap', on ? 'soft' : 'off');
+            if (!on || lines.length > 20000) {
+                gut.innerHTML = '';
+                gut.textContent = lines.map(function (l, i) { return i + 1; }).join('\n');
+            } else {
+                var cs = getComputedStyle(ta);
+                mir.style.width = (ta.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)) + 'px';
+                mir.innerHTML = lines.map(function (l) { return '<div>' + (esc(l) || '&#8203;') + '</div>'; }).join('');
+                var hs = Array.prototype.map.call(mir.children, function (x) { return x.getBoundingClientRect().height; });
+                mir.innerHTML = '';
+                gut.innerHTML = hs.map(function (h, i) { return '<div style="height:' + h + 'px">' + (i + 1) + '</div>'; }).join('');
+            }
+            gut.style.minWidth = (String(lines.length).length + 2) + 'ch';
+            gut.scrollTop = ta.scrollTop;
+        };
+        var later = function () { clearTimeout(t); t = setTimeout(draw, 120); };
+        ta.addEventListener('input', later);
+        ta.addEventListener('scroll', function () { gut.scrollTop = ta.scrollTop; });
+        wrap.addEventListener('change', function () { S.wrap = wrap.checked; draw(); });
+        if (window.ResizeObserver) new ResizeObserver(later).observe(ta);
+        draw();
     }
 
     // --- uploads ------------------------------------------------------------------------------------------
@@ -1743,50 +2111,72 @@ var FBX = (function () {
         S.fonts = FONTS.filter(function (f) { return bases.some(function (b) { c.font = '72px "' + f + '", ' + b; return c.measureText(t).width !== w[b]; }); });
         return S.fonts;
     }
-    function settingsDlg() {
-        var s = S.set, f = s.font || { family: '', style: 'regular', size: 13 }, colors = s.colors !== false;
-        var colBox = COLS.slice(1).map(function (c) { return '<label><input type="checkbox" data-col="' + c.k + '"' + (s.columns[c.k] ? ' checked' : '') + '> ' + c.label + '</label>'; }).join('');
+    function settingsDlg(page) {
+        var s = S.set, f = s.font || { family: '', style: 'regular', size: 13 }, colors = s.colors !== false, th = theme();
+        var colBox = COLS.slice(2).map(function (c) { return '<label><input type="checkbox" data-col="' + c.k + '"' + (s.columns[c.k] ? ' checked' : '') + '> ' + c.label + '</label>'; }).join('');
         var opt = function (v, cur, label) { return '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(label) + '</option>'; };
         var fams = installedFonts().slice();
         if (f.family && fams.indexOf(f.family) < 0) fams.push(f.family);
         var famOpts = function (list) { return opt('', f.family, 'Default (as the dashboard)') + list.map(function (n) { return opt(n, f.family, n); }).join(''); };
         var sizes = [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 24];
-        var legend = '<span style="color:#0b6b1d">program</span><span style="color:#3a9446">script</span><span style="color:#1f5bd0">picture, video, sound</span><span style="color:#7b3aa8">document</span><span>other</span>';
-        var d = modal({ title: 'Panel settings',
-            body: '<div class="fbx-hint">Saved for ' + esc(S.me.real) + ' only.</div>' +
-                '<div><div class="fbx-sec">Columns</div><div class="fbx-cols" style="margin-top:6px"><label><input type="checkbox" checked disabled> Name</label>' + colBox + '</div>' +
-                (docked() ? '<div class="fbx-hint" style="margin-top:6px">In the dashboard pane only Name and Ext are shown, as it is narrow. The other columns show in Floating and Full screen.</div>' : '') +
-                '<div class="fbx-hint" style="margin-top:6px">Drag the edge of a column header to change its width. <button type="button" class="fbx-btn fbx-left" id="fbx-rw" style="height:auto">Reset widths</button></div></div>' +
-                '<label><input type="checkbox" id="fbx-s-hidden"' + (s.hidden ? ' checked' : '') + '> Show hidden files (names starting with a dot' + (S.me.admin ? '; and Root, the whole system' : '') + ')</label>' +
-                '<label><input type="checkbox" id="fbx-s-ff"' + (s.foldersFirst ? ' checked' : '') + '> Folders first</label>' +
-                '<div class="fbx-field">' +
-                '<span>Sizes</span><select id="fbx-s-sizes">' + opt('short', s.sizes, 'Short (5.8 GB)') + opt('exact', s.sizes, 'Exact (6 203 355 136)') + '</select>' +
-                '<span>Dates</span><select id="fbx-s-dates">' + opt('iso', s.dates, '2026-12-03 14:10') + opt('dmy', s.dates, '03/12/2026 14:10') + opt('mdy', s.dates, '12/03/2026 14:10') + opt('long', s.dates, '3 Dec 2026, 14:10') + '</select>' +
-                '<span>Row height</span><select id="fbx-s-rows">' + opt('compact', s.rows, 'Compact') + opt('normal', s.rows, 'Normal') + opt('large', s.rows, 'Large') + '</select>' +
-                '</div>' +
-                '<div class="fbx-sec">Font of the list</div>' +
-                '<div class="fbx-field">' +
-                '<span>Family</span><div style="display:flex;gap:6px"><select id="fbx-s-ff2" style="flex:1">' + famOpts(fams) + '</select>' +
+        var sw = function (id, on) { return '<span class="fbx-switch" data-sw="' + id + '"><button type="button" data-v="1" aria-pressed="' + on + '">ON</button><button type="button" data-v="0" aria-pressed="' + !on + '">OFF</button></span>'; };
+        var col = function (k, label, tip, first) { return '<span class="fbx-cl' + (first ? ' fbx-cl1' : '') + '"' + (tip ? ' title="' + tip + '"' : '') + '>' + label + '</span><button type="button" class="fbx-cpick" data-th="' + k + '" data-v="' + esc(th[k]) + '" aria-haspopup="listbox" aria-expanded="false"><i style="background:' + esc(th[k]) + '"></i><span>' + esc(colName(th[k])) + '</span><b>▾</b></button>'; };
+        var tchk = function (k, label) { return '<label><input type="checkbox" data-thb="' + k + '"' + (th[k] ? ' checked' : '') + '> ' + label + '</label>'; };
+        var pCols = '<div data-fp="cols" class="fbx-fpage">' +
+            '<div class="fbx-sec">Columns</div><div class="fbx-cols"><label class="fbx-dim"><input type="checkbox" checked disabled> Name</label><label class="fbx-dim"><input type="checkbox" checked disabled> Ext</label>' + colBox + '</div>' +
+            (docked() ? '<div class="fbx-hint">In the dashboard pane only Name and Ext are shown, as it is narrow. The other columns show in Floating and Full screen.</div>' : '') +
+            '<div class="fbx-hint">Drag the edge of a column header to change its width. <button type="button" class="fbx-btn fbx-left" id="fbx-rw" style="height:auto">Reset widths</button></div>' +
+            '<div class="fbx-sec">Files</div>' +
+            '<label><input type="checkbox" id="fbx-s-hidden"' + (s.hidden ? ' checked' : '') + '> Show hidden files (names starting with a dot' + (S.me.admin ? '; and Root, the whole system' : '') + ')</label>' +
+            '<label><input type="checkbox" id="fbx-s-ff"' + (s.foldersFirst ? ' checked' : '') + '> Folders first</label></div>';
+        var box = function (title, body, id, right) { return '<div class="fbx-box"' + (id ? ' id="' + id + '"' : '') + '><div class="fbx-boxt">' + title + '</div>' + (right ? '<div class="fbx-boxr">' + right + '</div>' : '') + body + '</div>'; };
+        var pStyle = '<div data-fp="style" class="fbx-fpage fbx-off">' +
+            '<div class="fbx-scols">' +
+            box('List', '<div class="fbx-field">' +
+                '<span>Sizes</span><select id="fbx-s-sizes" style="justify-self:start">' + opt('short', s.sizes, 'Short (5.8 GB)') + opt('exact', s.sizes, 'Exact (6 203 355 136)') + '</select>' +
+                '<span>Dates</span><select id="fbx-s-dates" style="justify-self:start">' + opt('iso', s.dates, '2026-12-03 14:10') + opt('dmy', s.dates, '03/12/2026 14:10') + opt('mdy', s.dates, '12/03/2026 14:10') + opt('long', s.dates, '3 Dec 2026, 14:10') + '</select>' +
+                '<span>Row height</span><select id="fbx-s-rows" style="justify-self:start">' + opt('compact', s.rows, 'Compact') + opt('normal', s.rows, 'Normal') + opt('large', s.rows, 'Large') + '</select>' +
+                '</div>') +
+            box('Font', '<div class="fbx-field">' +
+                '<span>Family</span><div class="fbx-row2"><select id="fbx-s-ff2" style="flex:1;min-width:0">' + famOpts(fams) + '</select>' +
                     (window.queryLocalFonts && window.isSecureContext ? '<button type="button" class="fbx-btn" id="fbx-s-allf" title="Asks the browser for every font on this computer">All fonts...</button>' : '') + '</div>' +
-                '<span>Style</span><select id="fbx-s-fst">' + opt('regular', f.style, 'Regular') + opt('bold', f.style, 'Bold') + opt('italic', f.style, 'Italic') + opt('bolditalic', f.style, 'Bold italic') + '</select>' +
-                '<span>Size</span><select id="fbx-s-fsz">' + sizes.map(function (n) { return '<option value="' + n + '"' + (n === f.size ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select>' +
-                '</div>' +
-                '<div class="fbx-preview" id="fbx-s-pv">' + FOLDER + ' Holiday 2026 &nbsp; ' + FILE + ' readme.txt &nbsp; 0123456789 &nbsp; ilI1 O0</div>' +
-                '<div class="fbx-sec">File type colours</div>' +
-                '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><span class="fbx-switch" id="fbx-s-col"><button type="button" data-v="1" aria-pressed="' + colors + '">ON</button><button type="button" data-v="0" aria-pressed="' + !colors + '">OFF</button></span>' +
-                '<span class="fbx-legend">' + legend + '</span></div>' +
-                '<div class="fbx-hint">Programs: files with the x (execute) attribute and no extension or a program extension (.bin, .run, .AppImage...), and Windows programs (.exe, .msi). ' +
-                'Shares give every file the x attribute, so x alone does not count there. Scripts (.sh, .py, .ps1, .bat...) are green whatever their attribute.</div>' +
-                '<div class="fbx-field">' +
-                '<span>Start in</span><select id="fbx-s-start">' + opt('last', s.start, 'The last folder I used') + S.locs.map(function (l) { return opt(l.id, s.start, l.label); }).join('') + '</select>' +
-                '<span>Double-click a file</span><select id="fbx-s-dbl">' + opt('view', s.dblclick, 'View it (F3)') + opt('download', s.dblclick, 'Download it') + opt('tick', s.dblclick, 'Tick it') + '</select>' +
-                '</div>' +
-                '<label><input type="checkbox" id="fbx-s-one"' + (s.oneClick ? ' checked' : '') + '> Open folders with one click (folder names look like links; files are not affected)</label>' +
-                '<div class="fbx-hint">Keys: arrows move · Space or Insert ticks · Ctrl+A ticks all · + / - tick or untick by mask · * inverts · typing filters the list (Esc clears) · Enter opens · Backspace goes up · ' +
-                'Alt+Left/Right back and forward · F9 file info · Alt+F7 find · Ctrl+D download · Ctrl+Shift+C copy full path · Delete deletes · Tab switches panels (Dual). ' +
-                'Hold Shift to show files as links; Shift+click opens one in a new browser tab.</div>',
+                '<span>Style</span><select id="fbx-s-fst" style="justify-self:start">' + opt('regular', f.style, 'Regular') + opt('bold', f.style, 'Bold') + opt('italic', f.style, 'Italic') + opt('bolditalic', f.style, 'Bold italic') + '</select>' +
+                '<span>Size</span><select id="fbx-s-fsz" style="justify-self:start">' + sizes.map(function (n) { return '<option value="' + n + '"' + (n === f.size ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select>' +
+                '</div>') +
+            '</div>' +
+            '<div class="fbx-slay">' +
+            box('Colours', '<div class="fbx-cg4">' + col('text', 'Text') + col('cursor', 'Cursor') + col('bg', 'Background') + col('cursorText', 'Cursor text') +
+                col('bg2', 'Background 2') + col('border', 'Cursor border') + col('mark', 'Mark (ticked) text') + col('inCursor', 'Inactive cursor') +
+                col('markBg', 'Mark background') + col('inMark', 'Inactive mark') + '</div>') +
+            box('Cursor and marks', '<div class="fbx-cg2">' + tchk('frame', 'Use frame cursor') + tchk('inverted', 'Use inverted selection') +
+                tchk('useBorder', 'Cursor border (with a filled cursor)') + tchk('inactiveSel', 'Use inactive selection colours') + '</div>' +
+                '<label class="fbx-crow2"><span>Inactive panel brightness</span><input type="range" id="fbx-s-dim" min="40" max="100" step="5" value="' + th.dim + '"></label>') +
+            box('Current path', '<div class="fbx-cg4">' + col('pText', 'Text') + col('pBg', 'Background') + col('pInText', 'Inactive text') + col('pInBg', 'Inactive background') + '</div>') +
+            box('File type colours', '<div class="fbx-cg4 fbx-tg"><span class="fbx-switch fbx-vert" id="fbx-s-col" title="ON: the names in these colours, over the text colour. OFF: the text colour only."><button type="button" data-v="1" aria-pressed="' + colors + '">ON</button><button type="button" data-v="0" aria-pressed="' + !colors + '">OFF</button></span>' +
+                col('kExe', 'Programs', '', 1) + col('kScript', 'Scripts') + col('kMedia', 'Media', 'Pictures, video and sound', 1) + col('kDoc', 'Documents') + '</div>', 'fbx-s-types') +
+            box('Preview', '<div class="fbx-tpv" id="fbx-s-pv"></div>', 'fbx-s-pvbox') +
+            box('Presets', '<button type="button" class="fbx-btn" data-preset="def">System default</button><button type="button" class="fbx-btn" data-preset="dc">Nostalgic theme</button>', 'fbx-s-psbox') +
+            '</div>' +
+            '</div>';
+        var pBeh = '<div data-fp="beh" class="fbx-fpage fbx-off">' +
+            '<div class="fbx-field">' +
+            '<span>Start in</span><select id="fbx-s-start" style="justify-self:start">' + opt('last', s.start, 'The last folder I used') + S.locs.map(function (l) { return opt(l.id, s.start, l.label); }).join('') + '</select>' +
+            '<span>Double-click a file</span><select id="fbx-s-dbl" style="justify-self:start">' + opt('view', s.dblclick, 'View it (F3)') + opt('download', s.dblclick, 'Download it') + opt('tick', s.dblclick, 'Tick it') + '</select>' +
+            '</div>' +
+            '<label><input type="checkbox" id="fbx-s-one"' + (s.oneClick ? ' checked' : '') + '> Open folders with one click (folder names look like links; files are not affected)</label>' +
+            box('Warnings',
+                WARNS.map(function (w) { var on = !(s.warn && s.warn[w[0]] === false); return '<div class="fbx-wrow"><span>' + esc(w[1]) + '</span>' + sw('w-' + w[0], on) + '</div>'; }).join('') +
+                '<div class="fbx-wrow fbx-wall"><span><b>All warnings</b></span>' + sw('w-all', s.warnAll !== false) + '</div>', 'fbx-s-warns') +
+            '</div>';
+        var pages = [['cols', 'Columns'], ['style', 'Style'], ['beh', 'Behaviour']];
+        var d = modal({ title: 'Panel settings', size: 'set',
+            body: '<div class="fbx-ftabs" role="tablist">' + pages.map(function (p, i) { return '<button type="button" data-ft="' + p[0] + '" aria-pressed="' + (i === 0) + '">' + p[1] + '</button>'; }).join('') + '</div>' +
+                '<div class="fbx-fpages fbx-spages">' + pCols + pStyle + pBeh + '</div><div class="fbx-clist" role="listbox" hidden></div><input type="color" id="fbx-s-cust" tabindex="-1" aria-hidden="true"><div class="fbx-hint">Saved for ' + esc(S.me.real) + ' only.</div>',
+            beforeClose: function () { if (cl.open) { listClose(true); return false; } return true; },
+            onKey: function (e) { listKey(e); },
             buttons: [{ label: 'Reset to defaults', cls: 'fbx-left', action: function () { resetSettings(); return true; } }, { label: 'Cancel', value: null }, { label: 'Save', cls: 'fbx-pri', action: function (m) {
                 m.querySelectorAll('[data-col]').forEach(function (c) { s.columns[c.getAttribute('data-col')] = c.checked; });
+                s.columns.ext = true;
                 s.hidden = m.querySelector('#fbx-s-hidden').checked;
                 s.foldersFirst = m.querySelector('#fbx-s-ff').checked;
                 s.sizes = m.querySelector('#fbx-s-sizes').value;
@@ -1794,18 +2184,37 @@ var FBX = (function () {
                 s.rows = m.querySelector('#fbx-s-rows').value;
                 s.font = font(m);
                 s.colors = colors;
+                s.theme = readTheme(m);
                 s.start = m.querySelector('#fbx-s-start').value;
                 s.dblclick = m.querySelector('#fbx-s-dbl').value;
                 s.oneClick = m.querySelector('#fbx-s-one').checked;
+                s.warn = {};
+                WARNS.forEach(function (w) { if (!swOn(m, 'w-' + w[0])) s.warn[w[0]] = false; });
+                s.warnAll = swOn(m, 'w-all');
                 saveSettings(true);
+                $('fbx-hidden').setAttribute('aria-pressed', String(!!s.hidden));
+                applyTheme();
+                applyFont();
                 drawLocs();
                 renderAll();
             } }],
-            init: function (m) { preview(m); },
             onClick: function (e, m) {
+                var swb = e.target.closest('[data-sw] [data-v]');
+                if (swb) {
+                    swb.parentNode.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', String(b === swb)); });
+                    warnsDim(m);
+                }
+                var cp = e.target.closest('.fbx-cpick'), ci = e.target.closest('.fbx-ci');
+                if (ci) { listPick(+ci.getAttribute('data-i')); return; }
+                if (cp) { if (cl.open && cl.btn === cp) listClose(true); else listOpen(cp); return; }
+                if (cl.open && !e.target.closest('.fbx-clist')) listClose(false);
+                var t = e.target.closest('[data-ft]');
+                if (t) showPage(t.getAttribute('data-ft'));
                 if (e.target.id === 'fbx-rw') { s.widths = {}; saveSettings(true); renderAll(); e.target.textContent = 'Widths reset'; }
                 var c = e.target.closest('#fbx-s-col [data-v]');
-                if (c) { colors = c.getAttribute('data-v') === '1'; m.querySelectorAll('#fbx-s-col button').forEach(function (b) { b.setAttribute('aria-pressed', String(b === c)); }); }
+                if (c) { colors = c.getAttribute('data-v') === '1'; m.querySelectorAll('#fbx-s-col button').forEach(function (b) { b.setAttribute('aria-pressed', String(b === c)); }); preview(m); }
+                var ps = e.target.closest('[data-preset]');
+                if (ps) { setTheme(m, ps.getAttribute('data-preset') === 'dc' ? THEME_DC : THEME0); preview(m); }
                 if (e.target.id === 'fbx-s-allf') {
                     window.queryLocalFonts().then(function (list) {
                         var seen = {}, names = [];
@@ -1817,20 +2226,177 @@ var FBX = (function () {
                     }, function () {});
                 }
             } });
+        function showPage(k) {
+            var dlg = d.el.querySelector('.fbx-dlg'), w0 = dlg.offsetWidth, h0 = dlg.offsetHeight;
+            d.el.querySelectorAll('[data-ft]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-ft') === k)); });
+            d.el.querySelectorAll('[data-fp]').forEach(function (p) { p.classList.toggle('fbx-off', p.getAttribute('data-fp') !== k); });
+            // grow or shrink to the new page smoothly, then let it size itself again
+            clearTimeout(d.animT);
+            dlg.classList.remove('fbx-anim');
+            dlg.style.width = dlg.style.height = '';
+            var w1 = dlg.offsetWidth, h1 = dlg.offsetHeight;
+            if (!w0 || (w0 === w1 && h0 === h1) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+            dlg.style.width = w0 + 'px'; dlg.style.height = h0 + 'px';
+            void dlg.offsetWidth;
+            dlg.classList.add('fbx-anim');
+            dlg.style.width = w1 + 'px'; dlg.style.height = h1 + 'px';
+            d.animT = setTimeout(function () { dlg.classList.remove('fbx-anim'); dlg.style.width = dlg.style.height = ''; }, 230);
+        }
+        function swOn(m, id) { return m.querySelector('[data-sw="' + id + '"] [data-v="1"]').getAttribute('aria-pressed') === 'true'; }
+        function warnsDim(m) { m.querySelector('#fbx-s-warns').classList.toggle('fbx-alloff', !swOn(m, 'w-all')); }
         function font(m) { return { family: m.querySelector('#fbx-s-ff2').value, style: m.querySelector('#fbx-s-fst').value, size: +m.querySelector('#fbx-s-fsz').value }; }
+        function readTheme(m) {
+            var t = {};
+            m.querySelectorAll('[data-th]').forEach(function (i) { t[i.getAttribute('data-th')] = i.getAttribute('data-v'); });
+            m.querySelectorAll('[data-thb]').forEach(function (i) { t[i.getAttribute('data-thb')] = i.checked; });
+            t.dim = +m.querySelector('#fbx-s-dim').value;
+            return t;
+        }
+        function setTheme(m, t) {
+            m.querySelectorAll('[data-th]').forEach(function (i) { paint(i, t[i.getAttribute('data-th')]); });
+            m.querySelectorAll('[data-thb]').forEach(function (i) { i.checked = !!t[i.getAttribute('data-thb')]; });
+            m.querySelector('#fbx-s-dim').value = t.dim;
+        }
+        // a small active and inactive panel, drawn with the chosen colours and font
         function preview(m) {
-            var x = font(m), pv = m.querySelector('#fbx-s-pv');
+            var t = readTheme(m), x = font(m), rows = [['Holiday 2026', 'd', ''], ['Music', 'd', ''], ['readme.txt', 'f', 'doc'], ['photo.jpg', 'f', 'media'], ['song.mp3', 'f', 'media'], ['run.sh', 'f', 'script'], ['setup.bin', 'f', 'exe'], ['notes.zip', 'f', ''], ['report.pdf', 'f', 'doc']];
+            var kc = { exe: t.kExe, script: t.kScript, media: t.kMedia, doc: t.kDoc };
+            var one = function (active) {
+                var h = '<div class="fbx-tpvp"><div class="fbx-tpvh" style="background:' + (active ? t.pBg : t.pInBg) + ';color:' + (active ? t.pText : t.pInText) + '">\\\\NAS\\Public</div>' +
+                    '<div style="filter:brightness(' + (active ? 1 : t.dim / 100) + ')">';
+                rows.forEach(function (r, i) {
+                    var cur = i === 0, tick = i === 2, fg = t.text, bg = i % 2 ? t.bg2 : t.bg, sh = '';
+                    if (colors && kc[r[2]]) fg = kc[r[2]];
+                    if (tick) { if (t.inverted) { bg = t.mark; fg = t.bg; } else { bg = t.markBg; fg = active || !t.inactiveSel ? t.mark : t.inMark; } }
+                    if (cur && active) {
+                        if (t.frame) sh = 'box-shadow:inset 0 0 0 1px ' + t.cursor + ';';
+                        else { bg = t.cursor; fg = t.cursorText; if (t.useBorder) sh = 'box-shadow:inset 0 0 0 1px ' + t.border + ';'; }
+                    } else if (cur) {
+                        if (t.inactiveSel) { bg = t.inCursor; fg = t.cursorText; } else sh = 'box-shadow:inset 2px 0 0 ' + t.inCursor + ';';
+                    }
+                    h += '<div class="fbx-tpvr" style="background:' + bg + ';color:' + fg + ';' + sh + (r[1] === 'd' ? 'font-weight:700;' : '') + '">' + (r[1] === 'd' ? FOLDER : FILE) + '<span>' + esc(r[0]) + '</span></div>';
+                });
+                return h + '</div></div>';
+            };
+            var pv = m.querySelector('#fbx-s-pv');
+            pv.innerHTML = one(true) + one(false);
             pv.style.fontFamily = fontCss(x);
             pv.style.fontSize = x.size + 'px';
-            pv.style.fontWeight = /bold/.test(x.style) ? '700' : '400';
             pv.style.fontStyle = /italic/.test(x.style) ? 'italic' : 'normal';
+            pv.querySelectorAll('.fbx-tpvr').forEach(function (r) { if (/bold/.test(x.style)) r.style.fontWeight = '700'; });
         }
-        ['#fbx-s-ff2', '#fbx-s-fst', '#fbx-s-fsz'].forEach(function (q) { d.el.querySelector(q).addEventListener('change', function () { preview(d.el); }); });
+        // the colour drop-downs: one list, opened under the button it belongs to
+        var cl = { open: false, btn: null, i: 0, el: d.el.querySelector('.fbx-clist'), cust: d.el.querySelector('#fbx-s-cust') };
+        function paint(b, v) {
+            v = String(v).toLowerCase();
+            b.setAttribute('data-v', v);
+            b.querySelector('i').style.background = v;
+            b.querySelector('span').textContent = colName(v);
+            fitPickers();
+        }
+        // every colour drop-down as wide as the widest one, every colour label column as the widest label
+        function fitPickers() {
+            var w = 0, all = d.el.querySelectorAll('.fbx-cpick');
+            all.forEach(function (b) { b.style.width = 'max-content'; w = Math.max(w, b.getBoundingClientRect().width); });
+            all.forEach(function (b) { b.style.width = ''; });
+            d.el.style.setProperty('--cpw', Math.max(140, Math.ceil(w) + 2) + 'px');
+        }
+        function fitWidths() {
+            var lw = 0, pages = d.el.querySelector('.fbx-spages');
+            pages.classList.add('fbx-meas');                 // every page measurable, the hidden ones out of the way
+            d.el.querySelectorAll('.fbx-cl').forEach(function (l) { lw = Math.max(lw, l.scrollWidth); });
+            d.el.style.setProperty('--clw', Math.ceil(lw) + 1 + 'px');
+            fitPickers();
+            // drop-downs that sit under each other: the widest sets the width of the others
+            [['#fbx-s-start', '#fbx-s-dbl'], ['#fbx-s-sizes', '#fbx-s-dates', '#fbx-s-rows'], ['#fbx-s-fst', '#fbx-s-fsz']].forEach(function (g) {
+                var els = g.map(function (q) { return d.el.querySelector(q); }).filter(Boolean), sw = 0;
+                els.forEach(function (e) { e.style.width = ''; sw = Math.max(sw, e.getBoundingClientRect().width); });
+                els.forEach(function (e) { e.style.width = Math.ceil(sw) + 'px'; });
+            });
+            pages.classList.remove('fbx-meas');
+        }
+        function listOpen(b) {
+            if (cl.open) listClose(false);
+            var v = b.getAttribute('data-v'), items = [['Custom...', '']].concat(STDCOLS);
+            cl.btn = b; cl.open = true; cl.i = 0;
+            STDCOLS.forEach(function (c, i) { if (c[1] === v) cl.i = i + 1; });
+            cl.el.innerHTML = items.map(function (c, i) {
+                return '<div class="fbx-ci" role="option" data-i="' + i + '"><i style="background:' + (c[1] || v) + '"></i><span>' + esc(c[0]) + '</span></div>';
+            }).join('');
+            cl.el.hidden = false;
+            var r = b.getBoundingClientRect(), h = cl.el.offsetHeight, w = Math.max(r.width, 190);
+            cl.el.style.width = w + 'px';
+            cl.el.style.left = Math.max(4, Math.min(r.right - w, innerWidth - w - 4)) + 'px';
+            cl.el.style.top = (r.bottom + h + 4 > innerHeight ? Math.max(4, r.top - h - 2) : r.bottom + 2) + 'px';
+            listMark();
+            b.setAttribute('aria-expanded', 'true');
+            b.focus();
+        }
+        function listMark() {
+            cl.el.querySelectorAll('.fbx-ci').forEach(function (x, i) { x.classList.toggle('fbx-on', i === cl.i); x.setAttribute('aria-selected', String(i === cl.i)); });
+            var on = cl.el.querySelector('.fbx-ci.fbx-on');
+            if (on) { var t = on.offsetTop, bt = t + on.offsetHeight; if (t < cl.el.scrollTop) cl.el.scrollTop = t; else if (bt > cl.el.scrollTop + cl.el.clientHeight) cl.el.scrollTop = bt - cl.el.clientHeight; }
+        }
+        function listClose(focus) {
+            if (!cl.open) return;
+            cl.open = false;
+            cl.el.hidden = true;
+            cl.btn.setAttribute('aria-expanded', 'false');
+            if (focus) cl.btn.focus();
+        }
+        function listPick(i) {
+            var b = cl.btn;
+            listClose(true);
+            if (i > 0) { paint(b, STDCOLS[i - 1][1]); preview(d.el); return; }
+            cl.target = b;                                   // Custom...: the browser's own colour picker
+            cl.cust.value = b.getAttribute('data-v');
+            cl.cust.click();
+        }
+        function listKey(e) {
+            var b = e.target.closest && e.target.closest('.fbx-cpick'), k = e.key, n = STDCOLS.length + 1;
+            if (!cl.open) {
+                if (b && (k === 'ArrowDown' || k === 'ArrowUp' || k === 'F4')) { e.preventDefault(); listOpen(b); }
+                return;
+            }
+            if (k === 'ArrowDown') cl.i = Math.min(n - 1, cl.i + 1);
+            else if (k === 'ArrowUp') cl.i = Math.max(0, cl.i - 1);
+            else if (k === 'Home') cl.i = 0;
+            else if (k === 'End') cl.i = n - 1;
+            else if (k === 'PageDown') cl.i = Math.min(n - 1, cl.i + 7);
+            else if (k === 'PageUp') cl.i = Math.max(0, cl.i - 7);
+            else if (k === 'Enter' || k === ' ') { e.preventDefault(); listPick(cl.i); return; }
+            else if (k === 'Tab') { listClose(false); return; }
+            else if (k.length === 1) {                       // the first letter jumps to the next colour with it
+                var l = k.toLowerCase();
+                for (var j = 1; j <= STDCOLS.length; j++) { var x = (cl.i - 1 + j + STDCOLS.length) % STDCOLS.length; if (STDCOLS[x][0].charAt(0).toLowerCase() === l) { cl.i = x + 1; break; } }
+            } else return;
+            e.preventDefault();
+            listMark();
+        }
+        cl.cust.addEventListener('input', function () { if (cl.target) { paint(cl.target, cl.cust.value); preview(d.el); } });
+        d.el.querySelector('.fbx-db').addEventListener('scroll', function (e) { if (e.target !== cl.el) listClose(false); }, true);
+        d.el.addEventListener('input', function (e) { if (e.target.matches('#fbx-s-dim')) preview(d.el); });
+        d.el.addEventListener('change', function (e) { if (e.target.matches('[data-thb], #fbx-s-ff2, #fbx-s-fst, #fbx-s-fsz')) preview(d.el); });
+        preview(d.el);
+        warnsDim(d.el);
+        fitWidths();
+        // placed where the largest page fits on the screen; from then on it grows right and down from its top left corner
+        (function () {
+            var w = 0, h = 0, pages = d.el.querySelectorAll('[data-fp]');
+            pages.forEach(function (p) {
+                pages.forEach(function (q) { q.classList.toggle('fbx-off', q !== p); });
+                w = Math.max(w, d.dlg.offsetWidth); h = Math.max(h, d.dlg.offsetHeight);
+            });
+            pages.forEach(function (q, i) { q.classList.toggle('fbx-off', i !== 0); });
+            d.place((innerWidth - w) / 2, Math.max(8, (innerHeight - h) / 2));
+        })();
+        if (typeof page === 'string') showPage(page);
     }
     function resetSettings() {
         syncPanels();
+        clearTimeout(SAVE.t); SAVE.set = null;
         api('settings', { settings: { window: S.set.window, float: S.set.float, last: S.set.last, panels: S.set.panels, dual: S.set.dual, favs: S.set.favs } })
-            .then(function (r) { if (r.ok) { S.set = r.settings; drawLocs(); renderAll(); } });
+            .then(function (r) { if (r.ok) { S.set = normSet(r.settings); applyTheme(); applyFont(); drawLocs(); renderAll(); } });
     }
 
     // --- find files (Alt+F7): Standard, Advanced and Results, like Double Commander ----------------------------
@@ -1846,40 +2412,62 @@ var FBX = (function () {
         var chk = function (id, on, label) { return '<label><input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + '> ' + label + '</label>'; };
         var depths = [['-1', 'all (unlimited depth)'], ['0', 'current folder only']];
         for (var n = 1; n <= 10; n++) depths.push([String(n), n + ' level' + (n > 1 ? 's' : '')]);
-        var std = '<div data-fp="std" class="fbx-fpage">' +
-            '<div class="fbx-sec">Folders</div>' +
-            '<div class="fbx-field"><span>Start in</span><div class="fbx-row2"><select id="ff-loc">' + S.locs.map(function (l) { return opt(l.id, where.loc, l.label); }).join('') + '</select>' +
-                '<input type="text" id="ff-path" style="flex:1" value="' + esc(where.path) + '" placeholder="folder inside it (empty: the top)" spellcheck="false"></div>' +
-            '<span>Exclude subfolders</span><input type="text" id="ff-xdirs" value="' + esc(f.xdirs) + '" placeholder="for example: .git;node_modules" spellcheck="false">' +
-            '<span>Search subfolders</span><select id="ff-depth" style="justify-self:start">' + depths.map(function (d) { return opt(d[0], f.depth, d[1]); }).join('') + '</select></div>' +
-            chk('ff-links', f.links, 'Follow links to folders') +
-            '<div class="fbx-sec">Files</div>' +
-            '<div class="fbx-field"><span>File mask</span><input type="text" id="ff-mask" value="' + esc(f.mask) + '" spellcheck="false" autofocus>' +
-            '<span></span><div style="display:flex;gap:16px;flex-wrap:wrap">' + chk('ff-part', f.part, 'Search for part of the file name') + chk('ff-re', f.re, 'Regular expression') + '</div>' +
-            '<span>Exclude files</span><input type="text" id="ff-xfiles" value="' + esc(f.xfiles) + '" placeholder="for example: *.tmp;*.bak" spellcheck="false"></div>' +
-            '<div class="fbx-sec">Find data</div>' +
-            '<div class="fbx-field"><span>' + chk('ff-ton', f.tOn, 'Find text in file') + '</span><input type="text" id="ff-text" value="' + esc(f.text) + '" spellcheck="false">' +
-            '<span></span><div style="display:flex;gap:16px;flex-wrap:wrap">' + chk('ff-notc', f.notc, 'Find files NOT containing the text') + chk('ff-cs', f.cs, 'Case sensitive') +
-                chk('ff-tre', f.tre, 'Regular expression') + chk('ff-hex', f.hex, 'Hexadecimal') + '</div></div>' +
-            '<div class="fbx-hint">Masks: * any characters, ? one character, several separated by ; (for example *.jpg;*.png). Names are matched without case. ' +
-                'Text is searched in every file that matches, so a search with text takes longer.</div></div>';
+        var box = function (title, body, cls) { return '<div class="fbx-box' + (cls ? ' ' + cls : '') + '"><div class="fbx-boxt">' + title + '</div>' + body + '</div>'; };
+        // the owners to choose from: administrators get the NAS users; others the names they can see around them
+        var ownerNames = function (cur) {
+            var seen = {}, out = [];
+            var add = function (u) { if (u && !seen[u]) { seen[u] = 1; out.push(u); } };
+            if (S.me.admin && S.me.owners) S.me.owners.forEach(add);
+            else { add(S.me.user); add('root'); (S.items || []).forEach(function (it) { add(it.o); }); }
+            add('nobody'); add(cur);
+            return out;
+        };
+        // rights as in Properties, each box with three states: any (a dash), set (ticked), not set (empty)
+        var rightsBoxes = function (pat) {
+            var who = ['Owner', 'Group', 'Others'], letters = 'rwxrwxrwx';
+            return '<table class="fbx-rwx" id="ff-rwx"><tr><th>Rights</th><th>Read</th><th>Write</th><th>Execute</th></tr>' + who.map(function (w, r) {
+                return '<tr><td>' + w + '</td>' + [0, 1, 2].map(function (c) {
+                    var i = r * 3 + c, ch = (pat || '').charAt(i + 1), st = ch === letters.charAt(i) ? 'y' : ch === '-' ? 'n' : '?';
+                    return '<td><input type="checkbox" data-rb="' + i + '" data-st="' + st + '"' + (st === 'y' ? ' checked' : '') + ' aria-label="' + w + ' ' + ['read', 'write', 'execute'][c] + '"></td>';
+                }).join('') + '</tr>';
+            }).join('') + '</table><div class="fbx-hint">Click a box: any (–), set (✓), not set (empty).</div>';
+        };
+        var here = { loc: where.loc, path: where.path };              // "Current path": the panel's folder when Find was opened
         var units = [['60', 'minutes'], ['3600', 'hours'], ['86400', 'days'], ['604800', 'weeks'], ['2592000', 'months'], ['31536000', 'years']];
         var sizes = [['1', 'bytes'], ['1024', 'KB'], ['1048576', 'MB'], ['1073741824', 'GB']];
-        var adv = '<div data-fp="adv" class="fbx-fpage fbx-off">' +
-            '<div class="fbx-field"><span>Find</span><select id="ff-type" style="justify-self:start">' + opt('both', f.type, 'files and folders') + opt('files', f.type, 'files only') + opt('dirs', f.type, 'folders only') + '</select>' +
-            '<span>Modified from</span><input type="datetime-local" id="ff-from" value="' + esc(f.from) + '" style="justify-self:start">' +
-            '<span>Modified to</span><input type="datetime-local" id="ff-to" value="' + esc(f.to) + '" style="justify-self:start">' +
-            '<span>Not older than</span><div style="display:flex;gap:6px"><input type="number" id="ff-agen" min="0" value="' + esc(f.ageN) + '" style="width:90px"><select id="ff-ageu">' + units.map(function (u) { return opt(u[0], f.ageU, u[1]); }).join('') + '</select></div>' +
-            '<span>File size</span><div style="display:flex;gap:6px;align-items:center">from <input type="number" id="ff-smin" min="0" step="any" value="' + esc(f.smin) + '" style="width:90px"> to ' +
-                '<input type="number" id="ff-smax" min="0" step="any" value="' + esc(f.smax) + '" style="width:90px"><select id="ff-su">' + sizes.map(function (u) { return opt(u[0], f.sU, u[1]); }).join('') + '</select></div>' +
-            '<span>Rights</span><input type="text" id="ff-rights" value="' + esc(f.rights) + '" maxlength="10" placeholder="like ?rwx??????  (? = any)" class="fbx-mono" style="justify-self:start;width:180px">' +
-            '<span>Owner</span><input type="text" id="ff-owner" value="' + esc(f.owner) + '" placeholder="user name" style="justify-self:start;width:180px" spellcheck="false"></div>' +
-            '<div class="fbx-hint">Empty fields are not used. A file size only finds files.</div></div>';
+        var cond = '<div data-fp="std" class="fbx-fpage"><div class="fbx-fcols"><div class="fbx-fcol">' +
+            box('Folders', '<div class="fbx-field">' +
+                '<span>Start in</span><div class="fbx-row2"><input type="text" id="ff-path" readonly style="flex:1" value="' + esc(placeLabel(here.loc, here.path)) + '" title="The current path - Browse... chooses another folder">' +
+                    '<button type="button" class="fbx-btn" id="ff-browse">Browse...</button></div>' +
+                '<span>Search subfolders</span><select id="ff-depth">' + depths.map(function (d) { return opt(d[0], f.depth, d[1]); }).join('') + '</select>' +
+                '<span>Exclude subfolders</span><input type="text" id="ff-xdirs" value="' + esc(f.xdirs) + '" placeholder="for example: .git;node_modules" spellcheck="false">' +
+                '<span></span>' + chk('ff-links', f.links, 'Follow links to folders') + '</div>') +
+            box('Files', '<div class="fbx-field"><span>File mask</span><input type="text" id="ff-mask" value="' + esc(f.mask) + '" spellcheck="false" autofocus>' +
+                '<span></span><div class="fbx-chk2">' + chk('ff-part', f.part, 'Part of the name') + chk('ff-re', f.re, 'Regular expression') + '</div>' +
+                '<span>Exclude files</span><input type="text" id="ff-xfiles" value="' + esc(f.xfiles) + '" placeholder="for example: *.tmp;*.bak" spellcheck="false"></div>') +
+            box('Find text in file', '<div class="fbx-field fbx-tf"><span class="fbx-swcell"><span class="fbx-switch fbx-vert" id="ff-tsw" title="Search the text inside the files">' +
+                    '<button type="button" data-v="1" aria-pressed="' + !!f.tOn + '">ON</button><button type="button" data-v="0" aria-pressed="' + !f.tOn + '">OFF</button></span></span>' +
+                '<input type="text" id="ff-text" value="' + esc(f.text) + '" spellcheck="false" placeholder="the text to find">' +
+                '<div class="fbx-chk2">' + chk('ff-notc', f.notc, 'NOT containing the text') + chk('ff-cs', f.cs, 'Case sensitive') +
+                chk('ff-tre', f.tre, 'Regular expression') + chk('ff-hex', f.hex, 'Hexadecimal') + '</div></div>', 'fbx-tbox') +
+            '</div><div class="fbx-fcol">' +
+            box('Properties', '<div class="fbx-field fbx-props"><span>Find</span><select id="ff-type">' + opt('both', f.type, 'files and folders') + opt('files', f.type, 'files only') + opt('dirs', f.type, 'folders only') + '</select>' +
+                '<span>Modified from</span><input type="datetime-local" id="ff-from" value="' + esc(f.from) + '">' +
+                '<span>Modified to</span><input type="datetime-local" id="ff-to" value="' + esc(f.to) + '">' +
+                '<span>Not older than</span><div class="fbx-pair"><input type="number" id="ff-agen" min="0" value="' + esc(f.ageN) + '"><select id="ff-ageu">' + units.map(function (u) { return opt(u[0], f.ageU, u[1]); }).join('') + '</select></div>' +
+                '<span>File size from</span><div class="fbx-pair3"><input type="number" id="ff-smin" min="0" step="any" value="' + esc(f.smin) + '"><span>to</span>' +
+                    '<input type="number" id="ff-smax" min="0" step="any" value="' + esc(f.smax) + '"><select id="ff-su">' + sizes.map(function (u) { return opt(u[0], f.sU, u[1]); }).join('') + '</select></div>' +
+                '<span>Owner</span><select id="ff-owner">' + opt('', f.owner, 'any') + ownerNames(f.owner).map(function (u) { return opt(u, f.owner, u); }).join('') + '</select>' +
+                '<div class="fbx-rrow">' + rightsBoxes(f.rights) + '</div></div>' +
+                '<div class="fbx-hint">Empty fields are not used. A file size only finds files.</div>') +
+            '</div></div>' +
+            '<div class="fbx-hint">Masks: * any characters, ? one character, several separated by ; (for example *.jpg;*.png). Names are matched without case. ' +
+                'Text is searched in every file that matches, so a search with text takes longer.</div></div>';
         var res = '<div data-fp="res" class="fbx-fpage fbx-resp fbx-off">' +
             '<div class="fbx-fres" id="ff-res" tabindex="0"></div></div>';
-        var body = '<div class="fbx-ftabs" role="tablist"><button type="button" data-ft="std" aria-pressed="true">Standard</button><button type="button" data-ft="adv" aria-pressed="false">Advanced</button>' +
-            '<button type="button" data-ft="res" aria-pressed="false">Results <span id="ff-count"></span></button></div><div class="fbx-fpages">' + std + adv + res + '</div>' +
-            '<div class="fbx-hint" id="ff-prog"></div>';
+        var body = '<div class="fbx-ftabs" role="tablist"><button type="button" data-ft="std" aria-pressed="true">Conditions</button>' +
+            '<button type="button" data-ft="res" aria-pressed="false" hidden>Results <span id="ff-count"></span></button></div><div class="fbx-fpages">' + cond + res + '</div>' +
+            '<div class="fbx-hint" id="ff-prog" style="min-height:1.5em"></div>';
         var d = modal({ title: 'Find files', size: 'find', enter: false, body: body,
             buttons: [{ label: 'New search', cls: 'fbx-left', action: function (m) { stop(); S.lastFind = null; d.close(); setTimeout(findDlg, 0); return false; } },
                 { label: 'Copy paths', action: function () { copyResults(); return false; } },
@@ -1894,6 +2482,10 @@ var FBX = (function () {
             onClick: function (e, m) {
                 var t = e.target.closest('[data-ft]');
                 if (t) showPage(t.getAttribute('data-ft'));
+                if (e.target.id === 'ff-browse') {
+                    folderPicker(pick.loc, pick.path, here).then(function (r) { if (r) setPick(r); });
+                    return;
+                }
                 var h = e.target.closest('[data-fsort]');
                 if (h) { var k = h.getAttribute('data-fsort'); sort = { k: k, d: sort.k === k ? -sort.d : 1 }; sortRes(); drawRes(); return; }
                 var r = e.target.closest('[data-fr]');
@@ -1908,24 +2500,79 @@ var FBX = (function () {
             },
             onClose: function () { stop(); } });
         d.el.querySelector('#ff-res').addEventListener('dblclick', function (e) { var r = e.target.closest('[data-fr]'); if (r && !e.shiftKey && e.target.tagName !== 'INPUT') { cur = +r.getAttribute('data-fr'); goTo(); } });
+        // where to search: "Current path", a location's top, or a folder chosen with Browse...
+        var pick = { loc: here.loc, path: here.path };
+        function setPick(p) {
+            pick = { loc: p.loc, path: p.path };
+            d.el.querySelector('#ff-path').value = placeLabel(p.loc, p.path);
+        }
         function showPage(k) {
             d.el.querySelectorAll('[data-ft]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-ft') === k)); });
             d.el.querySelectorAll('[data-fp]').forEach(function (p) { p.classList.toggle('fbx-off', p.getAttribute('data-fp') !== k); });
             if (k === 'res') d.el.querySelector('#ff-res').focus();
+            buttons();
+        }
+        // Copy paths and Go to file on the Results page; Stop only while a search runs
+        function buttons() {
+            var onRes = d.el.querySelector('[data-ft=res]').getAttribute('aria-pressed') === 'true';
+            d.el.querySelector('[data-b="1"]').hidden = !onRes;
+            d.el.querySelector('[data-b="2"]').hidden = !onRes;
+            d.el.querySelector('[data-b="3"]').hidden = !run;
         }
         function val(id) { return d.el.querySelector('#' + id).value; }
+        // the rights boxes as a pattern for the search: ?rwx?????? (? = any)
+        d.el.querySelectorAll('[data-rb]').forEach(function (b) { b.indeterminate = b.getAttribute('data-st') === '?'; });
+        d.el.querySelector('#ff-rwx').addEventListener('click', function (e) {
+            var b = e.target.closest('[data-rb]');
+            if (!b) return;
+            var st = { '?': 'y', y: 'n', n: '?' }[b.getAttribute('data-st')];
+            b.setAttribute('data-st', st);
+            b.checked = st === 'y';
+            b.indeterminate = st === '?';
+        });
+        buttons();
+        // Find text in file: ON / OFF, the fields under it usable only when ON
+        function textOn() { return d.el.querySelector('#ff-tsw [data-v="1"]').getAttribute('aria-pressed') === 'true'; }
+        function textState() {
+            var on = textOn();
+            d.el.querySelectorAll('#ff-text, #ff-notc, #ff-cs, #ff-tre, #ff-hex').forEach(function (x) { x.disabled = !on; });
+            d.el.querySelector('.fbx-tbox').classList.toggle('fbx-offd', !on);
+        }
+        d.el.querySelector('#ff-tsw').addEventListener('click', function (e) {
+            var b = e.target.closest('[data-v]');
+            if (!b) return;
+            this.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+            textState();
+            if (textOn()) d.el.querySelector('#ff-text').focus();
+        });
+        textState();
+        // the two columns of tick boxes (Files, Find text in file) line up: the first column as wide as its widest
+        (function () {
+            var w = 0;
+            d.el.querySelectorAll('.fbx-chk2 > label:nth-child(odd)').forEach(function (l) { w = Math.max(w, l.getBoundingClientRect().width); });
+            if (w) d.el.style.setProperty('--c2w', Math.ceil(w) + 'px');
+        })();
+        function rightsOf() {
+            var p = '?', letters = 'rwxrwxrwx', any = true;
+            d.el.querySelectorAll('[data-rb]').forEach(function (b) {
+                var st = b.getAttribute('data-st'), i = +b.getAttribute('data-rb');
+                p += st === 'y' ? letters.charAt(i) : st === 'n' ? '-' : '?';
+                if (st !== '?') any = false;
+            });
+            return any ? '' : p;
+        }
         function on(id) { return d.el.querySelector('#' + id).checked; }
         function form() {
             return { depth: val('ff-depth'), mask: val('ff-mask'), part: on('ff-part'), re: on('ff-re'), xdirs: val('ff-xdirs'), xfiles: val('ff-xfiles'), links: on('ff-links'),
-                tOn: on('ff-ton'), text: val('ff-text'), notc: on('ff-notc'), cs: on('ff-cs'), tre: on('ff-tre'), hex: on('ff-hex'),
+                tOn: textOn(), text: val('ff-text'), notc: on('ff-notc'), cs: on('ff-cs'), tre: on('ff-tre'), hex: on('ff-hex'),
                 type: val('ff-type'), from: val('ff-from'), to: val('ff-to'), ageN: val('ff-agen'), ageU: val('ff-ageu'), smin: val('ff-smin'), smax: val('ff-smax'), sU: val('ff-su'),
-                rights: val('ff-rights'), owner: val('ff-owner') };
+                rights: rightsOf(), owner: val('ff-owner') };
         }
         function startFind() {
             stop();
             f = form();
             S.lastFind = f;
-            where = { loc: val('ff-loc'), path: val('ff-path').replace(/^\/+|\/+$/g, '') };
+            where = { loc: pick.loc, path: pick.path };
             var ts = function (v) { var t = v ? new Date(v).getTime() : 0; return t ? Math.floor(t / 1000) : 0; };
             var q = { loc: where.loc, path: where.path, depth: f.depth, mask: f.mask || '*', part: f.part, re: f.re, xdirs: f.xdirs, xfiles: f.xfiles, links: f.links,
                 text: f.tOn ? f.text : '', notc: f.notc, cs: f.cs, tre: f.tre, hex: f.hex, type: f.type, from: ts(f.from), to: ts(f.to),
@@ -1937,7 +2584,7 @@ var FBX = (function () {
             api('search_start', q).then(function (r) {
                 if (!r.ok) { prog(''); return alertBox('Find files', r.error); }
                 run = { id: r.id, next: 0, loc: where.loc };
-                showPage('res');
+                buttons();
                 poll();
             });
         }
@@ -1955,7 +2602,13 @@ var FBX = (function () {
                 prog((done ? (r.state === 'cancelled' ? 'Stopped. ' : r.state === 'stalled' ? 'The search stopped answering. ' : 'Finished. ') : 'Searching... ') +
                     fmtSize(r.dirs, true) + ' folders, ' + fmtSize(r.files, true) + ' files looked at, ' + fmtSize(r.found, true) + ' found' +
                     (r.limit ? ' (the first 10 000 only)' : '') + (!done && r.current ? ' · ' + r.current : ''));
-                if (done && me.next >= r.found) { run = null; return; }
+                if (done && me.next >= r.found) {
+                    run = null;
+                    buttons();
+                    if (results.length) { if (r.state !== 'cancelled') showPage('res'); }       // finished: straight to the results
+                    else if (r.state !== 'cancelled') prog('No match to the search parameters.');
+                    return;
+                }
                 pollT = setTimeout(poll, done ? 100 : 700);
             });
         }
@@ -1963,6 +2616,7 @@ var FBX = (function () {
             clearTimeout(pollT);
             if (run) { api('job_cancel', { id: run.id }); prog('Stopped.'); }
             run = null;
+            if (d.el.querySelector('[data-b="3"]')) buttons();
         }
         function prog(t) { var p = d.el.querySelector('#ff-prog'); if (p) p.textContent = t; }
         function sortRes() {
@@ -1982,6 +2636,8 @@ var FBX = (function () {
             var box = d.el.querySelector('#ff-res');
             if (!box) return;
             d.el.querySelector('#ff-count').textContent = results.length ? '(' + results.length + ')' : '';
+            d.el.querySelector('[data-ft=res]').hidden = !results.length;     // the Results page only when something was found
+            if (!results.length && d.el.querySelector('[data-ft=res]').getAttribute('aria-pressed') === 'true') showPage('std');
             var arrow = function (k) { return sort.k === k ? (sort.d > 0 ? ' ▲' : ' ▼') : ''; };
             var h = '<div class="fbx-fgrid"><div class="fbx-th"><button type="button" data-fsort="tick">✓' + arrow('tick') + '</button></div>' +
                 [['name', 'Name'], ['path', 'Folder'], ['size', 'Size'], ['date', 'Modified']].map(function (c) {
@@ -2041,7 +2697,7 @@ var FBX = (function () {
         }
     }
 
-    // --- file info (F9) -------------------------------------------------------------------------------------
+    // --- properties (Alt+Enter) -------------------------------------------------------------------------------------
     function fmtDateS(t) { return fmtDate(t) + ':' + p2(new Date(t * 1000).getSeconds()); }
     function info(name) {
         api('info', { loc: S.loc.id, path: S.path, name: name }).then(function (r) {
@@ -2090,7 +2746,7 @@ var FBX = (function () {
         var mode = i.mode;
         var d = modal({ title: 'Info: ' + i.name, body: body,
             buttons: can ? [{ label: 'Close', value: null }, { label: 'Apply', cls: 'fbx-pri', action: function (m) { apply(m); return false; } }] : [{ label: 'Close', cls: 'fbx-pri' }],
-            onKey: function (e) { if (e.key === 'F9') { e.preventDefault(); d.close(); } } });
+            onKey: function (e) { if (e.key === 'Enter' && e.altKey) { e.preventDefault(); d.close(); } } });
         var m = d.el, octIn = m.querySelector('#fbx-i-oct');
         function show() {
             m.querySelectorAll('[data-bit]').forEach(function (c) { c.checked = !!(mode & +c.getAttribute('data-bit')); });
@@ -2137,7 +2793,7 @@ var FBX = (function () {
         w.classList.add('fbx-' + mode);
         if (mode === 'floating') {
             var f = S.set.float, vw = window.innerWidth, vh = window.innerHeight;
-            var W = Math.min(f.w, vw - 20), H = Math.min(f.h, vh - 20);
+            var W = Math.min(Math.max(f.w, floatMin().w), vw - 10), H = Math.min(Math.max(f.h, floatMin().h), vh - 10);
             w.style.left = Math.max(0, Math.min(f.x, vw - W)) + 'px'; w.style.top = Math.max(0, Math.min(f.y, vh - H)) + 'px';
             w.style.width = W + 'px'; w.style.height = H + 'px';
         } else { w.style.left = w.style.top = w.style.width = w.style.height = ''; }
@@ -2148,13 +2804,15 @@ var FBX = (function () {
         renderAll();                                                      // the dashboard pane shows fewer columns
         setTimeout(scrollToCur, 0);
     }
+    // the floating window's smallest size: everything still fits (the function keys in three rows), never more than the screen
+    function floatMin() { return { w: Math.min(766, innerWidth - 10), h: Math.min(870, innerHeight - 10) }; }
     function dragFloat(e, resize) {
         if (S.set.window !== 'floating') return;
         if (!resize && e.target.closest('button, input, .fbx-seg, .fbx-user')) return;
         e.preventDefault();
         var w = $('fbx'), r = w.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
         var move = function (ev) {
-            if (resize) { w.style.width = Math.max(480, r.width + ev.clientX - x0) + 'px'; w.style.height = Math.max(320, r.height + ev.clientY - y0) + 'px'; }
+            if (resize) { w.style.width = Math.max(floatMin().w, r.width + ev.clientX - x0) + 'px'; w.style.height = Math.max(floatMin().h, r.height + ev.clientY - y0) + 'px'; }
             else { w.style.left = Math.max(0, Math.min(window.innerWidth - 80, r.left + ev.clientX - x0)) + 'px'; w.style.top = Math.max(0, Math.min(window.innerHeight - 40, r.top + ev.clientY - y0)) + 'px'; }
         };
         var up = function () {
@@ -2180,6 +2838,7 @@ var FBX = (function () {
         else if (k === 'PageUp') setCur(S.cur - page);
         else if (k === 'Home' && !fromQf) setCur(0);
         else if (k === 'End' && !fromQf) setCur(total - 1);
+        else if (k === 'Enter' && e.altKey) cmd('info');                    // properties, as in file managers
         else if (k === 'Enter') openItem(it, 'view');
         else if (k === 'Backspace' && !fromQf) goUp();
         else if (k === 'Tab' && !ctrl && !e.altKey && S.dual) { setActive(other()); $('fbx-panel').focus({ preventScroll: true }); }
@@ -2216,7 +2875,6 @@ var FBX = (function () {
         else if (k === 'F6') cmd('move');
         else if (k === 'F7') cmd('mkdir');
         else if (k === 'F8' || (k === 'Delete' && !fromQf)) cmd('delete');
-        else if (k === 'F9') cmd('info');
         else if (k === 'Escape' && S.set.window === 'full') setWindow('docked');
         else if (k.length === 1 && !ctrl && !e.altKey && !fromQf) qfOpen(k);
         else return false;
@@ -2232,7 +2890,15 @@ var FBX = (function () {
             $('fbx-back').onclick = function () { histGo(S.back, S.fwd); };
             $('fbx-fwd').onclick = function () { histGo(S.fwd, S.back); };
             $('fbx-up').onclick = goUp;
-            $('fbx-path').onclick = function (e) { var b = e.target.closest('[data-p]'); if (b) go(S.loc.id, b.getAttribute('data-p')); };
+            $('fbx-note').onclick = function (e) {
+                var b = e.target.closest('[data-nk]');
+                if (!b) return;
+                var k = b.getAttribute('data-nk');
+                if (b.hasAttribute('data-never')) { warnOff(k); flash('Warning off - you can switch it on again in Panel settings › Behaviour'); }
+                else NOTEX[k + ':' + S.loc.id] = 1;
+                renderAll();
+            };
+            $('fbx-path').onclick = function (e) { var b = e.target.closest('[data-p]'); if (b) { panel.focus({ preventScroll: true }); go(S.loc.id, b.getAttribute('data-p')); } };
 
             grid.addEventListener('click', function (e) {
                 var s = e.target.closest('[data-sort]');
@@ -2278,6 +2944,7 @@ var FBX = (function () {
             list.addEventListener('contextmenu', function (e) {
                 e.preventDefault();
                 act();
+                if (e.target.closest('.fbx-th')) { colMenu(e.clientX, e.clientY); return; }
                 var i = rowIndex(e.target);
                 if (i !== null && i >= 0) {
                     var it = itemAt(i);
@@ -2344,11 +3011,12 @@ var FBX = (function () {
         $('fbx-find').innerHTML = svg('find', 15) + 'Find <span class="fbx-hint">Alt+F7</span>';
         $('fbx-find').onclick = function () { findDlg(); };
         $('fbx-refresh').onclick = function () { refreshAll(); pollJobs(); };
-        $('fbx-settings').onclick = settingsDlg;
+        $('fbx-settings').onclick = function () { settingsDlg(); };
         $('fbx-hidden').onclick = function () { S.set.hidden = !S.set.hidden; saveSettings(); drawLocs(); renderAll(); $('fbx-hidden').setAttribute('aria-pressed', String(!!S.set.hidden)); };
         $('fbx-pmode').onclick = function (e) { var b = e.target.closest('[data-pm]'); if (b) setDual(b.getAttribute('data-pm') === 'dual'); };
-        $('fbx-locs').onclick = function (e) { var b = e.target.closest('[data-id]'); if (b) go(b.getAttribute('data-id'), ''); };
-        $('fbx-favs').onclick = function (e) { var b = e.target.closest('[data-fav]'); if (b) { var f = S.set.favs[+b.getAttribute('data-fav')]; if (f) go(f.loc, f.path); } };
+        // a location or a favourite opens in the active panel, which then has the keys (as Double Commander's drive buttons)
+        $('fbx-locs').onclick = function (e) { var b = e.target.closest('[data-id]'); if (b) { $('fbx-panel').focus({ preventScroll: true }); go(b.getAttribute('data-id'), ''); } };
+        $('fbx-favs').onclick = function (e) { var b = e.target.closest('[data-fav]'); if (b) { var f = S.set.favs[+b.getAttribute('data-fav')]; $('fbx-panel').focus({ preventScroll: true }); if (f) go(f.loc, f.path); } };
         $('fbx-favs').addEventListener('contextmenu', function (e) { var b = e.target.closest('[data-fav]'); if (!b) return; e.preventDefault(); favMenu(e.clientX, e.clientY, +b.getAttribute('data-fav')); });
         $('fbx-keys').onclick = function (e) {
             var b = e.target.closest('[data-cmd]');
@@ -2388,6 +3056,24 @@ var FBX = (function () {
                 && !S.qf && document.activeElement.closest && !document.activeElement.closest('.fbx-panel')) setWindow('docked');
         });
         window.addEventListener('beforeunload', function (e) { if (S.uploads) { e.preventDefault(); e.returnValue = ''; } });
+        var inFb = function (e) { LASTIN = !!(e.target && e.target.closest && e.target.closest('#fbx, #fbx-modal, .fbx-ctx')); };
+        document.addEventListener('mousedown', inFb, true);
+        document.addEventListener('keydown', inFb, true);
+        // leaving the page with a save still waiting (a column dragged a moment ago): send it on the way out
+        window.addEventListener('pagehide', function () {
+            if (!SAVE.set) return;
+            clearTimeout(SAVE.t);
+            var d = { action: 'settings', settings: SAVE.set };
+            if (S.as) d.as = S.as;
+            SAVE.set = null;
+            try { fetch(BASE + 'api.php', { method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'Content-Type': 'application/json', 'X-FileBrowser': '1' }, body: JSON.stringify(d) }); } catch (e) {}
+        });
+        // a double-click outside the floating window puts it back into the dashboard (unless a window is open)
+        document.addEventListener('dblclick', function (e) {
+            if (!S.set || S.set.window !== 'floating' || modalStack.length) return;
+            if (e.target.closest && e.target.closest('#fbx, #fbx-modal, .fbx-ctx')) return;
+            setWindow('docked');
+        });
     }
 
     // --- start -----------------------------------------------------------------------------------------------
@@ -2461,15 +3147,16 @@ var FBX = (function () {
         start(true);
     }
     function start(keepPlace) {
-        return api('whoami').then(function (r) {
+        return flushSettings().then(function () { return api('whoami'); }).then(function (r) {
             if (!r.ok) {
                 if (S.as) { var bad = S.as; S.as = ''; alertBox('Work as', r.error || ('Cannot work as ' + bad)); return start(keepPlace); }
                 showSignIn(r.error); return;
             }
             if (!r.user) { showSignIn(''); return; }
-            S.me = r; S.set = r.settings; S.locs = r.locations;
+            S.me = r; S.set = normSet(r.settings); S.locs = r.locations;
             if (r.maxPiece) S.chunk = Math.min(S.chunk, r.maxPiece);
             applyFont();
+            applyTheme();
             if (r.missing && r.missing.length && !S.warned) {
                 S.warned = true;
                 alertBox('PHP on this NAS', 'This NAS\'s PHP does not have these functions, which the File Browser uses: ' + r.missing.join(', ') +
