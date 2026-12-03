@@ -74,17 +74,17 @@ echo test | openssl bf-cbc -md sha256 -k test -out "$WORK/bf.test" 2>/dev/null &
 VERSION=$(sed -n 's/^Version:[[:space:]]*//p' "$SRC/apkg.rc" | tr -d '[:space:]')
 [ -n "$VERSION" ] || die "no Version in apkg.rc"
 grep -q "define('CN_VERSION', '$VERSION')" "$SRC/web/lib.php" || die "CN_VERSION in web/lib.php differs from apkg.rc ($VERSION)"
-CRLF=$(grep -l $'\r' "$SRC"/*.sh "$SRC"/bin/*.sh "$SRC/apkg.rc" "$SRC"/web/*.php 2>/dev/null || true)
+CRLF=$(grep -l $'\r' "$SRC"/*.sh "$SRC/apkg.rc" "$SRC"/web/*.php 2>/dev/null || true)
 [ -z "$CRLF" ] || die "Windows line endings (CRLF) found in: $(echo "$CRLF" | tr '\n' ' ')- they would break on the NAS"
 for f in "$SRC"/web/*.php; do
     if command -v php >/dev/null 2>&1; then php -l "$f" >/dev/null || die "PHP syntax error in $f"; fi
 done
-for s in "$SRC"/*.sh "$SRC"/bin/*.sh; do sh -n "$s" || die "syntax error in $s"; done
+for s in "$SRC"/*.sh; do sh -n "$s" || die "syntax error in $s"; done
 
 # --- build in a scratch copy, so the source folder stays clean --------------------------
 cp -a "$SRC" "$WORK/$PKG"
 rm -f "$WORK/$PKG/apkg.sign" "$WORK/$PKG/apkg.xml"
-chmod 755 "$WORK/$PKG"/*.sh "$WORK/$PKG"/bin/*.sh
+chmod 755 "$WORK/$PKG"/*.sh
 chmod 644 "$WORK/$PKG/apkg.rc" "$WORK/$PKG"/*.png "$WORK/$PKG"/web/*
 ( cd "$WORK/$PKG" && "$MKSAPKG" -E -s -m "$MODEL" ) > "$WORK/mksapkg.log" 2>&1 || { cat "$WORK/mksapkg.log"; die "mksapkg failed"; }
 

@@ -1,9 +1,7 @@
 #!/bin/sh
-# called when the app is enabled (also at boot)
+# called when the app is enabled (also at boot): link the settings page.
+# The app changes nothing else on the NAS - it only edits the SMS settings when you press Save.
 path=${1:-$(cd "$(dirname "$0")" && pwd)}
 WWW="${CN_ROOT:-}/var/www/apps"
 mkdir -p "$WWW" && ln -sfn "$path/web" "$WWW/customnotify"
-chmod 755 "$path"/bin/*.sh 2>/dev/null
-# take over send_sms (the system disk is rebuilt at every boot, so this is done every time)
-sh "$path/bin/cn-hook.sh" install >/dev/null 2>&1
 exit 0

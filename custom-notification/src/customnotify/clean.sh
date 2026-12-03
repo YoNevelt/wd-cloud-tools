@@ -1,7 +1,5 @@
 #!/bin/sh
-# called before the app is removed: give send_sms back to the NAS and remove the page link.
-# The settings (Nas_Prog/custom/customnotify) are kept.
-path=$(cd "$(dirname "$0")" && pwd)
-sh "$path/bin/cn-hook.sh" remove >/dev/null 2>&1
+# called before the app is removed: remove the page link. The NAS's SMS settings stay as they are, and so
+# does Nas_Prog/custom/customnotify (the copy of the earlier SMS provider settings and the change log).
 rm -f "${CN_ROOT:-}/var/www/apps/customnotify"
 exit 0

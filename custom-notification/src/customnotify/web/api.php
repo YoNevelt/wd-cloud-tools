@@ -33,33 +33,27 @@ switch ($in['action']) {
     case 'save':
         $s = cn_clean(isset($in['settings']) ? $in['settings'] : array(), $error);
         if ($s === null) cn_reply(array('ok' => false, 'error' => $error));
-        if (!cn_save($s, $error)) cn_reply(array('ok' => false, 'error' => $error));
-        $out = '';
-        cn_run(array('sh', cn_paths()['app'] . '/bin/cn-hook.sh', 'install'), $out, 15);
-        $how = array('sms' => 'by the NAS\'s own SMS settings', 'telegram' => 'to Telegram', 'custom' => 'to your custom service');
-        cn_reply(array('ok' => true, 'message' => 'Saved. NAS alerts are now sent ' . $how[$s['mode']] . '.'));
+        $msg = '';
+        if (!cn_save($s, $user, $error, $msg)) cn_reply(array('ok' => false, 'error' => $error));
+        cn_reply(array('ok' => true, 'message' => $msg));
 
     case 'test':
         $s = cn_clean(isset($in['settings']) ? $in['settings'] : array(), $error);
         if ($s === null) cn_reply(array('ok' => false, 'error' => $error));
-        if ($s['mode'] === 'sms') cn_reply(array('ok' => false, 'error' => 'In SMS mode, use "Test SMS" under Settings > Notifications > SMS, or "Simulate a NAS alert" here.'));
-        $line = '';
-        $ok = cn_test($s, $line);
-        cn_reply($ok ? array('ok' => true, 'message' => 'Test sent: ' . $line) : array('ok' => false, 'error' => 'Not sent: ' . $line));
+        if ($s['mode'] === 'sms') cn_reply(array('ok' => false, 'error' => 'For the SMS provider, use "Send a test through the NAS", or Test SMS in the dashboard.'));
+        $lines = array();
+        $ok = cn_test($s, $lines);
+        cn_reply(array('ok' => $ok, 'message' => ($ok ? 'Test sent. ' : '') . implode("\n", $lines), 'error' => 'Test not sent.' . "\n" . implode("\n", $lines)));
 
-    case 'simulate':
-        $line = '';
-        $ok = cn_simulate($line);
-        cn_reply($ok ? array('ok' => true, 'message' => 'Alert sent the way the NAS sends it. ' . $line)
-            : array('ok' => false, 'error' => 'The alert was not sent: ' . ($line !== '' ? $line : 'no details')));
+    case 'nas_test':
+        $msg = '';
+        $ok = cn_nas_test($msg);
+        cn_reply($ok ? array('ok' => true, 'message' => $msg) : array('ok' => false, 'error' => $msg));
 
     case 'chats':
         $chats = cn_tg_chats(isset($in['token']) ? trim((string)$in['token']) : '', $error);
         if ($chats === null) cn_reply(array('ok' => false, 'error' => $error));
         cn_reply(array('ok' => true, 'chats' => $chats));
-
-    case 'log':
-        cn_reply(array('ok' => true, 'log' => cn_log_tail(80)));
 
     default:
         cn_reply(array('ok' => false, 'error' => 'Unknown action.'), 400);

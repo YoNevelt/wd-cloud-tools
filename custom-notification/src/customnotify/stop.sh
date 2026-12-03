@@ -1,5 +1,3 @@
 #!/bin/sh
-# called when the app is disabled: give send_sms back to the NAS (alerts go by SMS again, as set up in the dashboard)
-path=$(cd "$(dirname "$0")" && pwd)
-sh "$path/bin/cn-hook.sh" remove >/dev/null 2>&1
+# called when the app is disabled. The alert settings stay as saved (they are the NAS's own SMS settings).
 exit 0

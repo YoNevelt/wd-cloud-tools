@@ -1,11 +1,19 @@
 <?php
 // Custom Notification (package "customnotify") - functions shared by the page (index.php) and its API (api.php).
 // Compatible with PHP 7.0+ (OS 5 firmware ships PHP 7.4).
+//
+// The app only edits the NAS's own SMS settings file, sms_conf.xml (/etc/sms_conf.xml, which WD's send_sms
+// reads, and /usr/local/config/sms_conf.xml, the copy kept across restarts). WD's send_sms then sends every
+// alert as:  POST <url of the station item>  with the body  <url_arg1><alert>  (and again with <url_arg2>
+// when set), where <alert> is '<message>\nYour <NAS name>' with each run of spaces replaced by special_char.
+// Nothing else on the NAS is changed.
 
 define('CN_VERSION', '1.00');
 define('CN_NAME', 'Custom Notification');
 define('CN_PKG', 'customnotify');
 define('CN_ADMIN_GROUP', 'administrators');
+define('CN_TG_ITEM', 'Telegram');
+define('CN_CU_ITEM', 'Custom');
 
 function cn_test_env($name)
 {
@@ -25,13 +33,12 @@ function cn_paths()
     $data = $np . '/custom/customnotify';
     $p = array(
         'nas_prog' => $np,
-        'app'      => $np . '/' . CN_PKG,
         'data'     => $data,
-        'settings' => $data . '/settings.json',
-        'conf'     => $data . '/notify.conf',
-        'log'      => $data . '/notify.log',
+        'backup'   => $data . '/sms_conf.before.xml',   // the SMS provider's settings from before the app changed them
+        'log'      => $data . '/changes.log',
         'run'      => $root . '/tmp/customnotify',
-        'smsconf'  => $root . '/etc/sms_conf.xml',
+        'etc'      => $root . '/etc/sms_conf.xml',
+        'config'   => $root . '/usr/local/config/sms_conf.xml',
         'passwd'   => $root . '/etc/passwd',
         'group'    => $root . '/etc/group',
     );
@@ -44,17 +51,35 @@ function cn_lines($file)
     return $l === false ? array() : $l;
 }
 
-function cn_write_file($path, $text, $mode)
+// writes a file in one step (temporary file + rename), keeping the mode of the file it replaces
+function cn_write_file($path, $text, $mode = null)
 {
-    if (!is_dir(dirname($path))) @mkdir(dirname($path), 0700, true);
-    $tmp = $path . '.tmp' . getmypid();
-    if (@file_put_contents($tmp, $text) === false) return false;
-    @chmod($tmp, $mode);
-    if (!@rename($tmp, $path)) {
-        @unlink($tmp);
-        return false;
+    if (is_link($path)) {
+        $real = realpath($path);
+        if ($real === false) return false;
+        $path = $real;
     }
+    if ($mode === null) $mode = file_exists($path) ? (fileperms($path) & 0777) : 0644;
+    if (!is_dir(dirname($path))) @mkdir(dirname($path), 0700, true);
+    $tmp = dirname($path) . '/.' . basename($path) . '.tmp' . getmypid();
+    if (@file_put_contents($tmp, $text) !== strlen($text)) { @unlink($tmp); return false; }
+    @chmod($tmp, $mode);
+    if (!@rename($tmp, $path)) { @unlink($tmp); return false; }
     return true;
+}
+
+function cn_log($line)
+{
+    $p = cn_paths();
+    if (!is_dir($p['data'])) @mkdir($p['data'], 0700, true);
+    $lines = cn_lines($p['log']);
+    $lines[] = date('Y-m-d H:i:s') . ' ' . $line;
+    cn_write_file($p['log'], implode("\n", array_slice($lines, -200)) . "\n", 0600);
+}
+
+function cn_log_tail($n)
+{
+    return implode("\n", array_slice(cn_lines(cn_paths()['log']), -$n));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -114,29 +139,133 @@ function cn_same_origin()
 }
 
 // ---------------------------------------------------------------------------------------------
-// Settings: settings.json for the page, notify.conf (shell) for the sender
+// sms_conf.xml: reading and changing it
+
+function cn_xd($s)
+{
+    return html_entity_decode($s, ENT_QUOTES | ENT_XML1, 'UTF-8');
+}
+
+function cn_xe($s)
+{
+    return htmlspecialchars($s, ENT_QUOTES | ENT_XML1, 'UTF-8');
+}
+
+// child elements of an XML fragment: name => array(value, attributes)
+function cn_xml_children($frag)
+{
+    $r = array();
+    preg_match_all('#<([A-Za-z0-9_]+)((?:\s+[A-Za-z0-9_:-]+\s*=\s*"[^"]*")*)\s*(?:/>|>(.*?)</\1\s*>)#s', $frag, $m, PREG_SET_ORDER);
+    foreach ($m as $e) {
+        $attrs = array();
+        preg_match_all('#([A-Za-z0-9_:-]+)\s*=\s*"([^"]*)"#', $e[2], $a, PREG_SET_ORDER);
+        foreach ($a as $x) $attrs[$x[1]] = cn_xd($x[2]);
+        $r[$e[1]] = array(isset($e[3]) ? cn_xd($e[3]) : '', $attrs);
+    }
+    return $r;
+}
+
+function cn_xml_wellformed($text)
+{
+    if (!function_exists('xml_parser_create')) return true;   // no expat in this PHP: rely on the checks below
+    $x = xml_parser_create();
+    $ok = xml_parse($x, $text, true) === 1;
+    xml_parser_free($x);
+    return $ok;
+}
+
+// Reads sms_conf.xml text: common values, the station items, and the item in use.
+function cn_xml_parse($text)
+{
+    $r = array('common' => array(), 'items' => array(), 'item' => null);
+    if (preg_match('#<common\s*>(.*?)</common\s*>#s', $text, $m)) {
+        foreach (cn_xml_children($m[1]) as $k => $v) $r['common'][$k] = $v[0];
+    }
+    if (preg_match('#<station\s*>(.*?)</station\s*>#s', $text, $m)) {
+        preg_match_all('#<item((?:\s+[A-Za-z0-9_:-]+\s*=\s*"[^"]*")*)\s*>(.*?)</item\s*>#s', $m[1], $items, PREG_SET_ORDER);
+        foreach ($items as $it) {
+            $name = preg_match('#item_name\s*=\s*"([^"]*)"#', $it[1], $n) ? cn_xd($n[1]) : '';
+            $r['items'][] = array('name' => $name, 'fields' => cn_xml_children($it[2]));
+        }
+    }
+    // the dashboard uses the item named in using_station, else the last one
+    $using = isset($r['common']['using_station']) ? $r['common']['using_station'] : '';
+    foreach ($r['items'] as $it) {
+        if ($it['name'] === $using) $r['item'] = $it;
+    }
+    if ($r['item'] === null && $using === '' && $r['items']) $r['item'] = $r['items'][count($r['items']) - 1];
+    return $r;
+}
+
+function cn_field($item, $name)
+{
+    return ($item !== null && isset($item['fields'][$name])) ? $item['fields'][$name][0] : '';
+}
+
+// url_arg string "a=1&b=2&text=" -> array('a' => '1', 'b' => '2', 'text' => '')
+function cn_args_map($args)
+{
+    $r = array();
+    foreach (explode('&', $args) as $pair) {
+        if ($pair === '') continue;
+        $kv = explode('=', $pair, 2);
+        $r[$kv[0]] = isset($kv[1]) ? $kv[1] : '';
+    }
+    return $r;
+}
+
+function cn_tg_args($chat, $silent)
+{
+    return 'chat_id=' . $chat . '&' . ($silent ? 'disable_notification=true&' : '') . 'text=';
+}
 
 function cn_defaults()
 {
     return array(
         'mode' => 'sms',
-        'format' => '{host}: {message}',
-        'telegram' => array('token' => '', 'chats' => '', 'silent' => false),
-        'custom' => array('preset' => 'ntfy', 'method' => 'POST', 'url' => '', 'type' => 'text', 'body' => '{text}', 'headers' => ''),
+        'enabled' => true,
+        'telegram' => array('token' => '', 'chat1' => '', 'chat2' => '', 'silent' => false),
+        'custom' => array('url' => '', 'args1' => '', 'args2' => '', 'space' => '%20'),
     );
 }
 
-function cn_settings()
+// What the NAS's SMS settings say now, as the page's settings.
+function cn_state()
 {
-    $d = cn_defaults();
-    $raw = @file_get_contents(cn_paths()['settings']);
-    $s = $raw === false ? null : json_decode($raw, true);
-    if (!is_array($s)) return $d;
-    foreach ($d as $k => $v) {
-        if (!isset($s[$k])) $s[$k] = $v;
-        elseif (is_array($v)) $s[$k] = array_merge($v, is_array($s[$k]) ? $s[$k] : array());
+    $p = cn_paths();
+    $st = array('file' => false, 'config_file' => false, 'in_sync' => false, 'provider' => '', 'provider_host' => '',
+        'settings' => cn_defaults());
+    $text = @file_get_contents($p['etc']);
+    $cfg = @file_get_contents($p['config']);
+    $st['config_file'] = $cfg !== false;
+    if ($text === false) return $st;
+    $st['file'] = true;
+    $st['in_sync'] = $cfg !== false && trim($cfg) === trim($text);
+    $x = cn_xml_parse($text);
+    $s = &$st['settings'];
+    $s['enabled'] = isset($x['common']['sms_enable']) && trim($x['common']['sms_enable']) === '1';
+    $item = $x['item'];
+    $args1 = isset($x['common']['url_arg1']) ? $x['common']['url_arg1'] : '';
+    $args2 = isset($x['common']['url_arg2']) ? $x['common']['url_arg2'] : '';
+    $url = trim(cn_field($item, 'url'));
+    if ($item !== null && preg_match('#^https://api\.telegram\.org/bot([^/\s]+)/sendMessage$#', $url, $m)) {
+        $a1 = cn_args_map($args1);
+        $a2 = cn_args_map($args2);
+        $s['mode'] = 'telegram';
+        $s['telegram'] = array('token' => $m[1], 'chat1' => isset($a1['chat_id']) ? $a1['chat_id'] : '',
+            'chat2' => isset($a2['chat_id']) ? $a2['chat_id'] : '',
+            'silent' => isset($a1['disable_notification']) && $a1['disable_notification'] === 'true');
+    } elseif ($item !== null && $item['name'] === CN_CU_ITEM) {
+        $s['mode'] = 'custom';
+        $s['custom'] = array('url' => $url, 'args1' => $args1, 'args2' => $args2, 'space' => cn_field($item, 'special_char'));
+    } else {
+        $s['mode'] = 'sms';
+        if ($item !== null) {
+            $st['provider'] = $item['name'];
+            if (preg_match('#^https?://([^/:?\s]+)#', $url, $h)) $st['provider_host'] = $h[1];   // only the host: the URL may hold secrets
+        }
     }
-    return $s;
+    return $st;
 }
 
 // Checks settings from the page. Returns the cleaned settings, or null with $error.
@@ -147,104 +276,232 @@ function cn_clean($in, &$error)
     $mode = isset($in['mode']) ? (string)$in['mode'] : '';
     if (!in_array($mode, array('sms', 'telegram', 'custom'), true)) { $error = 'Choose how alerts are sent.'; return null; }
     $s['mode'] = $mode;
-    $fmt = isset($in['format']) ? str_replace(array("\r", "\0"), '', (string)$in['format']) : '';
-    if (trim($fmt) === '' || strlen($fmt) > 500) { $error = 'Message format: 1 to 500 characters.'; return null; }
-    $s['format'] = $fmt;
+    $s['enabled'] = !empty($in['enabled']);
 
     $t = isset($in['telegram']) && is_array($in['telegram']) ? $in['telegram'] : array();
-    $s['telegram']['token'] = isset($t['token']) ? trim((string)$t['token']) : '';
-    $chats = isset($t['chats']) ? (string)$t['chats'] : '';
-    $list = preg_split('/[\s,;]+/', $chats, -1, PREG_SPLIT_NO_EMPTY);
-    $s['telegram']['chats'] = implode(', ', $list);
+    foreach (array('token', 'chat1', 'chat2') as $k) $s['telegram'][$k] = isset($t[$k]) ? trim((string)$t[$k]) : '';
     $s['telegram']['silent'] = !empty($t['silent']);
     if ($mode === 'telegram') {
         if (!preg_match('/^\d{5,20}:[A-Za-z0-9_-]{20,100}$/', $s['telegram']['token'])) {
             $error = 'Telegram: the bot token looks like 123456789:AAH... (from @BotFather).';
             return null;
         }
-        if (!$list) { $error = 'Telegram: enter at least one chat ID.'; return null; }
-        foreach ($list as $c) {
-            if (!preg_match('/^(-?\d{1,20}|@[A-Za-z][A-Za-z0-9_]{3,31})$/', $c)) {
-                $error = 'Telegram: "' . $c . '" is not a chat ID (a number like 12345 or -100..., or @channelname).';
+        if ($s['telegram']['chat1'] === '') { $error = 'Telegram: enter the chat ID.'; return null; }
+        foreach (array('chat1', 'chat2') as $k) {
+            $c = $s['telegram'][$k];
+            if ($c !== '' && !preg_match('/^(-?\d{1,20}|@[A-Za-z][A-Za-z0-9_]{3,31})$/', $c)) {
+                $error = 'Telegram: "' . $c . '" is not a chat ID (a number like 12345678 or -100..., or @channelname).';
                 return null;
             }
         }
+        if ($s['telegram']['chat2'] === $s['telegram']['chat1']) $s['telegram']['chat2'] = '';
     }
 
     $c = isset($in['custom']) && is_array($in['custom']) ? $in['custom'] : array();
-    foreach (array('preset', 'method', 'url', 'type', 'body', 'headers') as $k) {
-        if (isset($c[$k])) $s['custom'][$k] = str_replace(array("\r", "\0"), '', (string)$c[$k]);
-    }
+    foreach (array('url', 'args1', 'args2', 'space') as $k) $s['custom'][$k] = isset($c[$k]) ? (string)$c[$k] : '';
     $s['custom']['url'] = trim($s['custom']['url']);
-    if (!in_array($s['custom']['method'], array('GET', 'POST', 'PUT'), true)) $s['custom']['method'] = 'POST';
-    if (!in_array($s['custom']['type'], array('text', 'json', 'form'), true)) $s['custom']['type'] = 'text';
     if ($mode === 'custom') {
-        if (!preg_match('#^https?://[^\s/]+\S*$#i', $s['custom']['url']) || strlen($s['custom']['url']) > 2000) {
-            $error = 'Custom: the URL must start with http:// or https:// (no spaces).';
+        if (!preg_match('#^https?://[^\s"<>]+$#i', $s['custom']['url']) || strlen($s['custom']['url']) > 480) {
+            $error = 'Custom: the URL must start with http:// or https://, without spaces (up to 480 characters).';
             return null;
         }
-        if (strlen($s['custom']['body']) > 4000 || strlen($s['custom']['headers']) > 4000) {
-            $error = 'Custom: body and headers can have up to 4000 characters each.';
-            return null;
-        }
-        foreach (explode("\n", $s['custom']['headers']) as $h) {
-            if (trim($h) === '') continue;
-            if (!preg_match('/^[A-Za-z0-9-]{1,64}:\s*\S/', $h)) {
-                $error = 'Custom: each header line looks like  Name: value  ("' . substr($h, 0, 40) . '").';
+        foreach (array('args1' => 'Parameters', 'args2' => 'Parameters for a second recipient') as $k => $label) {
+            $v = $s['custom'][$k];
+            if (preg_match('/[\x00-\x1f\x7f]/', $v) || strlen($v) > 400) {
+                $error = 'Custom: ' . $label . ' - one line of up to 400 characters.';
                 return null;
             }
         }
+        if ($s['custom']['args1'] === '') { $error = 'Custom: enter the parameters (what comes before the alert text).'; return null; }
+        if (!in_array($s['custom']['space'], array('%20', '+', ' '), true)) { $error = 'Custom: choose how spaces are sent.'; return null; }
     }
     return $s;
 }
 
-function cn_sh($s)
+// The request WD's send_sms makes for these settings: url, the url_arg of each recipient, the space character.
+function cn_request($s)
 {
-    return "'" . str_replace("'", "'\\''", (string)$s) . "'";
+    if ($s['mode'] === 'telegram') {
+        $t = $s['telegram'];
+        $args = array(cn_tg_args($t['chat1'], $t['silent']));
+        if ($t['chat2'] !== '') $args[] = cn_tg_args($t['chat2'], $t['silent']);
+        return array('url' => 'https://api.telegram.org/bot' . $t['token'] . '/sendMessage', 'args' => $args, 'space' => '%20');
+    }
+    $c = $s['custom'];
+    $args = array($c['args1']);
+    if ($c['args2'] !== '') $args[] = $c['args2'];
+    return array('url' => $c['url'], 'args' => $args, 'space' => $c['space']);
 }
 
-// notify.conf for cn-send.sh (sourced by sh)
-function cn_conf_text($s)
+// The station item, laid out like the dashboard writes it (the dashboard's form needs these elements).
+function cn_item_xml($s)
 {
-    $l = array(
-        '# written by the Custom Notification page - edit there',
-        'mode=' . cn_sh($s['mode']),
-        'format=' . cn_sh($s['format']),
-        'tg_token=' . cn_sh($s['telegram']['token']),
-        'tg_chats=' . cn_sh($s['telegram']['chats']),
-        'tg_silent=' . cn_sh($s['telegram']['silent'] ? 'yes' : 'no'),
-        'cu_method=' . cn_sh($s['custom']['method']),
-        'cu_url=' . cn_sh($s['custom']['url']),
-        'cu_type=' . cn_sh($s['custom']['type']),
-        'cu_body=' . cn_sh($s['custom']['body']),
-        'cu_headers=' . cn_sh($s['custom']['headers']),
-    );
-    return implode("\n", $l) . "\n";
+    $r = cn_request($s);
+    if ($s['mode'] === 'telegram') {
+        $name = CN_TG_ITEM; $p1 = $s['telegram']['chat1']; $p2 = $s['telegram']['chat2']; $parg = 'chat_id'; $targ = 'text';
+    } else {
+        $name = CN_CU_ITEM; $p1 = ''; $p2 = ''; $parg = ''; $targ = '';
+    }
+    return '    <item item_name="' . cn_xe($name) . "\">\n"
+        . '      <url>' . cn_xe($r['url']) . "</url>\n"
+        . '      <special_char>' . cn_xe($r['space']) . "</special_char>\n"
+        . "      <country_code1></country_code1>\n"
+        . '      <phone_number1 arg_name="' . cn_xe($parg) . '">' . cn_xe($p1) . "</phone_number1>\n"
+        . "      <country_code2></country_code2>\n"
+        . '      <phone_number2 arg_name="' . cn_xe($parg) . '">' . cn_xe($p2) . "</phone_number2>\n"
+        . '      <text arg_name="' . cn_xe($targ) . "\"></text>\n"
+        . "      <username></username>\n"
+        . "      <password></password>\n"
+        . "      <other1></other1>\n"
+        . "    </item>\n";
 }
 
-function cn_save($s, &$error)
+function cn_xml_template()
+{
+    return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<smsinfo>\n  <common>\n    <sms_enable>0</sms_enable>\n"
+        . "    <using_station></using_station>\n    <url_arg1></url_arg1>\n    <url_arg2></url_arg2>\n"
+        . "    <proxy_enable>0</proxy_enable>\n    <proxy_url></proxy_url>\n  </common>\n  <station>\n  </station>\n</smsinfo>\n";
+}
+
+// Sets values in <common> (other entries untouched) and, when $item_xml is given, replaces <station>.
+function cn_xml_apply($text, $common, $item_xml)
+{
+    if (!preg_match('#<common\s*>.*?</common\s*>#s', $text, $m, PREG_OFFSET_CAPTURE)) {
+        if (!preg_match('#<smsinfo[^>]*>#', $text, $r, PREG_OFFSET_CAPTURE)) return null;
+        $at = $r[0][1] + strlen($r[0][0]);
+        $text = substr($text, 0, $at) . "\n  <common>\n  </common>" . substr($text, $at);
+        preg_match('#<common\s*>.*?</common\s*>#s', $text, $m, PREG_OFFSET_CAPTURE);
+    }
+    $block = $m[0][0];
+    foreach ($common as $tag => $val) {
+        $new = '<' . $tag . '>' . cn_xe($val) . '</' . $tag . '>';
+        $re = '#<' . $tag . '\s*/>|<' . $tag . '\s*>.*?</' . $tag . '\s*>#s';
+        if (preg_match($re, $block)) {
+            $block = preg_replace_callback($re, function () use ($new) { return $new; }, $block, 1);
+        } else {
+            $block = preg_replace('#(\s*)</common\s*>$#', "\n    " . $new . '$1</common>', $block);
+        }
+    }
+    $text = substr($text, 0, $m[0][1]) . $block . substr($text, $m[0][1] + strlen($m[0][0]));
+    if ($item_xml !== null) {
+        $station = "<station>\n" . $item_xml . '  </station>';
+        if (preg_match('#<station\s*/>|<station\s*>.*?</station\s*>#s', $text)) {
+            $text = preg_replace_callback('#<station\s*/>|<station\s*>.*?</station\s*>#s', function () use ($station) { return $station; }, $text, 1);
+        } else {
+            $text = preg_replace('#</common\s*>#', "</common>\n  " . $station, $text, 1);
+        }
+    }
+    return $text;
+}
+
+// The files to write: /etc/sms_conf.xml (used by send_sms) and the copy kept across restarts.
+function cn_targets()
+{
+    $p = cn_paths();
+    $t = array();
+    foreach (array($p['etc'], $p['config']) as $f) {
+        if (!file_exists($f) && !is_dir(dirname($f))) continue;
+        $real = file_exists($f) ? realpath($f) : $f;
+        if ($real !== false && !in_array($real, $t, true)) $t[] = $real;
+    }
+    return $t;
+}
+
+function cn_describe($s)
+{
+    if ($s['mode'] === 'telegram') {
+        $n = $s['telegram']['chat2'] !== '' ? 2 : 1;
+        $d = 'Telegram, ' . $n . ' chat' . ($n > 1 ? 's' : '') . ($s['telegram']['silent'] ? ', silent' : '');
+    } elseif ($s['mode'] === 'custom') {
+        $d = 'custom service ' . (preg_match('#^https?://([^/:?\s]+)#', $s['custom']['url'], $h) ? $h[1] : '');
+    } else {
+        $d = 'the SMS provider';
+    }
+    return $d . ', alerts ' . ($s['enabled'] ? 'on' : 'off');
+}
+
+// Saves the settings into sms_conf.xml. Returns true; or false with $error.
+function cn_save($s, $user, &$error, &$message)
 {
     $p = cn_paths();
     $error = '';
-    if (!is_dir($p['data']) && !@mkdir($p['data'], 0700, true)) { $error = 'Cannot create ' . $p['data']; return false; }
-    @chmod($p['data'], 0700);   // holds the bot token
-    if (!cn_write_file($p['settings'], json_encode($s, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n", 0600)
-        || !cn_write_file($p['conf'], cn_conf_text($s), 0600)) {
-        $error = 'Cannot write the settings in ' . $p['data'];
+    $message = '';
+    $text = @file_get_contents($p['etc']);
+    if ($text === false) $text = cn_xml_template();
+    $now = cn_state();
+    $enable = $s['enabled'] ? '1' : '0';
+
+    if ($s['mode'] === 'sms') {
+        $before = @file_get_contents($p['backup']);
+        if ($now['settings']['mode'] === 'sms') {
+            $new = cn_xml_apply($text, array('sms_enable' => $enable), null);    // only the on/off switch
+        } elseif ($before === false) {
+            $error = 'There are no SMS provider settings to go back to. Set up the provider under Settings > Notifications > SMS in the dashboard.';
+            return false;
+        } else {
+            $new = cn_xml_apply($before, array('sms_enable' => $enable), null);
+        }
+    } else {
+        // keep the SMS provider's settings the first time they are replaced
+        if ($now['settings']['mode'] === 'sms' && $now['provider'] !== '') {
+            if (!is_dir($p['data']) && !@mkdir($p['data'], 0700, true)) { $error = 'Cannot create ' . $p['data']; return false; }
+            @chmod($p['data'], 0700);
+            if (!cn_write_file($p['backup'], $text, 0600)) { $error = 'Cannot keep a copy of the SMS settings in ' . $p['data']; return false; }
+            cn_log('kept a copy of the "' . $now['provider'] . '" SMS settings');
+        }
+        $r = cn_request($s);
+        $new = cn_xml_apply($text, array(
+            'sms_enable' => $enable,
+            'using_station' => $s['mode'] === 'telegram' ? CN_TG_ITEM : CN_CU_ITEM,
+            'url_arg1' => $r['args'][0],
+            'url_arg2' => isset($r['args'][1]) ? $r['args'][1] : '',
+        ), cn_item_xml($s));
+    }
+    if ($new === null || !cn_xml_wellformed($new)) { $error = 'The SMS settings file on the NAS has an unexpected layout - nothing was changed.'; return false; }
+    $chk = cn_xml_parse($new);
+    if ($s['mode'] !== 'sms' && ($chk['item'] === null || cn_field($chk['item'], 'url') !== cn_request($s)['url'])) {
+        $error = 'The SMS settings file on the NAS has an unexpected layout - nothing was changed.';
         return false;
     }
+    $written = array();
+    foreach (cn_targets() as $f) {
+        if (!cn_write_file($f, $new)) {
+            $error = 'Could not write ' . $f . ($written ? ' (' . implode(', ', $written) . ' was written)' : '') . '.';
+            return false;
+        }
+        $written[] = $f;
+    }
+    $after = cn_state();
+    cn_log(($user !== '' ? $user . ': ' : '') . 'saved ' . cn_describe($after['settings']));
+    $how = array('sms' => 'by the SMS provider' . ($after['provider'] !== '' ? ' (' . $after['provider'] . ')' : ''),
+        'telegram' => 'to Telegram', 'custom' => 'to your custom service');
+    $message = 'Saved. NAS alerts are sent ' . $how[$after['settings']['mode']] . '.'
+        . ($s['enabled'] ? '' : ' Alerts are switched off, so nothing is sent until you tick "Send alerts".');
     return true;
 }
 
 // ---------------------------------------------------------------------------------------------
-// Running the scripts
+// Sending tests
+
+function cn_netbios()
+{
+    $t = cn_test_env('CN_NETBIOS');
+    if ($t !== false) return $t;
+    $h = gethostname();
+    return $h ? $h : 'MyCloud';
+}
+
+// The alert text as WD's send_sms sends it: '<message>\nYour <NAS name>', each run of spaces -> $space.
+function cn_wd_text($message, $space)
+{
+    $s = $message . "\nYour " . cn_netbios();
+    if ($space !== '' && strpos($s, ' ') !== false) $s = implode($space, preg_split('/ +/', $s, -1, PREG_SPLIT_NO_EMPTY));
+    return $s;
+}
 
 function cn_env()
 {
     $e = array('PATH' => '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', 'LANG' => 'C.UTF-8', 'HOME' => '/tmp');
-    foreach (array('CN_DATA', 'CN_ROOT', 'CN_TELEGRAM_API') as $k) {
-        if (cn_test_env($k) !== false) $e[$k] = cn_test_env($k);
-    }
     if (cn_test_env('CN_PATH') !== false) $e['PATH'] = cn_test_env('CN_PATH');
     return $e;
 }
@@ -269,41 +526,80 @@ function cn_run($args, &$out, $timeout = 60)
     return proc_close($proc);
 }
 
-function cn_log_tail($n)
+function cn_api_url($url)
 {
-    return implode("\n", array_slice(cn_lines(cn_paths()['log']), -$n));
+    $t = cn_test_env('CN_TELEGRAM_API');
+    if ($t !== false && strpos($url, 'https://api.telegram.org/') === 0) return rtrim($t, '/') . substr($url, 24);
+    return $url;
 }
 
-// Sends a test with the settings given (not saved). Returns true when sent; $line = what the log says.
-function cn_test($s, &$line)
+// curl with its URL in a private config file, so a token in the URL is not shown in the process list.
+// $body null = GET. Returns the HTTP code (0 = no connection); reply in $reply, curl's error in $err.
+function cn_http($url, $body, &$reply, &$err)
 {
     $p = cn_paths();
+    $reply = '';
+    $err = '';
     if (!is_dir($p['run'])) @mkdir($p['run'], 0700, true);
-    $tmp = $p['run'] . '/test.conf';
-    cn_write_file($tmp, cn_conf_text($s), 0600);
-    $before = count(cn_lines($p['log']));
+    $id = $p['run'] . '/req' . getmypid() . '_' . mt_rand();
+    $q = function ($v) { return '"' . str_replace(array('\\', '"'), array('\\\\', '\\"'), $v) . '"'; };
+    $conf = 'url = ' . $q(cn_api_url($url)) . "\n";
+    if ($body !== null) {
+        cn_write_file($id . '.body', $body, 0600);
+        $conf .= 'data-binary = ' . $q('@' . $id . '.body') . "\n";    // a form POST, like send_sms
+    }
+    cn_write_file($id . '.conf', $conf, 0600);
     $out = '';
-    $rc = cn_run(array('sh', $p['app'] . '/bin/cn-send.sh', '--conf', $tmp, '--test', '-m', 'This is a test from ' . CN_NAME . '.'), $out);
-    @unlink($tmp);
-    $new = array_slice(cn_lines($p['log']), $before);
-    $line = $new ? implode("\n", $new) : trim($out);
-    return $rc === 0;
+    $rc = cn_run(array('curl', '-sS', '-m', '25', '-K', $id . '.conf', '-o', $id . '.reply', '-w', '%{http_code}'), $out, 40);
+    $reply = (string)@file_get_contents($id . '.reply');
+    foreach (array('.conf', '.body', '.reply') as $x) @unlink($id . $x);
+    $code = preg_match('/(\d{3})\s*$/', $out, $m) ? (int)$m[1] : 0;
+    if ($rc !== 0) $err = trim(preg_replace('/\d{3}\s*$/', '', $out));
+    return $rc === 0 ? $code : 0;
 }
 
-// Sends an alert exactly the way the NAS does (mail_daemon -> send_sms --using_station), with the saved settings.
-function cn_simulate(&$line)
+// Sends a test message with the settings given (not saved), the way send_sms would, and checks the reply.
+// Returns true when every recipient got it; one line per recipient in $lines.
+function cn_test($s, &$lines)
 {
-    $p = cn_paths();
-    $root = cn_test_env('CN_ROOT');
-    $before = count(cn_lines($p['log']));
-    @unlink(($root !== false ? $root : '') . '/tmp/sms_connect_success');
-    @unlink(($root !== false ? $root : '') . '/tmp/sms_connect_fail');
+    $lines = array();
+    $r = cn_request($s);
+    $text = cn_wd_text('This is a test from ' . CN_NAME . '.', $r['space']);
+    $all = true;
+    foreach ($r['args'] as $i => $args) {
+        $who = $s['mode'] === 'telegram' ? 'Chat ' . ($i ? $s['telegram']['chat2'] : $s['telegram']['chat1']) : 'Recipient ' . ($i + 1);
+        $reply = '';
+        $err = '';
+        $code = cn_http($r['url'], $args . $text, $reply, $err);
+        $j = json_decode($reply, true);
+        $ok = $code >= 200 && $code < 300 && ($s['mode'] !== 'telegram' || (is_array($j) && !empty($j['ok'])));
+        if ($ok) {
+            $lines[] = $who . ': sent (HTTP ' . $code . ').';
+        } else {
+            $all = false;
+            if ($code === 0) $why = 'no connection - ' . ($err !== '' ? $err : 'curl failed');
+            elseif (is_array($j) && isset($j['description'])) $why = 'HTTP ' . $code . ': ' . $j['description'];
+            else $why = 'HTTP ' . $code . ($reply !== '' ? ': ' . substr(preg_replace('/\s+/', ' ', strip_tags($reply)), 0, 160) : '');
+            $lines[] = $who . ': not sent - ' . str_replace($s['telegram']['token'] !== '' ? $s['telegram']['token'] : "\0", '***', $why);
+        }
+    }
+    cn_log('test ' . cn_describe($s) . ': ' . ($all ? 'sent' : 'failed'));
+    return $all;
+}
+
+// Runs WD's own sender with the saved settings, exactly as for an alert (send_sms --using_station -t).
+function cn_nas_test(&$message)
+{
+    $st = cn_state();
+    if (!$st['file']) { $message = 'There are no SMS settings on the NAS yet - save first.'; return false; }
+    if (!$st['settings']['enabled']) { $message = 'Alerts are switched off ("Send alerts" is not ticked and saved), so the NAS sends nothing.'; return false; }
     $out = '';
-    $cmd = 'send_sms --using_station -m "Test alert from ' . CN_NAME . ' (simulated NAS alert)."';
-    $rc = cn_run(array('sh', '-c', $cmd), $out, 90);
-    $new = array_slice(cn_lines($p['log']), $before);
-    $line = $new ? implode("\n", $new) : trim(preg_replace('/\s+/', ' ', $out));
-    return $rc === 0;
+    $rc = cn_run(array('sh', '-c', 'send_sms --using_station -t'), $out, 60);
+    cn_log('NAS test (send_sms --using_station -t) with ' . cn_describe($st['settings']) . ($rc === 0 ? '' : ': exit code ' . $rc));
+    if ($rc === 127 || stripos($out, 'not found') !== false) { $message = 'send_sms was not found on the NAS.'; return false; }
+    $message = 'The NAS\'s own sender sent its test message ("This is a SMS test.") with the saved settings. '
+        . 'It does not report whether it arrived - check ' . ($st['settings']['mode'] === 'telegram' ? 'Telegram' : 'the recipient') . '.';
+    return true;
 }
 
 // Chats the bot has seen (Telegram getUpdates): id, type, name
@@ -311,13 +607,13 @@ function cn_tg_chats($token, &$error)
 {
     $error = '';
     if (!preg_match('/^\d{5,20}:[A-Za-z0-9_-]{20,100}$/', $token)) { $error = 'Enter the bot token first.'; return null; }
-    $api = cn_test_env('CN_TELEGRAM_API') !== false ? cn_test_env('CN_TELEGRAM_API') : 'https://api.telegram.org';
-    $out = '';
-    $rc = cn_run(array('curl', '-sS', '-m', '20', $api . '/bot' . $token . '/getUpdates'), $out, 30);
-    $j = json_decode($out, true);
-    if ($rc !== 0 || !is_array($j)) { $error = 'Telegram did not answer: ' . substr(trim($out), 0, 200); return null; }
+    $reply = '';
+    $err = '';
+    $code = cn_http('https://api.telegram.org/bot' . $token . '/getUpdates', null, $reply, $err);
+    $j = json_decode($reply, true);
+    if ($code === 0 || !is_array($j)) { $error = 'Telegram did not answer' . ($err !== '' ? ': ' . str_replace($token, '***', $err) : '.'); return null; }
     if (empty($j['ok'])) {
-        $error = 'Telegram: ' . (isset($j['description']) ? $j['description'] : 'error') . (isset($j['error_code']) && $j['error_code'] == 401 ? ' (wrong token)' : '');
+        $error = 'Telegram: ' . (isset($j['description']) ? $j['description'] : 'error') . ($code === 401 ? ' (wrong token)' : '');
         return null;
     }
     $chats = array();
@@ -333,43 +629,19 @@ function cn_tg_chats($token, &$error)
     return array_values($chats);
 }
 
-// ---------------------------------------------------------------------------------------------
-// The NAS's own SMS settings and the send_sms takeover
-
-function cn_wd_sms()
-{
-    $p = cn_paths();
-    $r = array('enabled' => null, 'station' => '', 'host' => '');
-    $x = @file_get_contents($p['smsconf']);
-    if ($x === false) return $r;
-    if (preg_match('#<sms_enable>\s*(\d)\s*</sms_enable>#', $x, $m)) $r['enabled'] = $m[1] === '1';
-    if (preg_match('#<using_station>([^<]*)</using_station>#', $x, $m)) $r['station'] = html_entity_decode($m[1], ENT_QUOTES | ENT_XML1, 'UTF-8');
-    if (preg_match('#<url>\s*https?://([^/<\s]+)#', $x, $m)) $r['host'] = $m[1];   // only the host: the URL may hold secrets
-    return $r;
-}
-
-function cn_hook_status()
-{
-    $out = '';
-    cn_run(array('sh', cn_paths()['app'] . '/bin/cn-hook.sh', 'status'), $out, 10);
-    return trim($out) === 'installed';
-}
-
-function cn_hostname()
-{
-    $h = gethostname();
-    return $h ? $h : 'NAS';
-}
-
 function cn_status()
 {
-    $s = cn_settings();
-    return array(
-        'settings' => $s,
-        'hook' => cn_hook_status(),
-        'wd_sms' => cn_wd_sms(),
-        'host' => cn_hostname(),
-        'log' => cn_log_tail(80),
-        'version' => CN_VERSION,
-    );
+    $p = cn_paths();
+    $st = cn_state();
+    $b = @file_get_contents($p['backup']);
+    $backup = null;
+    if ($b !== false) {
+        $x = cn_xml_parse($b);
+        $backup = array('provider' => $x['item'] !== null ? $x['item']['name'] : '', 'date' => date('Y-m-d H:i', filemtime($p['backup'])));
+    }
+    $st['backup'] = $backup;
+    $st['host'] = cn_netbios();
+    $st['log'] = cn_log_tail(60);
+    $st['version'] = CN_VERSION;
+    return $st;
 }
