@@ -4,7 +4,23 @@
 // Upload pieces: api.php?action=upload_chunk&id=..&offset=..[&as=..], the piece as the form field "chunk"
 // (multipart/form-data, like any browser upload) or as the raw request body.
 // "as": an administrator working as another user, with that user's rights.
+// A PHP error becomes an answer the page can show (instead of an empty "500" page)
+ini_set('display_errors', '0');
+register_shutdown_function(function () {
+    $e = error_get_last();
+    if (!$e || !in_array($e['type'], array(E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR, E_RECOVERABLE_ERROR), true)) return;
+    if (!headers_sent()) { http_response_code(200); header('Content-Type: application/json; charset=utf-8'); }
+    echo json_encode(array('ok' => false, 'error' => 'PHP error on the NAS: ' . $e['message'] . ' (' . basename($e['file']) . ', line ' . $e['line'] . ')'),
+        JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
+});
 require __DIR__ . '/lib.php';
+// PHP may still have older copies of these files in its cache right after an update: then drop them
+if (!defined('FB_BUILD') || FB_BUILD !== 5) {
+    if (function_exists('opcache_invalidate')) foreach (glob(__DIR__ . '/*.php') ?: array() as $f) @opcache_invalidate($f, true);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(array('ok' => false, 'error' => 'The File Browser was just updated. Please reload the page.'));
+    exit;
+}
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -72,7 +88,8 @@ if ($action === 'whoami') {
     }
     fb_reply(array('ok' => true, 'user' => $user, 'real' => $real, 'admin' => fb_user_is_admin($user), 'realAdmin' => $realAdmin,
         'how' => $how, 'version' => FB_VERSION, 'settings' => fb_settings($real), 'locations' => $locs, 'users' => $users,
-        'owners' => fb_user_is_admin($user) ? fb_owner_choices() : array(), 'maxPiece' => fb_max_piece()));
+        'owners' => fb_user_is_admin($user) ? fb_owner_choices() : array(), 'host' => (string)gethostname(), 'wget' => fb_wget_info(), 'maxPiece' => fb_max_piece(),
+        'missing' => $realAdmin ? fb_missing_functions() : array()));
 }
 
 if ($real === '') fb_fail('Your sign-in has expired. Please sign in again.', 401);
@@ -106,6 +123,31 @@ switch ($action) {
         $r = fb_read_text($user, $s('loc'), $s('path'), $s('name'), $max, $error);
         if ($r === null) fb_fail($error);
         fb_reply(array('ok' => true, 'file' => $r));
+
+    case 'tar_size':
+        $r = fb_tar_size($user, $s('loc'), $s('path'), isset($in['names']) && is_array($in['names']) ? $in['names'] : array(), $error);
+        if ($r === null) fb_fail($error);
+        fb_reply(array('ok' => true) + $r);
+
+    case 'wget':
+        $r = fb_wget_start($user, $in, $error);
+        if ($r === null) fb_fail($error);
+        fb_reply(array('ok' => true, 'id' => $r['id']));
+
+    case 'search_start':
+        $r = fb_search_start($user, $in, $error);
+        if ($r === null) fb_fail($error);
+        fb_reply(array('ok' => true, 'id' => $r['id']));
+
+    case 'search_status':
+        $r = fb_search_status($user, $s('id'), isset($in['from']) ? (int)$in['from'] : 0, $error);
+        if ($r === null) fb_fail($error);
+        fb_reply(array('ok' => true) + $r);
+
+    case 'read_bytes':
+        $r = fb_read_bytes($user, $s('loc'), $s('path'), $s('name'), isset($in['offset']) ? $in['offset'] : 0, isset($in['length']) ? $in['length'] : 65536, $error);
+        if ($r === null) fb_fail($error);
+        fb_reply(array('ok' => true, 'bytes' => $r));
 
     case 'save_text':
         $t = fb_save_text($user, $s('loc'), $s('path'), $s('name'), isset($in['text']) && is_string($in['text']) ? $in['text'] : null,
@@ -156,7 +198,7 @@ switch ($action) {
 
     case 'upload_chunk':
         $id = isset($_GET['id']) ? (string)$_GET['id'] : '';
-        $off = isset($_GET['offset']) && ctype_digit((string)$_GET['offset']) ? (int)$_GET['offset'] : -1;
+        $off = isset($_GET['offset']) && preg_match('/^[0-9]{1,18}$/', (string)$_GET['offset']) ? (int)$_GET['offset'] : -1;
         if (isset($_FILES['chunk'])) {
             $f = $_FILES['chunk'];
             if (!isset($f['error']) || $f['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($f['tmp_name'])) {

@@ -21,6 +21,8 @@ check() { if eval "$2"; then echo "  ok    $1"; else echo "  FAIL  $1"; FAILS=$(
 
 cleanup() {
     [ -n "${WWW:-}" ] && kill "$WWW" 2>/dev/null
+    [ -n "${WEB2:-}" ] && kill "$WEB2" 2>/dev/null
+    rm -rf /tmp/fb-web
     [ -x "$APP/clean.sh" ] && sh "$APP/clean.sh"
     rm -rf "$APP" "$DATA" "$S" "$V/FbtShare" "$V/FbtPublic" /var/www/fb-dash.html /tmp/fb-up.bin /tmp/fb-dl /srv/fbt-root
     [ -f /tmp/fb-smb.conf.bak ] && mv /tmp/fb-smb.conf.bak /etc/samba/smb.conf
@@ -72,6 +74,7 @@ head -c 200000 /dev/urandom > "$V/FbtShare/Docs/photo.jpg"
 printf '#!/bin/sh\necho hi\n' > "$V/FbtShare/Docs/run.sh"
 echo "tool" > "$V/FbtShare/Docs/tool"
 echo "zip" > "$V/FbtShare/Docs/archive.zip"
+head -c 100000 /dev/urandom > "$V/FbtShare/Docs/blob.dat"; printf 'HELLO-STRING-INSIDE' >> "$V/FbtShare/Docs/blob.dat"
 mkdir -p /srv/fbt-root && echo "a=1" > /srv/fbt-root/app.conf && chmod 600 /srv/fbt-root/app.conf
 echo "thumb" > "$V/FbtShare/.wdmc/x"
 echo "pub" > "$V/FbtPublic/public.txt"
@@ -84,7 +87,16 @@ check "installed into Nas_Prog" '[ -f "$APP/web/lib.php" ] && [ ! -e /tmp/fb-pkg
 sh "$APP/init.sh" "$APP"
 check "page linked" '[ "$(readlink /var/www/apps/filebrowser)" = "$APP/web" ]'
 
-php -d session.save_path="$S" -d upload_max_filesize=0 -d post_max_size=0 -S "127.0.0.1:$PORT" -t /var/www > /tmp/fb-www.log 2>&1 & WWW=$!
+# a second web server: what wget downloads (one that sends slowly, to cancel)
+mkdir -p /tmp/fb-web && head -c 2500000 /dev/urandom > /tmp/fb-web/big.bin
+cat > /tmp/fb-web/slow.php <<'PHPEOF'
+<?php
+header('Content-Type: application/octet-stream');
+header('Content-Length: 6000000');
+for ($i = 0; $i < 60; $i++) { echo str_repeat('x', 100000); flush(); usleep(250000); }
+PHPEOF
+php -S 127.0.0.1:8096 -t /tmp/fb-web > /dev/null 2>&1 & WEB2=$!
+php -d session.save_path="$S" -d upload_max_filesize=0 -d post_max_size=0 -d disable_functions=fnmatch,ctype_digit -S "127.0.0.1:$PORT" -t /var/www > /tmp/fb-www.log 2>&1 & WWW=$!
 sleep 1
 B="http://127.0.0.1:$PORT"
 J=/tmp/fb-cookies
@@ -121,24 +133,36 @@ check "fbtuser: .. refused" 'api $J.user "{\"action\":\"list\",\"loc\":\"s:FbtSh
 check "fbtuser: hidden .wdmc not listed" '! api $J.user "{\"action\":\"list\",\"loc\":\"s:FbtShare\",\"path\":\"\"}" | grep -q wdmc'
 check "fbtuser: volume refused" 'api $J.user "{\"action\":\"list\",\"loc\":\"v:HD_a2\",\"path\":\"\"}" | grep -q "not available"'
 check "download with resume (Range)" '[ "$(curl -s -b $J.user -H "Range: bytes=6-9" "$B/apps/filebrowser/dl.php?loc=s:FbtShare&path=&name=readme.txt")" = "from" ]'
+check "several as a tar: the exact size is sent first (the browser shows progress)" 'curl -s -b $J.user -D /tmp/fb-h -o /tmp/fb-t.tar "$B/apps/filebrowser/dl.php?loc=s:FbtShare&path=&names[]=Docs&names[]=readme.txt" && [ "$(sed -n "s/^Content-Length: *\([0-9]*\).*/\1/Ip" /tmp/fb-h)" = "$(stat -c %s /tmp/fb-t.tar)" ] && tar -tf /tmp/fb-t.tar | grep -q Docs/notes.txt'
 check "inline text is text/plain, nosniff" 'curl -s -b $J.user -D - -o /dev/null "$B/apps/filebrowser/dl.php?loc=s:FbtShare&path=&name=readme.txt&inline=1" | grep -qi "content-type: text/plain"'
 check "an .html file is never shown as a page" 'echo "<script>x</script>" > "$V/FbtPublic/a.html"; curl -s -b $J.user -D - -o /dev/null "$B/apps/filebrowser/dl.php?loc=s:FbtPublic&path=&name=a.html&inline=1" | grep -qi "content-type: text/plain"'
 check "users cannot work as someone else" 'api $J.user "{\"action\":\"whoami\",\"as\":\"fbtadmin\"}" | grep -q "Only administrators"'
 check "upload pieces as a form (multipart)" 'id=$(api $J.user "{\"action\":\"upload_start\",\"loc\":\"s:FbtPublic\",\"path\":\"\",\"name\":\"form.txt\",\"size\":5}" | jq_ "d[\"upload\"][\"id\"]"); printf hello > /tmp/fb-piece; curl -s -b $J.user -H "X-FileBrowser: 1" -F "chunk=@/tmp/fb-piece" "$B/apps/filebrowser/api.php?action=upload_chunk&id=$id&offset=0" | grep -q "\"have\":5" && api $J.user "{\"action\":\"upload_finish\",\"id\":\"$id\"}" | grep -q ok && [ "$(cat "$V/FbtPublic/form.txt")" = hello ]'
 check "file info for users: no changes" 'api $J.user "{\"action\":\"info\",\"loc\":\"s:FbtShare\",\"path\":\"\",\"name\":\"readme.txt\"}" | jq_ "(d[\"info\"][\"size\"], d[\"info\"][\"canChange\"])" | grep -qx "(21, False)" && api $J.user "{\"action\":\"chattr\",\"loc\":\"s:FbtShare\",\"path\":\"\",\"name\":\"readme.txt\",\"mode\":\"0600\"}" | grep -q "Only administrators"'
+mkdir -p /var/www/fbt-x && cp "$APP"/web/*.php /var/www/fbt-x/
+sed -i "s/^define('FB_BUILD', [0-9]*);/define('FB_BUILD', 2);/" /var/www/fbt-x/lib.php
+check "older lib.php still cached after an update: says reload" 'curl -s -b $J.admin -H "X-FileBrowser: 1" -H "Origin: $B" -d "{\"action\":\"whoami\"}" "$B/fbt-x/api.php" | grep -q "just updated"'
+cp "$APP"/web/lib.php /var/www/fbt-x/lib.php && echo "nosuch_function();" >> /var/www/fbt-x/lib.php
+check "a PHP error is answered as text the page can show" 'curl -s -b $J.admin -H "X-FileBrowser: 1" -H "Origin: $B" -d "{\"action\":\"whoami\"}" "$B/fbt-x/api.php" | grep -q "PHP error on the NAS: Uncaught Error: Call to undefined function nosuch_function()"'
+rm -rf /var/www/fbt-x
 check "signed out: refused again" 'api $J.deny "{\"action\":\"signout\"}" >/dev/null; api $J.deny "{\"action\":\"whoami\"}" | jq_ "d[\"user\"]" | grep -qx ""'
 
 if [ -n "${PW:-}" ] && [ -d "$PW/node_modules/playwright" ]; then
     echo "the page in a browser"
     head -c 9500000 /dev/urandom > /tmp/fb-up.bin
     mkdir -p /tmp/fb-dl
-    NODE_PATH="$PW/node_modules" node "$HERE/test/ui.test.js" "$B" || FAILS=$((FAILS + 1))
+    NODE_PATH="$PW/node_modules" node "${UI_TEST:-$HERE/test/ui.test.js}" "$B" || FAILS=$((FAILS + 1))
     check "uploaded in pieces: same bytes, belongs to the chosen owner (fbtuser)" 'cmp -s /tmp/fb-up.bin "$V/FbtShare/Docs/fb-up.bin" && [ "$(stat -c %U "$V/FbtShare/Docs/fb-up.bin")" = fbtuser ] && ! ls -a "$V/FbtShare/Docs" | grep -q fb-upload'
-    check "web server refused a big piece (413): smaller pieces, same bytes" 'cmp -s /tmp/fb-up.bin "$V/FbtPublic/Music/fb-up.bin"'
+    check "web server refused a big piece (413): smaller pieces, same bytes, the new name" 'cmp -s /tmp/fb-up.bin "$V/FbtPublic/Music/renamed.bin"'
     check "rights changed with F9 (0640)" '[ "$(stat -c %a "$V/FbtShare/readme.txt")" = 640 ]'
     check "copied by the background job" 'cmp -s "$V/FbtShare/readme.txt" "$V/FbtPublic/Music/readme.txt"'
     check "downloaded file is the same" 'cmp -s /tmp/fb-dl/readme.txt "$V/FbtShare/readme.txt"'
     check "downloaded several as a tar" 'tar -tf /tmp/fb-dl/several.tar | grep -q "Docs/notes.txt"'
+    check "Ctrl+C / Ctrl+V copied notes.txt; Ctrl+X / Ctrl+V moved archive.zip" '[ -f "$V/FbtPublic/notes.txt" ] && [ -f "$V/FbtShare/Docs/notes.txt" ] && [ -f "$V/FbtPublic/archive.zip" ] && [ ! -e "$V/FbtShare/Docs/archive.zip" ]'
+    check "Dual F5 copied readme.txt to the other panel, owned by the chosen user" '[ -f "$V/FbtPublic/readme.txt" ] && [ "$(stat -c %U "$V/FbtPublic/readme.txt")" = fbtuser ] && [ "$(stat -c %U "$V/FbtPublic/readme (2).txt")" = fbtadmin ]'
+    check "tabs, favourites and Dual kept in the settings" 'grep -q "\"favs\":\[{\"loc\":\"s:FbtShare\",\"path\":\"Docs\"}" "$DATA/users/fbtadmin.json" && grep -q "\"lock\":\"newtab\"" "$DATA/users/fbtadmin.json"'
+    check "wget: downloaded into FbtPublic, owned by the chosen user (fbtuser)" 'cmp -s /tmp/fb-web/big.bin "$V/FbtPublic/big.bin" && [ "$(stat -c %U "$V/FbtPublic/big.bin")" = fbtuser ]'
+    check "wget cancelled: nothing left behind" '[ ! -e "$V/FbtPublic/slow.bin" ] && ! ls -a "$V/FbtPublic" | grep -q "fb-wget"'
     check "edited text saved" 'grep -q "edited in the browser" "$V/FbtShare/Docs/notes.txt"'
     check "settings saved per user" 'grep -q "\"owner\":false" "$DATA/users/fbtadmin.json"'
 else

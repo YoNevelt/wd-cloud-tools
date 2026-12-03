@@ -74,6 +74,11 @@ echo test | openssl bf-cbc -md sha256 -k test -out "$WORK/bf.test" 2>/dev/null &
 VERSION=$(sed -n 's/^Version:[[:space:]]*//p' "$SRC/apkg.rc" | tr -d '[:space:]')
 [ -n "$VERSION" ] || die "no Version in apkg.rc"
 grep -q "define('FB_VERSION', '$VERSION')" "$SRC/web/lib.php" || die "FB_VERSION in web/lib.php differs from apkg.rc ($VERSION)"
+BUILD=$(sed -n "s/^define('FB_BUILD', \([0-9]*\));.*/\1/p" "$SRC/web/lib.php")
+[ -n "$BUILD" ] || die "no FB_BUILD in web/lib.php"
+for f in api.php dl.php index.php; do
+    grep -q "FB_BUILD !== $BUILD)" "$SRC/web/$f" || die "web/$f expects another FB_BUILD than lib.php ($BUILD)"
+done
 CRLF=$(grep -l $'\r' "$SRC"/*.sh "$SRC/apkg.rc" "$SRC"/web/*.php 2>/dev/null || true)
 [ -z "$CRLF" ] || die "Windows line endings (CRLF) found in: $(echo "$CRLF" | tr '\n' ' ')- they would break on the NAS"
 for f in "$SRC"/web/*.php; do

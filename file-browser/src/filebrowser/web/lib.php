@@ -13,6 +13,7 @@
 // resolving links. New files and folders are given to the signed-in user, as Samba does.
 
 define('FB_VERSION', '1.00');
+define('FB_BUILD', 5);                 // the same number in api.php, dl.php and index.php: all files from one package
 define('FB_NAME', 'File Browser');
 define('FB_PKG', 'filebrowser');
 define('FB_ADMIN_GROUP', 'administrators');
@@ -211,13 +212,27 @@ function fb_act_as($real, $as, &$error)
     return $as;
 }
 
+// names with an entry in /etc/shadow: NAS users have one; system accounts such as messagebus do not
+function fb_shadow_names()
+{
+    static $c = null;
+    if ($c !== null) return $c;
+    $c = array();
+    foreach (fb_lines(fb_paths()['shadow']) as $line) {
+        $f = explode(':', $line, 2);
+        if ($f[0] !== '') $c[$f[0]] = true;
+    }
+    return $c;
+}
+
 // NAS users that can use the app (sorted), for the administrators' user list
 function fb_sign_in_users()
 {
     static $c = null;
     if ($c !== null) return $c;
     $c = array();
-    foreach (fb_passwd() as $n => $ids) if (fb_user_may_sign_in($n)) $c[] = $n;
+    $sh = fb_shadow_names();
+    foreach (fb_passwd() as $n => $ids) if (fb_user_may_sign_in($n) && isset($sh[$n])) $c[] = $n;
     natcasesort($c);
     return $c = array_values($c);
 }
@@ -427,10 +442,30 @@ function fb_veto_patterns()
     return $c;
 }
 
+// shell-style wildcards (* ? [abc] [!abc]), case-insensitive, as Samba matches "veto files".
+// Not fnmatch(): the NAS's PHP is built without it.
+function fb_wildcard($pat, $name)
+{
+    $re = '';
+    for ($i = 0, $n = strlen($pat); $i < $n; $i++) {
+        $c = $pat[$i];
+        if ($c === '*') $re .= '.*';
+        elseif ($c === '?') $re .= '.';
+        elseif ($c === '[' && $i + 2 < $n && ($j = strpos($pat, ']', $i + 2)) !== false) {
+            $set = substr($pat, $i + 1, $j - $i - 1);
+            $neg = $set !== '' && ($set[0] === '!' || $set[0] === '^');
+            if ($neg) $set = substr($set, 1);
+            $re .= '[' . ($neg ? '^' : '') . str_replace(array('\\', ']', '/'), array('\\\\', '\\]', '\\/'), $set) . ']';
+            $i = $j;
+        } else $re .= preg_quote($c, '/');
+    }
+    return (bool)@preg_match('/^' . $re . '$/is', $name);
+}
+
 function fb_is_vetoed($name)
 {
     foreach (fb_veto_patterns() as $pat) {
-        if (fnmatch($pat, $name, FNM_CASEFOLD) || strcasecmp($pat, $name) === 0) return true;
+        if (strcasecmp($pat, $name) === 0 || fb_wildcard($pat, $name)) return true;
     }
     return false;
 }
@@ -541,6 +576,14 @@ function fb_child($user, $dir, $name, $loc, &$error)
     return $p;
 }
 
+// The top of the system (Root, "/" itself) is protected even for administrators: only viewing, new folders
+// and info there - nothing in it is renamed, deleted, moved, overwritten or has its rights changed.
+define('FB_ROOT_TOP', 'The top of the system (/) is protected: here you can only view, make new folders and see info.');
+function fb_root_top($loc, $dir)
+{
+    return $loc && $loc['kind'] === 'root' && $dir === $loc['path'];
+}
+
 // permissions for something new: as Samba makes them on the data volume, the usual ones in the system (Root)
 function fb_new_mode($loc, $isDir)
 {
@@ -643,6 +686,7 @@ function fb_rename($user, $locId, $rel, $from, $to, &$error)
     $loc = null;
     $dir = fb_resolve_writable($user, $locId, $rel, $error, $loc);
     if ($dir === null) return false;
+    if (fb_root_top($loc, $dir)) { $error = FB_ROOT_TOP; return false; }
     $a = fb_child($user, $dir, $from, $loc, $error);
     if ($a === null) return false;
     $b = fb_child($user, $dir, $to, $loc, $error);
@@ -678,6 +722,75 @@ function fb_read_text($user, $locId, $rel, $name, $max, &$error)
     return array('text' => $s, 'mtime' => filemtime($p), 'size' => $size, 'writable' => $loc['access'] === 'rw');
 }
 
+// ---------------------------------------------------------------------------------------------
+// Downloads as tar: the size, as dl.php will send it (to warn before a very large one)
+
+function fb_tar_long_size($s)
+{
+    return strlen($s) > 100 ? 512 + (int)ceil((strlen($s) + 1) / 512) * 512 : 0;
+}
+
+function fb_tar_size($user, $locId, $rel, $names, &$error)
+{
+    $loc = null;
+    $dir = fb_resolve($user, $locId, $rel, $error, $loc);
+    if ($dir === null) return null;
+    $admin = fb_user_is_admin($user);
+    $r = array('size' => 1024, 'files' => 0, 'partial' => false);
+    $end = microtime(true) + 15;
+    foreach ((array)$names as $n) {
+        $p = fb_child($user, $dir, (string)$n, $loc, $error);
+        if ($p === null) return null;
+        if (!fb_tar_size_walk($p, (string)$n, $admin, $r, $end)) { $r['partial'] = true; break; }
+    }
+    return $r;
+}
+
+function fb_tar_size_walk($p, $name, $admin, &$r, $end)
+{
+    if (microtime(true) > $end) return false;
+    if (!$admin && fb_is_vetoed(basename($p))) return true;
+    $l = @lstat($p);
+    if ($l === false) return true;
+    $t = $l['mode'] & 0170000;
+    if ($t === 0120000) { $r['size'] += fb_tar_long_size($name) + fb_tar_long_size((string)@readlink($p)) + 512; return true; }
+    if ($t === 0040000) {
+        $r['size'] += fb_tar_long_size($name . '/') + 512;
+        $d = @scandir($p);
+        if ($d) foreach ($d as $e) if ($e !== '.' && $e !== '..' && !fb_tar_size_walk($p . '/' . $e, $name . '/' . $e, $admin, $r, $end)) return false;
+        return true;
+    }
+    if ($t !== 0100000) return true;
+    $r['files']++;
+    $r['size'] += fb_tar_long_size($name) + 512 + (int)ceil($l['size'] / 512) * 512;
+    return true;
+}
+
+// a piece of any file, for the hex and "text only" views (at most 256 KB at a time)
+function fb_read_bytes($user, $locId, $rel, $name, $offset, $length, &$error)
+{
+    $loc = null;
+    $dir = fb_resolve($user, $locId, $rel, $error, $loc);
+    if ($dir === null) return null;
+    $p = fb_child($user, $dir, $name, $loc, $error);
+    if ($p === null) return null;
+    if (!is_file($p)) { $error = 'Not a file.'; return null; }
+    $size = filesize($p);
+    $offset = max(0, (int)$offset);
+    $length = max(0, min(262144, (int)$length));
+    $fh = @fopen($p, 'rb');
+    if (!$fh) { $error = 'The file cannot be read.'; return null; }
+    $data = '';
+    if ($offset > 0) fseek($fh, $offset);
+    while (strlen($data) < $length && !feof($fh)) {
+        $b = fread($fh, $length - strlen($data));
+        if ($b === false || $b === '') break;
+        $data .= $b;
+    }
+    fclose($fh);
+    return array('size' => $size, 'offset' => $offset, 'data' => base64_encode($data), 'binary' => fb_is_binary(substr($data, 0, 65536)));
+}
+
 // Latin-1 text shown as UTF-8
 function utf8_encode_fallback($s)
 {
@@ -696,6 +809,7 @@ function fb_save_text($user, $locId, $rel, $name, $text, $mtime, &$error)
     if ($dir === null) return false;
     $p = fb_child($user, $dir, $name, $loc, $error);
     if ($p === null) return false;
+    if (fb_root_top($loc, $dir)) { $error = FB_ROOT_TOP; return false; }
     if (!is_string($text) || strlen($text) > FB_TEXT_EDIT_MAX) { $error = 'The text is larger than 1 MB.'; return false; }
     $exists = is_file($p);
     if ($exists) {
@@ -728,7 +842,7 @@ function fb_kind($mode)
     return isset($k[$t]) ? $k[$t] : 'unknown';
 }
 
-function fb_item($user, $locId, $rel, $name, &$error, &$loc = null)
+function fb_item($user, $locId, $rel, $name, &$error, &$loc = null, &$dir = null)
 {
     $dir = fb_resolve($user, $locId, $rel, $error, $loc);
     if ($dir === null) return null;
@@ -741,7 +855,8 @@ function fb_item($user, $locId, $rel, $name, &$error, &$loc = null)
 function fb_info($user, $locId, $rel, $name, &$error)
 {
     $loc = null;
-    $p = fb_item($user, $locId, $rel, $name, $error, $loc);
+    $dir = null;
+    $p = fb_item($user, $locId, $rel, $name, $error, $loc, $dir);
     if ($p === null) return null;
     clearstatcache();
     $l = lstat($p);
@@ -761,7 +876,7 @@ function fb_info($user, $locId, $rel, $name, &$error)
         'owner' => isset($uids[$l['uid']]) ? $uids[$l['uid']] : (string)$l['uid'],
         'group' => isset($gids[$l['gid']]) ? $gids[$l['gid']] : (string)$l['gid'],
         'mode' => $l['mode'] & 07777, 'perms' => fb_perms($l['mode']),
-        'canChange' => $admin, 'inside' => null,
+        'canChange' => $admin && !fb_root_top($loc, $dir), 'protected' => fb_root_top($loc, $dir), 'inside' => null,
     );
     if (!$isLink && $out['kind'] === 'folder') $out['inside'] = fb_count_inside($p, $admin, 4.0);
     if ($admin) {
@@ -802,8 +917,10 @@ function fb_chattr($user, $locId, $rel, $name, $mode, $owner, $group, $recursive
 {
     if (!fb_user_is_admin($user)) { $error = 'Only administrators can change rights and owners.'; return false; }
     $loc = null;
-    $p = fb_item($user, $locId, $rel, $name, $error, $loc);
+    $dir = null;
+    $p = fb_item($user, $locId, $rel, $name, $error, $loc, $dir);
     if ($p === null) return false;
+    if (fb_root_top($loc, $dir)) { $error = FB_ROOT_TOP; return false; }
     $m = null;
     if ($mode !== null && $mode !== '') {
         if (!preg_match('/^[0-7]{3,4}$/', $mode)) { $error = 'Rights are 3 or 4 digits from 0 to 7, like 0755.'; return false; }
@@ -867,6 +984,10 @@ function fb_default_settings()
         'rows' => 'normal',
         'font' => array('family' => '', 'style' => 'regular', 'size' => 13),
         'colors' => true,
+        'oneClick' => false,
+        'dual' => false,
+        'panels' => array(),
+        'favs' => array(),
         'start' => 'last',
         'dblclick' => 'view',
         'window' => 'docked',
@@ -896,7 +1017,32 @@ function fb_clean_settings($in)
     if (isset($in['widths']) && is_array($in['widths'])) {
         foreach ($in['widths'] as $k => $v) if (in_array($k, array('name', 'ext', 'size', 'date', 'owner', 'perms'), true)) $o['widths'][$k] = max(40, min(900, (int)$v));
     }
-    foreach (array('hidden', 'foldersFirst', 'colors') as $k) if (isset($in[$k])) $o[$k] = (bool)$in[$k];
+    foreach (array('hidden', 'foldersFirst', 'colors', 'oneClick', 'dual') as $k) if (isset($in[$k])) $o[$k] = (bool)$in[$k];
+    $place = function ($t) {
+        if (!is_array($t) || !isset($t['loc']) || !is_string($t['loc']) || !preg_match('/^(r:|[vs]:.{1,128})$/', $t['loc'])) return null;
+        $path = isset($t['path']) && is_string($t['path']) ? substr($t['path'], 0, 4000) : '';
+        return array('loc' => $t['loc'], 'path' => $path);
+    };
+    if (isset($in['panels']) && is_array($in['panels'])) {
+        $o['panels'] = array();
+        foreach (array_slice(array_values($in['panels']), 0, 2) as $pn) {
+            $tabs = array();
+            if (is_array($pn) && isset($pn['tabs']) && is_array($pn['tabs'])) {
+                foreach (array_slice(array_values($pn['tabs']), 0, 30) as $t) {
+                    $pl = $place($t);
+                    if ($pl === null) continue;
+                    $pl['name'] = isset($t['name']) && is_string($t['name']) ? substr($t['name'], 0, 60) : '';
+                    $pl['lock'] = isset($t['lock']) && in_array($t['lock'], array('', 'locked', 'dirs', 'newtab'), true) ? $t['lock'] : '';
+                    $tabs[] = $pl;
+                }
+            }
+            $o['panels'][] = array('tabs' => $tabs, 'tab' => is_array($pn) && isset($pn['tab']) ? max(0, min(count($tabs) - 1, (int)$pn['tab'])) : 0);
+        }
+    }
+    if (isset($in['favs']) && is_array($in['favs'])) {
+        $o['favs'] = array();
+        foreach (array_slice(array_values($in['favs']), 0, 50) as $f) { $pl = $place($f); if ($pl !== null) $o['favs'][] = $pl; }
+    }
     if (isset($in['font']) && is_array($in['font'])) {
         $f = $in['font'];
         if (isset($f['family']) && is_string($f['family']) && preg_match('/^[A-Za-z0-9 ._-]{0,60}$/', $f['family'])) $o['font']['family'] = trim($f['family']);
@@ -968,6 +1114,7 @@ function fb_upload_start($user, $locId, $rel, $name, $size, $policy, &$error, $o
     $loc = null;
     $dir = fb_resolve_writable($user, $locId, $rel, $error, $loc);
     if ($dir === null) return null;
+    if (fb_root_top($loc, $dir)) { $error = FB_ROOT_TOP; return null; }
     $target = fb_child($user, $dir, $name, $loc, $error);
     if ($target === null) return null;
     if (!is_int($size) || $size < 0) { $error = 'Bad file size.'; return null; }
@@ -1071,6 +1218,7 @@ function fb_job_start($user, $in, &$error)
     $srcDir = $op === 'copy' ? fb_resolve($user, isset($in['loc']) ? $in['loc'] : '', isset($in['path']) ? $in['path'] : '', $error, $loc)
         : fb_resolve_writable($user, isset($in['loc']) ? $in['loc'] : '', isset($in['path']) ? $in['path'] : '', $error, $loc);
     if ($srcDir === null) return null;
+    if ($op !== 'copy' && fb_root_top($loc, $srcDir)) { $error = FB_ROOT_TOP; return null; }
     $items = array();
     foreach ($names as $n) {
         $p = fb_child($user, $srcDir, $n, $loc, $error);
@@ -1085,6 +1233,7 @@ function fb_job_start($user, $in, &$error)
         $dest = fb_resolve_writable($user, isset($in['dest_loc']) ? $in['dest_loc'] : '', isset($in['dest_path']) ? $in['dest_path'] : '', $error, $dloc);
         if ($dest === null) return null;
         if (!is_dir($dest)) { $error = 'The destination is not a folder.'; return null; }
+        if (fb_root_top($dloc, $dest)) { $error = FB_ROOT_TOP; return null; }
         $keep = $dloc['kind'] === 'root';
         foreach ($items as $p) {
             $r = is_link($p) ? $p : realpath($p);
@@ -1093,12 +1242,27 @@ function fb_job_start($user, $in, &$error)
         }
     }
     $policy = isset($in['policy']) && in_array($in['policy'], array('overwrite', 'skip', 'rename'), true) ? $in['policy'] : 'skip';
+    // an administrator may choose who the copied / moved items belong to: a user, or the destination folder's owner
+    $own = null;
+    $owner = isset($in['owner']) && is_string($in['owner']) ? $in['owner'] : '';
+    if ($owner !== '' && $op !== 'delete') {
+        if (!fb_user_is_admin($user)) { $error = 'Only administrators can choose the owner.'; return null; }
+        if ($owner === ':target') {
+            $ds = @stat($dest);
+            if ($ds) $own = array($ds['uid'], $ds['gid']);
+        } else {
+            if (!in_array($owner, fb_owner_choices(), true)) { $error = 'No such user: ' . $owner; return null; }
+            $ids = fb_user_ids($owner);
+            $own = array($ids[0], $ids[1]);
+        }
+    }
+    if (!fb_can_exec()) { $error = 'This NAS\'s PHP is not allowed to start programs (exec), so copy, move and delete cannot run.'; return null; }
     $p = fb_paths();
     fb_mkdir_private($p['data']);
     fb_mkdir_private($p['jobs']);
     foreach (glob($p['jobs'] . '/*.json') ?: array() as $f) if (time() - (int)@filemtime($f) > 7 * 86400) @unlink($f);
     $id = bin2hex(random_bytes(8));
-    $job = array('id' => $id, 'user' => $user, 'op' => $op, 'items' => $items, 'dest' => $dest, 'policy' => $policy, 'keep' => $keep,
+    $job = array('id' => $id, 'user' => $user, 'op' => $op, 'items' => $items, 'dest' => $dest, 'policy' => $policy, 'keep' => $keep, 'own' => $own,
         'state' => 'queued', 'started' => time(), 'files' => 0, 'filesDone' => 0, 'bytes' => 0, 'bytesDone' => 0,
         'current' => '', 'errors' => array(), 'skipped' => 0,
         'label' => ucfirst($op) . ' ' . (count($names) === 1 ? '"' . $names[0] . '"' : count($names) . ' items'));
@@ -1107,11 +1271,47 @@ function fb_job_start($user, $in, &$error)
     return $job;
 }
 
+// PHP functions the app calls (test/functions.php lists them; test.sh checks this list is complete).
+// The NAS's PHP is built without some (fnmatch), so the page warns administrators about any that are missing.
+function fb_needed_functions()
+{
+    return preg_split('/\s+/', trim('array_filter array_keys array_map array_merge array_pop array_replace_recursive array_slice array_unique '
+        . 'array_unshift array_values base64_encode basename bin2hex ceil chgrp chmod chown chr clearstatcache closedir '
+        . 'connection_aborted count crypt decoct define defined dirname disk_free_space disk_total_space end '
+        . 'error_get_last escapeshellarg exec explode fclose feof file file_exists file_get_contents file_put_contents '
+        . 'filemtime filesize floor flush fopen fread fseek fwrite getenv gethostname getmypid glob gmdate hash '
+        . 'hash_equals header headers_sent hex2bin htmlspecialchars http_response_code ignore_user_abort implode in_array '
+        . 'ini_get ini_set is_array is_dir is_executable is_file is_int is_link is_resource is_scalar is_string '
+        . 'is_uploaded_file json_decode json_encode lchgrp lchown lstat ltrim max microtime min mkdir mt_rand natcasesort '
+        . 'ob_end_flush ob_get_level octdec opendir ord parse_url pathinfo pow preg_match preg_match_all preg_quote '
+        . 'preg_replace preg_split proc_close proc_get_status proc_open proc_terminate random_bytes rawurlencode readdir '
+        . 'readlink realpath register_shutdown_function rename rmdir round rsort rtrim scandir session_name session_start '
+        . 'session_status set_time_limit setcookie sleep sort stat str_ireplace str_pad str_repeat str_replace strcasecmp '
+        . 'stream_copy_to_stream stripos strlen strpbrk strpos strrpos strtolower substr substr_replace symlink time '
+        . 'touch trim ucfirst uksort unlink usleep usort'));
+}
+
+function fb_missing_functions()
+{
+    $off = array_map('trim', explode(',', strtolower((string)ini_get('disable_functions'))));
+    $m = array();
+    foreach (fb_needed_functions() as $f) if (!function_exists($f) || in_array($f, $off, true)) $m[] = $f;
+    return $m;
+}
+
+// can PHP start programs here (exec, not in disable_functions)?
+function fb_can_exec()
+{
+    if (!function_exists('exec')) return false;
+    $off = array_map('trim', explode(',', strtolower((string)ini_get('disable_functions'))));
+    return !in_array('exec', $off, true);
+}
+
 function fb_job_spawn($id)
 {
     $php = 'php';
-    foreach (array('/usr/bin/php', '/usr/local/bin/php') as $c) {
-        if (is_executable($c)) { $php = $c; break; }
+    foreach (array(PHP_BINDIR . '/php', '/usr/bin/php', '/usr/local/bin/php', '/usr/sbin/php') as $c) {
+        if (@is_executable($c)) { $php = $c; break; }
     }
     $cmd = escapeshellarg($php) . ' -f ' . escapeshellarg(__DIR__ . '/job.php') . ' ' . escapeshellarg($id);
     if (fb_test_env('FB_JOB_SYNC') !== false) { exec($cmd); return; }
@@ -1124,16 +1324,179 @@ function fb_jobs($user)
     $out = array();
     foreach (glob(fb_paths()['jobs'] . '/*.json') ?: array() as $f) {
         $j = fb_read_json($f);
-        if (!$j || $j['user'] !== $user) continue;
+        if (!$j || $j['user'] !== $user || $j['op'] === 'search') continue;
         $running = in_array($j['state'], array('queued', 'running'), true);
         if (!$running && time() - (int)@filemtime($f) > 3600) continue;
         if ($j['state'] === 'running' && time() - (int)@filemtime($f) > 120) $j['state'] = 'stalled';
-        unset($j['items']);
+        unset($j['items'], $j['args'], $j['url']);
         $j['dest'] = '';
         $out[] = $j;
     }
     usort($out, function ($a, $b) { return $b['started'] - $a['started']; });
     return $out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// wget: download from a URL into a folder, as a background job (wget.php via job.php)
+
+// which wget the NAS has: GNU Wget (all options) or BusyBox's (fewer); null when there is none
+function fb_wget_info()
+{
+    static $c = false;
+    if ($c !== false) return $c;
+    $c = null;
+    $t = fb_test_env('FB_WGET');
+    $list = $t !== false ? array($t) : array('/usr/bin/wget', '/bin/wget', '/usr/sbin/wget', '/usr/local/bin/wget', '/opt/bin/wget', '/sbin/wget');
+    foreach ($list as $p) {
+        if (!@is_executable($p)) continue;
+        $o = array();
+        if (fb_can_exec()) @exec(escapeshellarg($p) . ' --version 2>&1', $o);
+        $first = trim((string)(isset($o[0]) ? $o[0] : ''));
+        $gnu = stripos(implode("\n", $o), 'GNU Wget') !== false;
+        $c = array('path' => $p, 'gnu' => $gnu, 'name' => $gnu ? preg_replace('/ built on.*$/', '', $first) : 'BusyBox wget');
+        break;
+    }
+    return $c;
+}
+
+function fb_can_proc()
+{
+    if (!function_exists('proc_open')) return false;
+    $off = array_map('trim', explode(',', strtolower((string)ini_get('disable_functions'))));
+    return !in_array('proc_open', $off, true);
+}
+
+function fb_wget_start($user, $in, &$error)
+{
+    $g = function ($k, $d = '') use ($in) { return isset($in[$k]) && is_scalar($in[$k]) ? trim((string)$in[$k]) : $d; };
+    $w = fb_wget_info();
+    if ($w === null) { $error = 'This NAS has no wget.'; return null; }
+    if (!fb_can_exec() || !fb_can_proc()) { $error = 'This NAS\'s PHP is not allowed to start programs, so wget cannot run.'; return null; }
+    $loc = null;
+    $dir = fb_resolve_writable($user, $g('loc'), $g('path'), $error, $loc);
+    if ($dir === null) return null;
+    if (fb_root_top($loc, $dir)) { $error = FB_ROOT_TOP; return null; }
+    $url = $g('url');
+    if (strlen($url) > 4000 || !preg_match('#^(https?|ftp)://[^\s/?\#@]+#i', $url) || preg_match('/[\x00-\x20\x7f]/', $url)) {
+        $error = 'Give a web address that starts with http://, https:// or ftp://.'; return null;
+    }
+    $name = $g('name');
+    if ($name === '') { $error = 'Give the file a name.'; return null; }
+    $final = fb_child($user, $dir, $name, $loc, $error);
+    if ($final === null) return null;
+    $policy = in_array($g('policy'), array('overwrite', 'rename', 'skip'), true) ? $g('policy') : 'rename';
+    $cont = !empty($in['cont']);
+    if (file_exists($final) || is_link($final)) {
+        if (is_dir($final)) { $error = '"' . $name . '" is a folder.'; return null; }
+        if ($policy === 'skip' && !$cont) { $error = '"' . $name . '" is already there.'; return null; }
+    }
+    // a login goes into the address (both wgets understand it)
+    $login = $g('login');
+    if ($login !== '') {
+        $url = preg_replace('#^([a-z]+://)#i', '$1' . rawurlencode($login) . ':' . rawurlencode($g('password')) . '@', $url, 1);
+    }
+    $args = array($w['path']);
+    if (!empty($in['nocert'])) $args[] = '--no-check-certificate';
+    if (!empty($in['agent'])) { $args[] = '-U'; $args[] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0'; }
+    $hdr = $g('header');
+    if ($hdr !== '') {
+        if (strlen($hdr) > 2000 || !preg_match('/^[A-Za-z0-9-]+:\s?[^\r\n]*$/', $hdr)) { $error = 'An extra header is one line: Name: value.'; return null; }
+        $args[] = '--header'; $args[] = $hdr;
+    }
+    $to = (int)$g('timeout', '0');
+    if ($to > 0) { $args[] = '-T'; $args[] = (string)min(3600, $to); }
+    if ($w['gnu']) {
+        $tries = (int)$g('tries', '0');
+        if ($tries > 0) { $args[] = '-t'; $args[] = (string)min(100, $tries); }
+        $rate = $g('rate');
+        if ($rate !== '') {
+            if (!preg_match('/^\d+(\.\d+)?[kKmM]?$/', $rate)) { $error = 'Speed limit: a number, with k or m (like 500k or 2m).'; return null; }
+            $args[] = '--limit-rate=' . $rate;
+        }
+        $args[] = '--progress=dot:mega';
+    }
+    else $args[] = '-S';                                 // BusyBox: the server's headers, for the length
+    if ($cont) $args[] = '-c';
+    $own = null;
+    $owner = $g('owner');
+    if ($owner !== '' && $owner !== $user) {
+        if (!fb_user_is_admin($user)) { $error = 'Only administrators can choose the owner.'; return null; }
+        if ($owner === ':target') { $ds = @stat($dir); if ($ds) $own = array($ds['uid'], $ds['gid']); }
+        else {
+            if (!in_array($owner, fb_owner_choices(), true)) { $error = 'No such user: ' . $owner; return null; }
+            $ids = fb_user_ids($owner);
+            $own = array($ids[0], $ids[1]);
+        }
+    }
+    $p = fb_paths();
+    fb_mkdir_private($p['data']);
+    fb_mkdir_private($p['jobs']);
+    $id = bin2hex(random_bytes(8));
+    $job = array('id' => $id, 'user' => $user, 'op' => 'wget', 'label' => 'wget ' . $name, 'url' => $url, 'args' => $args, 'gnu' => $w['gnu'],
+        'dir' => $dir, 'final' => $final, 'name' => $name, 'policy' => $policy, 'cont' => $cont, 'own' => $own, 'mode' => fb_new_mode($loc, false),
+        'state' => 'queued', 'started' => time(), 'files' => 1, 'filesDone' => 0, 'bytes' => 0, 'bytesDone' => 0, 'speed' => 0,
+        'current' => $name, 'errors' => array(), 'items' => array());
+    if (!fb_write_file(fb_job_file($id), json_encode($job))) { $error = 'The download could not be started.'; return null; }
+    fb_job_spawn($id);
+    return array('id' => $id);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Search (Alt+F7): a background job (search.php via job.php); results in jobs/<id>.found, one JSON line each
+
+function fb_search_text_re($q)
+{
+    return '/' . str_replace('/', '\\/', $q['text']) . '/' . ($q['cs'] ? '' : 'i') . 's';
+}
+
+function fb_search_start($user, $in, &$error)
+{
+    $loc = null;
+    $dir = fb_resolve($user, isset($in['loc']) ? (string)$in['loc'] : '', isset($in['path']) ? (string)$in['path'] : '', $error, $loc);
+    if ($dir === null) return null;
+    if (!is_dir($dir)) { $error = 'Not a folder.'; return null; }
+    if (!fb_can_exec()) { $error = 'This NAS\'s PHP is not allowed to start programs (exec), so the search cannot run.'; return null; }
+    $g = function ($k, $d = '') use ($in) { return isset($in[$k]) && is_scalar($in[$k]) ? (string)$in[$k] : $d; };
+    $b = function ($k) use ($in) { return !empty($in[$k]); };
+    $q = array(
+        'depth' => max(-1, min(64, (int)$g('depth', '-1'))), 'mask' => substr($g('mask', '*'), 0, 1000), 'part' => $b('part'), 're' => $b('re'),
+        'xdirs' => substr($g('xdirs'), 0, 1000), 'xfiles' => substr($g('xfiles'), 0, 1000), 'links' => $b('links'),
+        'text' => substr($g('text'), 0, 1000), 'notc' => $b('notc'), 'cs' => $b('cs'), 'tre' => $b('tre'), 'hex' => $b('hex'),
+        'type' => in_array($g('type'), array('both', 'files', 'dirs'), true) ? $g('type') : 'both',
+        'from' => max(0, (int)$g('from', '0')), 'to' => max(0, (int)$g('to', '0')), 'newer' => max(0, (int)$g('newer', '0')),
+        'smin' => (float)$g('smin', '-1'), 'smax' => (float)$g('smax', '-1'),
+        'rights' => substr($g('rights'), 0, 10), 'owner' => substr($g('owner'), 0, 64),
+    );
+    if ($q['re'] && @preg_match('/' . str_replace('/', '\\/', $q['mask']) . '/i', '') === false) { $error = 'The file mask is not a valid regular expression.'; return null; }
+    if ($q['text'] !== '' && $q['hex']) {
+        $h = preg_replace('/[\s:,-]/', '', $q['text']);
+        if ($h === '' || !preg_match('/^([0-9a-fA-F]{2})+$/', $h)) { $error = 'Hexadecimal text is pairs of digits 0-9 and a-f, like 4D 5A 90 00.'; return null; }
+    } elseif ($q['text'] !== '' && $q['tre'] && @preg_match(fb_search_text_re($q), '') === false) { $error = 'The text is not a valid regular expression.'; return null; }
+    $p = fb_paths();
+    fb_mkdir_private($p['data']);
+    fb_mkdir_private($p['jobs']);
+    foreach (glob($p['jobs'] . '/*.found') ?: array() as $f) if (time() - (int)@filemtime($f) > 86400) @unlink($f);
+    $id = bin2hex(random_bytes(8));
+    $job = array('id' => $id, 'user' => $user, 'op' => 'search', 'loc' => $loc['label'], 'root' => $loc['path'], 'start' => $dir, 'admin' => fb_user_is_admin($user),
+        'q' => $q, 'state' => 'queued', 'started' => time(), 'dirs' => 0, 'files' => 0, 'found' => 0, 'current' => '', 'errors' => array(), 'limit' => false,
+        'label' => 'Search', 'items' => array());
+    if (!fb_write_file(fb_job_file($id), json_encode($job))) { $error = 'The search could not be started.'; return null; }
+    fb_job_spawn($id);
+    return array('id' => $id);
+}
+
+function fb_search_status($user, $id, $from, &$error)
+{
+    if (!is_string($id) || !preg_match('/^[a-f0-9]{16}$/', $id)) { $error = 'No such search.'; return null; }
+    $j = fb_read_json(fb_job_file($id));
+    if (!$j || $j['user'] !== $user || $j['op'] !== 'search') { $error = 'No such search.'; return null; }
+    if ($j['state'] === 'running' && time() - (int)@filemtime(fb_job_file($id)) > 120) $j['state'] = 'stalled';
+    $res = array();
+    $lines = @file(fb_paths()['jobs'] . '/' . $id . '.found', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+    $n = $lines ? count($lines) : 0;
+    for ($i = max(0, (int)$from); $i < $n && count($res) < 5000; $i++) { $r = json_decode($lines[$i], true); if (is_array($r)) $res[] = $r; }
+    return array('state' => $j['state'], 'dirs' => $j['dirs'], 'files' => $j['files'], 'found' => $j['found'], 'current' => $j['current'],
+        'limit' => !empty($j['limit']), 'errors' => $j['errors'], 'results' => $res, 'next' => $i);
 }
 
 function fb_job_cancel($user, $id)

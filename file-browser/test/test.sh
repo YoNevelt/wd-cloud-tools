@@ -7,7 +7,20 @@ set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 APP="$HERE/src/filebrowser"
 T=$(mktemp -d)
-trap 'rm -rf "$T"' EXIT
+WEB=
+trap '[ -n "$WEB" ] && kill $WEB 2>/dev/null; rm -rf "$T"' EXIT
+# a small web server for wget
+mkdir -p "$T/www"
+head -c 300000 /dev/urandom > "$T/www/big.bin"
+printf 'hello wget\n' > "$T/www/hello.txt"
+cat > "$T/www/auth.php" <<'PHPEOF'
+<?php
+if (($_SERVER['PHP_AUTH_USER'] ?? '') !== 'joe' || ($_SERVER['PHP_AUTH_PW'] ?? '') !== 'p@ss:w') { header('WWW-Authenticate: Basic realm="x"'); http_response_code(401); exit; }
+echo 'secret ' . ($_SERVER['HTTP_X_TEST'] ?? '');
+PHPEOF
+php -S 127.0.0.1:8097 -t "$T/www" > /dev/null 2>&1 & WEB=$!
+printf '#!/bin/sh\nexec busybox wget "$@"\n' > "$T/bbwget"; chmod 755 "$T/bbwget"
+sleep 0.5
 R="$T/root"
 mkdir -p "$R/etc/samba" "$R/mnt/HD/HD_a2" "$T/np/custom"
 
@@ -21,6 +34,7 @@ yonevelt:x:1001:2002::/home/yonevelt:/bin/sh
 fbtest:x:1007:2003::/home/fbtest:/bin/sh
 fbtest2:x:1008:2003::/home/fbtest2:/bin/sh
 nopass:x:1009:2003::/home/nopass:/bin/sh
+messagebus:x:501:501::/var/run/dbus:/bin/false
 EOF
 cat > "$R/etc/group" <<'EOF'
 root:x:0:
@@ -259,7 +273,7 @@ echo "administrators working as another user
 ok(fb_act_as('yonevelt', 'fbtest', $e) === 'fbtest' && fb_act_as('yonevelt', '', $e) === 'yonevelt', 'administrator works as fbtest');
 ok(fb_act_as('fbtest', 'yonevelt', $e) === '' && strpos($e, 'Only administrators') === 0, 'users cannot');
 ok(fb_act_as('yonevelt', 'root', $e) === '' && fb_act_as('yonevelt', 'nobody', $e) === '' && fb_act_as('yonevelt', 'ghost', $e) === '', 'not as root, system accounts or unknown users');
-ok(fb_sign_in_users() === array('admin', 'fbtest', 'fbtest2', 'nopass', 'yonevelt'), 'user list: ' . implode(',', fb_sign_in_users()));
+ok(fb_sign_in_users() === array('admin', 'fbtest', 'fbtest2', 'nopass', 'yonevelt'), 'user list, without system accounts (messagebus): ' . implode(',', fb_sign_in_users()));
 ok(fb_user_level('fbtest') === array('admin' => false, 'rw' => 2, 'ro' => 1) && fb_user_level('yonevelt')['admin'], 'levels: fbtest 2 read/write, 1 read only; yonevelt administrator');
 ok(fb_owner_choices()[0] === 'root' && in_array('fbtest2', fb_owner_choices(), true), 'owners an administrator can choose');
 
@@ -280,6 +294,15 @@ $d = fb_read_json(fb_job_file($j['id']));
 ok(is_file("$R/srv/conf.d/app.conf") && (fileperms("$R/srv/conf.d/app.conf") & 0777) === 0640, 'copy into the system keeps the rights (0640)');
 ok(!file_exists("$R/srv/conf.d/pipe") && $d['state'] === 'failed' && strpos(json_encode($d['errors']), 'special file') !== false, 'a pipe is not copied (it would wait for ever)');
 ok(fb_read_text('yonevelt', 'r:', 'srv', 'pipe', FB_TEXT_VIEW_MAX, $e) === null, 'a pipe is not read');
+ok(fb_job_start('yonevelt', array('op' => 'delete', 'loc' => 'r:', 'path' => '', 'names' => array('srv')), $e) === null && strpos($e, 'protected') !== false && is_dir("$R/srv"), 'top of the system: no delete (even for administrators)');
+ok(!fb_rename('yonevelt', 'r:', '', 'srv', 'srv2', $e) && is_dir("$R/srv"), '... no rename');
+ok(fb_job_start('yonevelt', array('op' => 'move', 'loc' => 'r:', 'path' => '', 'names' => array('srv'), 'dest_loc' => 'r:', 'dest_path' => 'mnt'), $e) === null, '... no move out');
+ok(fb_job_start('yonevelt', array('op' => 'copy', 'loc' => 'r:', 'path' => 'srv', 'names' => array('app.conf'), 'dest_loc' => 'r:', 'dest_path' => ''), $e) === null, '... nothing copied into it');
+ok(fb_upload_start('yonevelt', 'r:', '', 'x.bin', 1, '', $e) === null && strpos($e, 'protected') !== false, '... no uploads');
+ok(!fb_chattr('yonevelt', 'r:', '', 'srv', '0700', '', '', false, $e) && fb_info('yonevelt', 'r:', '', 'srv', $e)['canChange'] === false, '... no rights changes (info only)');
+ok(fb_save_text('yonevelt', 'r:', '', 'new.txt', 'x', null, $e) === false, '... no text files saved');
+ok(fb_mkdir('yonevelt', 'r:', '', 'newdir', $e) && is_dir("$R/newdir"), '... a new folder is fine');
+ok(fb_rename('yonevelt', 'r:', 'srv', 'made', 'made2', $e), 'one level down: changes work as usual');
 
 echo "file info and rights (F9)\n";
 $i = fb_info('fbtest', 's:Public', 'Docs', 'notes.txt', $e);
@@ -310,12 +333,113 @@ $s6 = fopen('php://memory', 'r+'); fwrite($s6, 'z'); rewind($s6);
 fb_upload_chunk('yonevelt', $u['id'], 0, $s6, $e);
 ok(fb_upload_finish('yonevelt', $u['id'], $e) && (fileperms("$R/srv/up.conf") & 0777) === 0644, 'uploaded into the system: 0644');
 if ($root) ok(fileowner("$R/srv/up.conf") === 0, '... and belongs to root');
+
+echo "search (Alt+F7)\n";
+$find = function ($u, $q) use (&$e) {
+    $r = fb_search_start($u, $q + array('loc' => 's:Public', 'path' => ''), $e);
+    if ($r === null) return $e;
+    $st = fb_search_status($u, $r['id'], 0, $e);
+    $n = array_map(function ($x) { return ($x['p'] !== '' ? $x['p'] . '/' : '') . $x['n']; }, $st['results']);
+    sort($n);
+    return $st['state'] . ':' . implode(',', $n);
+};
+file_put_contents("$V/Public/Docs/Deep/needle.bin", "\x00\x01Some Needle here\xff");
+ok($find('fbtest', array('mask' => 'notes', 'part' => 1)) === 'done:Docs/notes.txt', 'part of the name, in subfolders: ' . $find('fbtest', array('mask' => 'notes', 'part' => 1)));
+ok($find('fbtest', array('mask' => '*.txt;*.bin', 'depth' => 0)) === 'done:o.bin,readme.txt', 'masks, current folder only: ' . $find('fbtest', array('mask' => '*.txt;*.bin', 'depth' => 0)));
+ok($find('fbtest', array('mask' => '*', 'depth' => 1, 'type' => 'dirs')) === 'done:Docs,Docs/Deep', 'folders only, one level: ' . $find('fbtest', array('mask' => '*', 'depth' => 1, 'type' => 'dirs')));
+ok(strpos($find('fbtest', array('mask' => '*')), 'wdmc') === false && strpos($find('fbtest', array('mask' => '*')), 'secret') === false, 'users: hidden names and links out of the share are not searched');
+ok(strpos($find('yonevelt', array('mask' => 't.jpg')), '.wdmc/t.jpg') !== false, 'administrators: hidden names too');
+ok($find('fbtest', array('mask' => '*', 'text' => 'some needle')) === 'done:Docs/Deep/needle.bin', 'text in files (no case)');
+ok($find('fbtest', array('mask' => '*', 'text' => 'some needle', 'cs' => 1)) === 'done:', 'text, case sensitive: none');
+ok($find('fbtest', array('mask' => '*', 'text' => '4e 65 65 64 6c 65', 'hex' => 1)) === 'done:Docs/Deep/needle.bin', 'hexadecimal');
+ok($find('fbtest', array('mask' => '*', 'text' => 'N[e]+dle', 'tre' => 1)) === 'done:Docs/Deep/needle.bin', 'regular expression in the text');
+ok(strpos($find('fbtest', array('mask' => '*.bin', 'text' => 'Needle', 'notc' => 1)), 'needle.bin') === false, 'NOT containing');
+ok($find('fbtest', array('mask' => '*', 'smin' => 2000000, 'smax' => -1)) === 'done:Docs/big.bin', 'size from 2 MB');
+ok($find('fbtest', array('mask' => 'read*', 'xfiles' => '*(2)*', 'depth' => -1)) === 'done:readme.txt', 'exclude files');
+ok($find('fbtest', array('mask' => '*.txt', 'xdirs' => 'Docs')) === 'done:readme.txt', 'exclude subfolders');
+ok($find('fbtest', array('mask' => '^read', 're' => 1, 'depth' => 0)) === 'done:readme.txt', 'regular expression mask');
+ok(strpos($find('fbtest', array('mask' => '[', 're' => 1)), 'not a valid') !== false && strpos($find('fbtest', array('mask' => '*', 'text' => 'zz', 'hex' => 1)), 'Hexadecimal') !== false, 'bad patterns refused');
+ok(fb_search_status('fbtest2', 'abcdefabcdefabcd', 0, $e) === null, "someone else's search: no");
+ok(fb_jobs('fbtest') === array_values(array_filter(fb_jobs('fbtest'), function ($j) { return $j['op'] !== 'search'; })), 'searches are not in the jobs list');
+
+echo "copies for an owner the administrator chose\n";
+mkdir("$V/Public/own");
+$j = fb_job_start('yonevelt', array('op' => 'copy', 'loc' => 's:Public', 'path' => '', 'names' => array('readme.txt'), 'dest_loc' => 's:Public', 'dest_path' => 'own', 'owner' => 'fbtest2'), $e);
+ok($j !== null && is_file("$V/Public/own/readme.txt"), 'copied ' . $e);
+if ($root) ok(fileowner("$V/Public/own/readme.txt") === 1008, '... belongs to fbtest2');
+ok(fb_job_start('fbtest', array('op' => 'copy', 'loc' => 's:Public', 'path' => '', 'names' => array('readme.txt'), 'dest_loc' => 's:Public', 'dest_path' => 'own', 'owner' => 'fbtest2', 'policy' => 'rename'), $e) === null && strpos($e, 'Only administrators') === 0, 'users cannot choose');
+if ($root) {
+    chown("$V/Public/own", 1009);
+    fb_job_start('yonevelt', array('op' => 'copy', 'loc' => 's:Public', 'path' => '', 'names' => array('readme.txt'), 'dest_loc' => 's:Public', 'dest_path' => 'own', 'owner' => ':target', 'policy' => 'rename'), $e);
+    ok(fileowner("$V/Public/own/readme (2).txt") === 1009, 'as the target folder\'s owner');
+    file_put_contents("$V/Public/mv.txt", 'm');
+    fb_job_start('yonevelt', array('op' => 'move', 'loc' => 's:Public', 'path' => '', 'names' => array('mv.txt'), 'dest_loc' => 's:Public', 'dest_path' => 'own', 'owner' => 'fbtest'), $e);
+    ok(fileowner("$V/Public/own/mv.txt") === 1007, 'moved (same disk) and given to fbtest');
+}
+
+echo "tar size\n";
+$t = fb_tar_size('fbtest', 's:Public', '', array('Docs', 'readme.txt'), $e);
+ok($t && $t['files'] >= 5 && $t['size'] % 512 === 0 && $t['size'] > 3000000 && !$t['partial'], 'size of a tar (' . json_encode($t) . ')');
+
+echo "wget\n";
+$W = 'http://127.0.0.1:8097';
+$wg = function ($u, $q) use (&$e) {
+    $r = fb_wget_start($u, $q + array('loc' => 's:Public', 'path' => 'own'), $e);
+    if ($r === null) return 'refused: ' . $e;
+    $j = fb_read_json(fb_job_file($r['id']));
+    return $j['state'] . ($j['errors'] ? ': ' . implode(' / ', $j['errors']) : '');
+};
+ok(fb_wget_info() !== null && fb_wget_info()['gnu'], 'GNU wget found: ' . json_encode(fb_wget_info()));
+ok($wg('fbtest', array('url' => "$W/big.bin", 'name' => 'big.bin')) === 'done' && md5_file("$V/Public/own/big.bin") === md5_file(getenv('T') . '/www/big.bin'), 'downloaded into the folder');
+ok((fileperms("$V/Public/own/big.bin") & 0777) === 0777 && !glob("$V/Public/own/.fb-wget-*"), 'rights as Samba gives them, no part file left');
+if ($root) ok(fileowner("$V/Public/own/big.bin") === 1007, '... and it belongs to fbtest');
+ok($wg('fbtest', array('url' => "$W/big.bin", 'name' => 'big.bin')) === 'done' && is_file("$V/Public/own/big (2).bin"), 'the name exists: keep both');
+ok(strpos($wg('fbtest', array('url' => "$W/big.bin", 'name' => 'big.bin', 'policy' => 'skip')), 'already there') !== false, 'skip: refused at once');
+ok($wg('fbtest', array('url' => "$W/hello.txt", 'name' => 'big.bin', 'policy' => 'overwrite')) === 'done' && file_get_contents("$V/Public/own/big.bin") === "hello wget\n", 'overwrite');
+file_put_contents("$V/Public/own/part.bin", substr(file_get_contents(getenv('T') . '/www/big.bin'), 0, 100000));
+ok($wg('fbtest', array('url' => "$W/big.bin", 'name' => 'part.bin', 'cont' => 1)) === 'done' && md5_file("$V/Public/own/part.bin") === md5_file(getenv('T') . '/www/big.bin'), 'continue a partly downloaded file (-c)');
+ok($wg('fbtest', array('url' => "$W/auth.php", 'name' => 'auth.txt', 'login' => 'joe', 'password' => 'p@ss:w', 'header' => 'X-Test: yes')) === 'done' && file_get_contents("$V/Public/own/auth.txt") === 'secret yes', 'login and an extra header');
+ok(strpos($wg('fbtest', array('url' => "$W/nothing-here", 'name' => 'nf.txt')), 'failed') === 0 && !file_exists("$V/Public/own/nf.txt") && !glob("$V/Public/own/.fb-wget-*"), 'an error (404): told, nothing left behind');
+ok(strpos($wg('fbtest', array('url' => 'file:///etc/passwd', 'name' => 'x')), 'refused') === 0 && strpos($wg('fbtest', array('url' => "$W/a b", 'name' => 'x')), 'refused') === 0, 'only http, https and ftp addresses');
+ok(strpos($wg('fbtest', array('url' => "$W/hello.txt", 'name' => '../x')), 'refused') === 0 && strpos($wg('fbtest', array('url' => "$W/hello.txt", 'name' => 'x', 'header' => "A: b\nC: d")), 'refused') === 0, 'bad names and headers refused');
+ok(strpos($wg('fbtest', array('url' => "$W/hello.txt", 'name' => 'x', 'loc' => 's:test', 'path' => '')), 'refused: You can only read') === 0, 'not into a read-only share');
+ok(strpos($wg('yonevelt', array('url' => "$W/hello.txt", 'name' => 'x', 'loc' => 'r:', 'path' => '')), 'protected') !== false, 'not into the top of the system');
+ok(strpos($wg('fbtest', array('url' => "$W/hello.txt", 'name' => 'o.txt', 'owner' => 'fbtest2')), 'Only administrators') !== false, 'users cannot choose the owner');
+if ($root) ok($wg('yonevelt', array('url' => "$W/hello.txt", 'name' => 'o.txt', 'owner' => 'fbtest2')) === 'done' && fileowner("$V/Public/own/o.txt") === 1008, 'administrator: for fbtest2');
+ok(!array_filter(fb_jobs('fbtest'), function ($j) { return isset($j['url']) || isset($j['args']); }), 'the jobs list does not show the address (a login could be in it)');
+
+echo "tabs and favourites in the settings\n";
+$s = fb_save_settings('fbtest', array('dual' => true, 'oneClick' => true, 'panels' => array(array('tabs' => array(array('loc' => 's:Public', 'path' => 'Docs', 'name' => 'mine', 'lock' => 'newtab'), array('loc' => 'evil', 'path' => 'x'), array('loc' => 'v:HD_a2', 'path' => '', 'lock' => 'bad')), 'tab' => 9)),
+    'favs' => array(array('loc' => 's:Public', 'path' => 'Docs'), 'junk')));
+ok($s['dual'] && $s['oneClick'] && count($s['panels'][0]['tabs']) === 2 && $s['panels'][0]['tabs'][0]['lock'] === 'newtab' && $s['panels'][0]['tabs'][1]['lock'] === '' && $s['panels'][0]['tab'] === 1, 'tabs cleaned and kept');
+ok($s['favs'] === array(array('loc' => 's:Public', 'path' => 'Docs')), 'favourites cleaned and kept');
 exit($fails ? 1 : 0);
 EOF
 
-export APP V R FB_ROOT="$R" FB_NAS_PROG="$T/np" FB_JOB_SYNC=1
+export APP V R T FB_ROOT="$R" FB_NAS_PROG="$T/np" FB_JOB_SYNC=1
+# like the NAS's PHP, which is built without fnmatch(); the ctype extension may be missing too
+NASPHP="-d disable_functions=fnmatch,ctype_digit,ctype_alpha,ctype_alnum,mb_strlen,iconv"
 echo "server side (lib.php, job.php)"
-php "$T/t.php"; RC=$?
+php $NASPHP "$T/t.php"; RC=$?
+echo "wget from BusyBox (fewer options)"
+cat > "$T/t2.php" <<'PHPEOF'
+<?php
+require getenv('APP') . '/web/lib.php';
+$V = getenv('V');
+$w = fb_wget_info();
+$r = fb_wget_start('fbtest', array('loc' => 's:Public', 'path' => 'own', 'url' => 'http://127.0.0.1:8097/big.bin', 'name' => 'bb.bin', 'tries' => 3, 'rate' => '1m', 'nocert' => 1, 'agent' => 1), $e);
+$j = $r ? fb_read_json(fb_job_file($r['id'])) : array('state' => $e, 'args' => array());
+$ok = $w && !$w['gnu'] && $w['name'] === 'BusyBox wget' && $j['state'] === 'done' && md5_file("$V/Public/own/bb.bin") === md5_file(getenv('T') . '/www/big.bin')
+    && !in_array('-t', $j['args'], true) && !preg_grep('/limit-rate/', $j['args']);
+echo $ok ? "  ok    BusyBox wget: downloaded, without the options it does not have\n" : "  FAIL  BusyBox wget: " . json_encode($j) . "\n";
+exit($ok ? 0 : 1);
+PHPEOF
+FB_WGET="$T/bbwget" php $NASPHP "$T/t2.php" || RC=1
+HERE_FB=$(cd "$(dirname "$0")/.." && pwd)
+php "$HERE_FB/test/functions.php" "$HERE_FB/src/filebrowser/web" | tr ' ' '\n' | grep -v -x -e opcache_invalidate -e posix_geteuid -e function_exists > "$T/scan.txt"
+php -r 'require getenv("APP") . "/web/lib.php"; echo implode("\n", fb_needed_functions()), "\n";' > "$T/list.txt"
+if diff "$T/scan.txt" "$T/list.txt" > "$T/fdiff.txt"; then echo "  ok    fb_needed_functions() lists every PHP function the app calls"
+else echo "  FAIL  fb_needed_functions() differs from what the app calls:"; cat "$T/fdiff.txt"; RC=1; fi
 
 echo "downloads as tar (dl.php)"
 cat > "$T/dl.php" <<'EOF'
@@ -329,11 +453,11 @@ mkdir -p "$T/x1" "$T/x2"
 longname=$(printf 'n%.0s' {1..120})
 mkdir -p "$V/Public/Docs/$longname"
 echo long > "$V/Public/Docs/$longname/f.txt"
-U=fbtest php "$T/dl.php" s:Public "" Docs .wdmc readme.txt > "$T/a.tar" 2>/dev/null
-U=fbtest php "$T/dl.php" s:Public "" Docs readme.txt > "$T/b.tar"
+U=fbtest php $NASPHP "$T/dl.php" s:Public "" Docs .wdmc readme.txt > "$T/a.tar" 2>/dev/null
+U=fbtest php $NASPHP "$T/dl.php" s:Public "" Docs readme.txt > "$T/b.tar"
 mkdir -p "$V/Public/Docs/.wdmc"; echo x > "$V/Public/Docs/.wdmc/thumb"
-U=fbtest php "$T/dl.php" s:Public "" Docs readme.txt > "$T/c.tar"
-U=yonevelt php "$T/dl.php" s:Public "" Docs > "$T/d.tar"
+U=fbtest php $NASPHP "$T/dl.php" s:Public "" Docs readme.txt > "$T/c.tar"
+U=yonevelt php $NASPHP "$T/dl.php" s:Public "" Docs > "$T/d.tar"
 check() { if eval "$2"; then echo "  ok    $1"; else echo "  FAIL  $1"; RC=1; fi; }
 check "hidden folder named: refused" "! tar -tf '$T/a.tar' >/dev/null 2>&1"
 check "tar readable by GNU tar, long names" "tar -xf '$T/b.tar' -C '$T/x1' && cmp -s '$T/x1/Docs/big.bin' '$V/Public/Docs/big.bin' && [ \"\$(cat '$T/x1/Docs/$longname/f.txt')\" = long ]"
