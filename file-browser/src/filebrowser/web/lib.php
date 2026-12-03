@@ -12,8 +12,8 @@
 // The web server runs PHP as root, so every path is checked here: it must stay inside the location after
 // resolving links. New files and folders are given to the signed-in user, as Samba does.
 
-define('FB_VERSION', '1.17');
-define('FB_BUILD', 17);                 // the same number in api.php, dl.php and index.php: all files from one package
+define('FB_VERSION', '1.18');
+define('FB_BUILD', 18);                 // the same number in api.php, dl.php and index.php: all files from one package
 define('FB_NAME', 'File Browser');
 define('FB_PKG', 'filebrowser');
 define('FB_ADMIN_GROUP', 'administrators');
@@ -1395,6 +1395,15 @@ function fb_wget_info()
     return $c;
 }
 
+// The NAS's own list of certificate authorities is old: some sites (Hugging Face, behind Amazon's) cannot be
+// checked with it. The app brings Mozilla's list (cacert.pem, from the certifi package) for GNU Wget;
+// BusyBox's wget does not check certificates at all.
+function fb_wget_ca($w)
+{
+    $f = dirname(__DIR__) . '/cacert.pem';
+    return !empty($w['gnu']) && is_file($f) ? array('--ca-certificate=' . $f) : array();
+}
+
 function fb_can_proc()
 {
     if (!function_exists('proc_open')) return false;
@@ -1433,6 +1442,7 @@ function fb_wget_start($user, $in, &$error)
     }
     $args = array($w['path']);
     if (!empty($in['nocert'])) $args[] = '--no-check-certificate';
+    else $args = array_merge($args, fb_wget_ca($w));
     if (!empty($in['agent'])) { $args[] = '-U'; $args[] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0'; }
     $hdr = $g('header');
     if ($hdr !== '') {
@@ -1494,7 +1504,7 @@ function fb_fetch($url, $headers, $max, &$error)
     $w = fb_wget_info();
     if ($w === null) { $error = 'This NAS has no wget.'; return null; }
     if (!fb_can_proc()) { $error = 'This NAS\'s PHP is not allowed to start programs, so wget cannot run.'; return null; }
-    $args = array($w['path'], empty($w['gnu']) ? '-q' : '-nv', '-O', '-', '-T', '25');     // errors (like 401) still told
+    $args = array_merge(array($w['path'], empty($w['gnu']) ? '-q' : '-nv', '-O', '-', '-T', '25'), fb_wget_ca($w));     // errors (like 401) still told
     if (!empty($w['gnu'])) { $args[] = '-t'; $args[] = '2'; }
     foreach ($headers as $h) { $args[] = '--header'; $args[] = $h; }
     $args[] = '--';
@@ -1520,11 +1530,27 @@ function fb_fetch($url, $headers, $max, &$error)
     if (strlen($out) > $max) { $error = 'The answer was too long.'; return null; }
     if ($code !== 0 && $out === '') {
         $e = trim(preg_replace('/\s+/', ' ', $errText));
-        $error = preg_match('/40[13]|Authentication Failed|Forbidden|Unauthorized/i', $e) ? 'The site refused it (a gated or private model needs an access token).' :
-            (preg_match('/404/', $e) ? 'Not found on the site.' : 'The site did not answer' . ($e !== '' ? ': ' . substr($e, 0, 200) : '.'));
+        $error = fb_wget_why($e, 'The site did not answer');
         return null;
     }
     return $out;
+}
+
+// what went wrong, from wget's own words: a certificate, an HTTP status (GNU: "ERROR 404" / "... 404 Not Found",
+// BusyBox: "server returned error: HTTP/1.1 404") - never digits that only happen to be in an address
+function fb_wget_why($text, $lead)
+{
+    if (preg_match('/cannot verify ([^\s\']+)\'s certificate[^:]*: ?([^.]*)/', $text, $m)) return 'The certificate of ' . $m[1] . ' could not be checked (' . trim($m[2]) . ').';
+    $code = 0;
+    if (preg_match_all('/(?:ERROR |response\.\.\. |returned error: HTTP\/[\d.]+ )(\d{3})\b/', $text, $m)) $code = (int)end($m[1]);
+    elseif (preg_match('/Authentication Failed/i', $text)) $code = 401;
+    if ($code === 401 || $code === 403) return 'The site refused it (a gated or private model needs an access token, with its terms accepted on the site).';
+    if ($code === 404) return 'Not found on the site.';
+    $lines = array_slice(array_values(array_filter(array_map('trim', preg_split('/[\r\n]+/', $text)), function ($l) {
+        return $l !== '' && !preg_match('/^(\d+K|\s*\d+%|Saving to|Length:|Resolving|Connecting|HTTP request sent|Proxy request sent|Location:|--\d{4}-)/', $l) && strpos($l, '...') === false;
+    })), -2);
+    $t = $lines ? implode(' / ', $lines) : trim($text);
+    return $lead . ($t !== '' ? ': ' . substr($t, 0, 240) : '.');
 }
 
 function fb_ai_name_ok($s, $ns)
@@ -1545,9 +1571,13 @@ function fb_ollama_parse_search($html)
         if (!preg_match('/x-test-(search-response-title|model-title)|<h2/i', $b)) continue;
         if (isset($out[$name])) continue;
         $desc = preg_match('#<p[^>]*>(.*?)</p>#s', $b, $m) ? trim(html_entity_decode(strip_tags($m[1]), ENT_QUOTES, 'UTF-8')) : '';
-        $pulls = preg_match('#x-test-pull-count[^>]*>([^<]+)<#', $b, $m) ? trim($m[1]) : '';
-        $sizes = preg_match_all('#x-test-size[^>]*>([^<]+)<#', $b, $m) ? array_map('trim', $m[1]) : array();
-        $caps = preg_match_all('#x-test-capability[^>]*>([^<]+)<#', $b, $m) ? array_map('trim', $m[1]) : array();
+        // the page's own markers when it has them; otherwise by what the texts look like
+        $pulls = preg_match('#x-test-pull-count[^>]*>([^<]+)<#', $b, $m) ? trim($m[1])
+            : (preg_match('#title="[\d,]+ (?:downloads|pulls)".*?<span[^>]*>\s*([\d.]+[KMB]?)\s*</span>#s', $b, $m) ? $m[1] : '');
+        $sizes = preg_match_all('#x-test-size[^>]*>([^<]+)<#', $b, $m) ? array_map('trim', $m[1])
+            : (preg_match_all('#>\s*((?:e)?\d+(?:\.\d+)?[mb]|\d+x\d+(?:\.\d+)?b)\s*</span>#', $b, $m) ? array_values(array_unique($m[1])) : array());
+        $caps = preg_match_all('#x-test-capability[^>]*>([^<]+)<#', $b, $m) ? array_map('trim', $m[1])
+            : (preg_match_all('#>\s*(vision|tools|thinking|embedding|audio|cloud)\s*</span>#', $b, $m) ? array_values(array_unique($m[1])) : array());
         $out[$name] = array('id' => $name, 'desc' => substr($desc, 0, 300), 'pulls' => $pulls, 'sizes' => $sizes, 'caps' => $caps);
         if (count($out) >= 60) break;
     }
@@ -1564,7 +1594,7 @@ function fb_ollama_parse_tags($html, $name)
             $tag = $hit[0];
             if (isset($out[$tag])) continue;
             $near = substr($html, $hit[1], 1500);
-            $size = preg_match('#>\s*(\d+(?:\.\d+)?\s*[KMGT]B)\s*<#', $near, $s) ? $s[1] : '';
+            $size = preg_match('#\b(\d+(?:\.\d+)?\s?[KMGT]B)\b#', strip_tags($near), $s) ? $s[1] : '';
             $out[$tag] = array('tag' => $tag, 'size' => $size);
             if (count($out) >= 300) break;
         }
@@ -1726,7 +1756,7 @@ function fb_ai_start($user, $in, &$error)
     $id = bin2hex(random_bytes(8));
     $job = array('id' => $id, 'user' => $user, 'op' => 'ai', 'service' => $svc, 'label' => $label, 'dir' => $dir, 'root' => $loc['path'],
         'model' => $svc === 'hf' ? $g('id') : strtolower($g('id')), 'tag' => $svc === 'ollama' ? $g('tag', 'latest') : '',
-        'hdrs' => $tok !== '' ? array('Authorization: Bearer ' . $tok) : array(), 'gnu' => $w['gnu'], 'wget' => $w['path'],
+        'hdrs' => $tok !== '' ? array('Authorization: Bearer ' . $tok) : array(), 'gnu' => $w['gnu'], 'wget' => $w['path'], 'ca' => fb_wget_ca($w),
         'own' => $own, 'mode' => fb_new_mode($loc, false), 'dmode' => fb_new_mode($loc, true), 'admin' => $admin,
         'state' => 'queued', 'started' => time(), 'files' => count($items), 'filesDone' => 0, 'bytes' => 0, 'bytesDone' => 0, 'speed' => 0,
         'current' => '', 'errors' => array(), 'items' => array(), 'dl' => $items);

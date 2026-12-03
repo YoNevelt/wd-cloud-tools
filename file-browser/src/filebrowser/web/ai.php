@@ -48,7 +48,7 @@ function fbai_get($url, $final, $size, $hdrs)
     clearstatcache();
     if ($size > 0 && is_file($final) && (float)@filesize($final) === (float)$size) { $job['bytesDone'] += $size; return; }
     $part = dirname($final) . '/.' . $name . '.fb-part';
-    $args = array($job['wget'], '-c', '-O', $part, '-T', '60');
+    $args = array_merge(array($job['wget'], '-c', '-O', $part, '-T', '60'), isset($job['ca']) ? $job['ca'] : array());
     if (!empty($job['gnu'])) { $args[] = '-t'; $args[] = '5'; $args[] = '--progress=dot:mega'; }
     foreach ($hdrs as $h) { $args[] = '--header'; $args[] = $h; }
     $args[] = '--';
@@ -82,13 +82,7 @@ function fbai_get($url, $final, $size, $hdrs)
     proc_close($proc);
     clearstatcache();
     if ($code !== 0) {
-        $t = (string)@file_get_contents($log);
-        if (preg_match('/40[13]|Authentication Failed|Forbidden|Unauthorized/i', $t)) throw new Exception($name . ': the site refused it (a gated or private model needs an access token, and its terms accepted on the site).');
-        if (preg_match('/404/', $t)) throw new Exception($name . ': not found on the site.');
-        $lines = array_slice(array_values(array_filter(array_map('trim', preg_split('/[\r\n]+/', $t)), function ($l) {
-            return $l !== '' && !preg_match('/^(\d+K|\s*\d+%|Saving to|Length:|Resolving|Connecting|HTTP request sent|--\d{4}-)/', $l) && strpos($l, '...') === false;
-        })), -2);
-        throw new Exception($name . ': ' . ($lines ? implode(' / ', $lines) : 'wget stopped with an error.'));
+        throw new Exception($name . ': ' . fb_wget_why((string)@file_get_contents($log), 'wget stopped with an error'));
     }
     $got = (float)@filesize($part);
     if ($size > 0 && $got !== (float)$size) throw new Exception($name . ': ' . fb_human($got) . ' arrived instead of ' . fb_human($size) . '. Start the download again to continue it.');

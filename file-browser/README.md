@@ -20,7 +20,7 @@ other users here as well, and nobody can leave a share by a `..` path or a link 
 
 ## Install
 
-1. Download `MyCloudEX2Ultra_filebrowser_1.17.bin` (the newest version) from the [Releases](../../releases) page (or `dist/`).
+1. Download `MyCloudEX2Ultra_filebrowser_1.18.bin` (the newest version) from the [Releases](../../releases) page (or `dist/`).
 2. In the NAS dashboard: **Apps → Install an app manually** → choose the `.bin` file.
 3. Click **Configure**.
 
@@ -211,6 +211,10 @@ from the list:
   models - `blobs/sha256-...` and `manifests/registry.ollama.ai/library/<model>/<tag>` in the folder - so point
   Ollama there (`OLLAMA_MODELS`) to use it. Every part is checked against its sha256 checksum before it is kept,
   the manifest is written last (Ollama only sees complete models), and models in the same folder share parts.
+
+The NAS's own list of certificate authorities is old - Hugging Face's certificate cannot be checked with it - so
+the app brings Mozilla's list (`cacert.pem`, from the certifi package, MPL 2.0) and GNU Wget uses it for these
+downloads and for wget (unless *Do not check the server's certificate* is ticked).
 
 Each file is fetched into a hidden part file next to it; a stopped or failed download keeps it, so starting the
 same download again continues where it stopped, and files already there with the right size are skipped. The

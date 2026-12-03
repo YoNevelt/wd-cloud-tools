@@ -94,7 +94,7 @@ for s in "$SRC"/*.sh; do sh -n "$s" || die "syntax error in $s"; done
 cp -a "$SRC" "$WORK/$PKG"
 rm -f "$WORK/$PKG/apkg.sign" "$WORK/$PKG/apkg.xml"
 chmod 755 "$WORK/$PKG"/*.sh
-chmod 644 "$WORK/$PKG/apkg.rc" "$WORK/$PKG"/*.png "$WORK/$PKG"/web/*
+chmod 644 "$WORK/$PKG/apkg.rc" "$WORK/$PKG"/*.png "$WORK/$PKG"/cacert.pem "$WORK/$PKG"/web/*
 ( cd "$WORK/$PKG" && "$MKSAPKG" -E -s -m "$MODEL" ) > "$WORK/mksapkg.log" 2>&1 || { cat "$WORK/mksapkg.log"; die "mksapkg failed"; }
 
 BIN=$(find "$WORK" -maxdepth 1 -name "${MODEL}_${PKG}_${VERSION}.bin*" | head -n 1)

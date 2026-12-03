@@ -412,6 +412,12 @@ ok(strpos($wg('yonevelt', array('url' => "$W/hello.txt", 'name' => 'x', 'loc' =>
 ok(strpos($wg('fbtest', array('url' => "$W/hello.txt", 'name' => 'o.txt', 'owner' => 'fbtest2')), 'Only administrators') !== false, 'users cannot choose the owner');
 if ($root) ok($wg('yonevelt', array('url' => "$W/hello.txt", 'name' => 'o.txt', 'owner' => 'fbtest2')) === 'done' && fileowner("$V/Public/own/o.txt") === 1008, 'administrator: for fbtest2');
 ok(!array_filter(fb_jobs('fbtest'), function ($j) { return isset($j['url']) || isset($j['args']); }), 'the jobs list does not show the address (a login could be in it)');
+$r = fb_wget_start('fbtest', array('loc' => 's:Public', 'path' => 'own', 'url' => "$W/hello.txt", 'name' => 'ca.txt'), $e);
+$j = fb_read_json(fb_job_file($r['id']));
+ok(in_array('--ca-certificate=' . dirname(getenv('APP') . '/web') . '/cacert.pem', $j['args'], true) && is_file(getenv('APP') . '/cacert.pem'), 'GNU Wget checks certificates with the app\'s own list (cacert.pem)');
+ok(strpos(fb_wget_why("Location: https://x/a404b [following]\nERROR: cannot verify hf.co's certificate, issued by 'CN=Amazon': Unable to locally verify the issuer's authority.", 'x'), 'certificate of hf.co') !== false
+    && fb_wget_why("HTTP request sent, awaiting response... 404 Not Found\n2026-12-03 ERROR 404: Not Found.", 'x') === 'Not found on the site.'
+    && strpos(fb_wget_why("wget: server returned error: HTTP/1.1 403 Forbidden", 'x'), 'refused') !== false, 'wget\'s errors told as they are (a 404 in an address is not "not found")');
 
 echo "local AI models (Hugging Face, Ollama)\n";
 $aq = function ($q) { $e = ''; $r = fb_ai_query('fbtest', $q, $e); return $r === null ? array('error' => $e) : $r; };
@@ -464,6 +470,20 @@ ok($res === 'done' && $okb && is_file($man) && json_decode(file_get_contents($ma
 $res = $ai('fbtest', array('service' => 'ollama', 'id' => 'badllm', 'tag' => 'latest', 'path' => 'own/ollama'));
 ok(strpos($res, 'failed') === 0 && strpos($res, 'damaged') !== false && !is_file("$V/Public/own/ollama/manifests/registry.ollama.ai/library/badllm/latest") && count(glob("$V/Public/own/ollama/blobs/sha256-*")) === 3, 'a damaged part: not kept (the shared ones stay), no manifest, told why: ' . $res);
 ok(!array_filter(fb_jobs('fbtest'), function ($j) { return isset($j['hdrs']) || isset($j['dl']); }) && !preg_grep('/hf_testtoken123/', array_map('file_get_contents', glob(fb_paths()['jobs'] . '/*.json'))), 'the access token is neither listed nor kept');
+
+if (getenv('FB_REAL_NET')) {
+    // the real sites, with no certificate authorities of the system (like the NAS's old list): only the app's own
+    echo "local AI models from the real Hugging Face and Ollama (FB_REAL_NET)\n";
+    putenv('FB_AI_HF'); putenv('FB_AI_OLLAMA'); putenv('FB_AI_REG');
+    $r = $aq(array('what' => 'hf_files', 'id' => 'Qwen/Qwen2.5-0.5B-Instruct-GGUF'));
+    ok(isset($r['files']) && count($r['files']) > 5, 'Hugging Face: a real model\'s files');
+    @mkdir("$V/Public/own/real", 0777);
+    $res = $ai('fbtest', array('service' => 'hf', 'id' => 'Qwen/Qwen2.5-0.5B-Instruct-GGUF', 'path' => 'own/real', 'sub' => 1, 'rev' => $r['sha'],
+        'files' => array_values(array_filter($r['files'], function ($f) { return in_array($f['path'], array('README.md', 'LICENSE'), true); }))));
+    ok($res === 'done' && strpos(file_get_contents("$V/Public/own/real/Qwen2.5-0.5B-Instruct-GGUF/README.md"), 'Qwen') !== false, 'Hugging Face: real files downloaded: ' . $res);
+    $res = $ai('fbtest', array('service' => 'ollama', 'id' => 'all-minilm', 'tag' => '22m', 'path' => 'own/real'));
+    ok($res === 'done' && is_file("$V/Public/own/real/manifests/registry.ollama.ai/library/all-minilm/22m"), 'Ollama: a real (small) model downloaded and checked: ' . $res);
+}
 
 echo "tabs and favourites in the settings\n";
 $s = fb_save_settings('fbtest', array('dual' => true, 'oneClick' => true, 'panels' => array(array('tabs' => array(array('loc' => 's:Public', 'path' => 'Docs', 'name' => 'mine', 'lock' => 'newtab'), array('loc' => 'evil', 'path' => 'x'), array('loc' => 'v:HD_a2', 'path' => '', 'lock' => 'bad')), 'tab' => 9)),
