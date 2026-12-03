@@ -1,0 +1,285 @@
+#!/usr/bin/env bash
+# Tests of the File Browser's server side (web/lib.php, job.php, dl.php's tar) against a fake NAS folder:
+# users, groups and SHA-512 passwords as OS 5 keeps them, smb.conf shares written the way the dashboard writes
+# them (the "test" share is a copy of a real one with Read/Write, Read only and Deny users).
+# Needs: bash, php (CLI), python3, tar. As root it also checks file ownership. Usage: ./test/test.sh
+set -u
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+APP="$HERE/src/filebrowser"
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+R="$T/root"
+mkdir -p "$R/etc/samba" "$R/mnt/HD/HD_a2" "$T/np/custom"
+
+hash() { php -r 'echo crypt($argv[1], "\$6\$" . bin2hex(random_bytes(8)) . "\$");' "$1"; }
+cat > "$R/etc/passwd" <<'EOF'
+root:x:0:0:root:/home/root:/bin/sh
+sshd:x:0:0::/home/sshd:/bin/sh
+admin:x:500:1000::/home/admin:/bin/sh
+nobody:x:65534:65534::/:/bin/false
+yonevelt:x:1001:2002::/home/yonevelt:/bin/sh
+fbtest:x:1007:2003::/home/fbtest:/bin/sh
+fbtest2:x:1008:2003::/home/fbtest2:/bin/sh
+nopass:x:1009:2003::/home/nopass:/bin/sh
+EOF
+cat > "$R/etc/group" <<'EOF'
+root:x:0:
+share:x:1000:admin,yonevelt,fbtest,fbtest2
+users:x:2003:
+admins:x:2002:
+administrators:x:30002:admin,yonevelt
+restsdk:x:999:
+EOF
+{
+    echo "root:$(hash rootpw):19000:0:99999:7:::"
+    echo "sshd:$(hash sshdpw):19000:0:99999:7:::"
+    echo "admin:$(hash adminpw):19000:0:99999:7:::"
+    echo "nobody:!:19000:0:99999:7:::"
+    echo "yonevelt:$(hash yonpw):19000:0:99999:7:::"
+    echo "fbtest:$(hash 'read only pw'):19000:0:99999:7:::"
+    echo "fbtest2:$(hash 't2'):19000:0:99999:7:::"
+    echo "nopass:!:19000:0:99999:7:::"
+} > "$R/etc/shadow"
+cat > "$R/etc/samba/smb.conf" <<'EOF'
+[global]
+netbios name = YN-Cloud-20TB
+veto files = /:2eDS_Store/.bin/Network Trash Folder/.systemfile/lost+found/Nas_Prog/mirrored/uploaded/.wdmc/.wdtmp/.AppleDouble/
+security = user
+
+[Public]
+comment =
+path = /mnt/HD/HD_a2/Public
+browseable = yes
+public = yes
+available = yes
+guest ok = yes
+writable = yes
+
+[test]
+comment =
+path = /mnt/HD/HD_a2/test
+browseable = yes
+public = no
+available = yes
+read list = "@users","fbtest2","fbtest"
+write list = "@admins","admin","yonevelt"
+invalid users = "nobody","restsdk","@restsdk"
+valid users = "@users","fbtest2","fbtest","@admins","admin","yonevelt"
+
+[fbtest]
+path = /mnt/HD/HD_a2/fbtest
+public = no
+available = yes
+read list = "fbtest2x"
+write list = "@admins","admin","yonevelt","fbtest"
+invalid users = "nobody","restsdk","@restsdk","fbtest2"
+valid users = "@admins","admin","yonevelt","fbtest"
+
+[Offline]
+path = /mnt/HD/HD_a2/offline
+available = no
+public = yes
+writable = yes
+EOF
+V="$R/mnt/HD/HD_a2"
+mkdir -p "$V/Public/Docs/Deep" "$V/Public/.wdmc" "$V/test" "$V/fbtest" "$V/offline" "$V/Nas_Prog/app" "$V/lost+found" "$V/Private"
+echo "hello" > "$V/Public/readme.txt"
+printf 'line1\nline2\n' > "$V/Public/Docs/notes.txt"
+head -c 3000000 /dev/urandom > "$V/Public/Docs/big.bin"
+echo "deep" > "$V/Public/Docs/Deep/x.txt"
+echo "thumb" > "$V/Public/.wdmc/t.jpg"
+echo "dot" > "$V/Public/.hidden"
+echo "secret" > "$V/Private/secret.txt"
+echo "t" > "$V/test/t.txt"
+ln -s "$V/Private/secret.txt" "$V/Public/escape-link"
+ln -s "Docs/notes.txt" "$V/Public/inside-link"
+printf '\x00\x01binary' > "$V/Public/blob.dat"
+
+cat > "$T/t.php" <<'EOF'
+<?php
+require getenv('APP') . '/web/lib.php';
+$fails = 0;
+function ok($c, $what) { global $fails; echo ($c ? "  ok    " : "  FAIL  ") . $what . "\n"; if (!$c) $fails++; }
+$e = '';
+$V = getenv('V');
+$root = function_exists('posix_geteuid') && posix_geteuid() === 0;
+
+echo "who is an administrator\n";
+ok(fb_user_is_admin('yonevelt') && fb_user_is_admin('admin') && fb_user_is_admin('root'), 'yonevelt, admin (group), root');
+ok(!fb_user_is_admin('fbtest') && !fb_user_is_admin('nobody') && !fb_user_is_admin('ghost'), 'fbtest, nobody, unknown: not');
+
+echo "signing in (SHA-512 passwords from /etc/shadow)\n";
+ok(fb_check_password('fbtest', 'read only pw') && !fb_check_password('fbtest', 'wrong'), 'password checked');
+ok(!fb_check_password('nopass', '') && !fb_check_password('nopass', '!'), 'locked account refused');
+$tok = fb_sign_in('fbtest', 'read only pw', $e);
+ok(strlen($tok) === 64 && is_file(fb_session_file($tok)), 'session made');
+ok((fileperms(fb_paths()['sessions']) & 0777) === 0700 && (fileperms(fb_session_file($tok)) & 0777) === 0600, 'sessions are private');
+$_COOKIE[FB_COOKIE] = $tok;
+ok(fb_app_user() === 'fbtest', 'cookie -> user');
+fb_sign_out();
+ok(fb_app_user() === '', 'signed out');
+ok(fb_sign_in('root', 'rootpw', $e) === '' && fb_sign_in('sshd', 'sshdpw', $e) === '', 'root and sshd cannot sign in here');
+for ($i = 0; $i < 6; $i++) fb_sign_in('fbtest2', 'bad', $e);
+ok(fb_sign_in('fbtest2', 't2', $e) === '' && strpos($e, 'Too many') === 0, 'repeated failures: locked for a while (' . $e . ')');
+@unlink(fb_paths()['data'] . '/signin-failures.json');
+ok(fb_sign_in('fbtest2', 't2', $e) !== '', 'after the wait: works');
+
+echo "shares, exactly as Samba decides\n";
+ok(array_keys(fb_shares()) === array('fbtest', 'Public', 'test'), 'shares (disabled one left out): ' . implode(',', array_keys(fb_shares())));
+ok(fb_share_access('yonevelt', 'test') === 'rw' && fb_share_access('admin', 'test') === 'rw', 'test: administrators read/write');
+ok(fb_share_access('fbtest', 'test') === 'ro' && fb_share_access('fbtest2', 'test') === 'ro', 'test: fbtest, fbtest2 read only (read list)');
+ok(fb_share_access('nobody', 'test') === '' && fb_share_access('nopass', 'test') === 'ro', 'test: nobody denied; any @users member read only');
+ok(fb_share_access('fbtest', 'fbtest') === 'rw' && fb_share_access('fbtest2', 'fbtest') === '', 'own share read/write; others denied (invalid users)');
+ok(fb_share_access('fbtest2', 'Public') === 'rw', 'Public (guest ok, writable): read/write');
+ok(fb_smb_list('"@users","fbtest2", fbtest +grp') === array('@users', 'fbtest2', 'fbtest', '+grp'), 'list parsing');
+$l = fb_locations('fbtest2');
+ok(array_keys($l) === array('s:Public', 's:test'), 'fbtest2 sees Public and test only');
+ok(array_keys(fb_locations('yonevelt')) === array('v:HD_a2', 's:fbtest', 's:Public', 's:test') && fb_locations('yonevelt')['v:HD_a2']['label'] === 'Volume_1', 'administrator: Volume_1 and every share');
+
+echo "paths stay inside\n";
+ok(fb_resolve('fbtest', 's:Public', 'Docs', $e) === realpath("$V/Public/Docs"), 'folder resolved');
+ok(fb_resolve('fbtest', 's:Public', '../Private', $e) === null, '.. refused');
+ok(fb_resolve('fbtest', 's:Public', 'escape-link', $e) === null && strpos($e, 'outside') !== false, 'link out of the share refused');
+ok(fb_resolve('fbtest', 's:Public', 'inside-link', $e) !== null, 'link inside the share works');
+ok(fb_resolve('fbtest', 's:Public', '.wdmc', $e) === null, 'hidden by veto files: refused for users');
+ok(fb_resolve('yonevelt', 's:Public', '.wdmc', $e) !== null, '... but not for administrators');
+ok(fb_resolve('fbtest2', 's:fbtest', '', $e) === null, 'share without access refused');
+ok(fb_resolve('fbtest', 'v:HD_a2', '', $e) === null, 'volume refused for users');
+ok(fb_resolve('yonevelt', 'v:HD_a2', 'Nas_Prog/app', $e) !== null, 'administrator: anywhere on the volume');
+ok(fb_resolve('fbtest', 's:Public', "a\0b", $e) === null, 'NUL refused');
+
+echo "listing\n";
+$r = fb_list('fbtest', 's:Public', '', $e);
+$names = array_map(function ($i) { return $i['n']; }, $r['items']);
+sort($names);
+ok($names === array('.hidden', 'Docs', 'blob.dat', 'inside-link', 'readme.txt'), 'user: veto and outside links left out: ' . implode(',', $names));
+ok($r['access'] === 'rw' && $r['real'] === '' && $r['free'] > 0, 'access, no real path for users, free space');
+$r = fb_list('yonevelt', 's:Public', '', $e);
+$a = array();
+foreach ($r['items'] as $i) $a[$i['n']] = $i;
+ok(isset($a['.wdmc']) && $a['escape-link']['b'] && $r['real'] === realpath("$V/Public"), 'administrator: everything, outside link marked, real path');
+ok($a['Docs']['d'] && !$a['readme.txt']['d'] && $a['readme.txt']['s'] === 6 && $a['readme.txt']['p'][0] === '-', 'kinds, sizes, rights');
+$t = fb_tree('fbtest', 's:Public', '', $e);
+ok($t['dirs'] === array('Docs'), 'tree: folders only');
+
+echo "changes\n";
+ok(!fb_mkdir('fbtest', 's:test', '', 'new', $e) && strpos($e, 'only read') !== false, 'read-only share: no new folder');
+ok(fb_mkdir('fbtest', 's:Public', '', 'New folder', $e), 'new folder');
+ok(!fb_mkdir('fbtest', 's:Public', '', 'New folder', $e), 'exists: refused');
+ok(!fb_mkdir('fbtest', 's:Public', '', '../x', $e) && !fb_mkdir('fbtest', 's:Public', '', '.wdmc', $e), 'bad and hidden names refused');
+if ($root) ok(fileowner("$V/Public/New folder") === 1007 && filegroup("$V/Public/New folder") === 2003, 'given to the user (1007:2003)');
+ok(fb_rename('fbtest', 's:Public', '', 'New folder', 'Renamed', $e) && is_dir("$V/Public/Renamed"), 'rename');
+ok(!fb_rename('fbtest', 's:Public', '', 'Renamed', 'Docs', $e), 'rename onto existing refused');
+ok(fb_rename('fbtest', 's:Public', '', 'Renamed', 'renamed', $e) && is_dir("$V/Public/renamed"), 'case-only rename works');
+$f = fb_read_text('fbtest', 's:Public', 'Docs', 'notes.txt', FB_TEXT_EDIT_MAX, $e);
+ok($f && $f['text'] === "line1\nline2\n" && $f['writable'], 'read text');
+ok(fb_read_text('fbtest', 's:Public', '', 'blob.dat', FB_TEXT_EDIT_MAX, $e) === null && strpos($e, 'not a text') !== false, 'binary refused');
+ok(fb_read_text('fbtest', 's:Public', 'Docs', 'big.bin', FB_TEXT_EDIT_MAX, $e) === null, 'too big refused');
+$m = fb_save_text('fbtest', 's:Public', 'Docs', 'notes.txt', "changed\n", $f['mtime'], $e);
+ok($m && file_get_contents("$V/Public/Docs/notes.txt") === "changed\n", 'save text');
+ok(fb_save_text('fbtest', 's:Public', 'Docs', 'notes.txt', "x", $f['mtime'] - 100, $e) === false && strpos($e, 'changed by someone') !== false, 'changed meanwhile: refused');
+ok(fb_save_text('fbtest', 's:test', '', 't.txt', "x", null, $e) === false, 'read-only share: no save');
+ok(fb_free_name("$V/Public", 'readme.txt') === 'readme (2).txt', 'free name');
+
+echo "uploads in pieces\n";
+$u = fb_upload_start('fbtest', 's:Public', 'Docs', 'up.bin', 10, '', $e);
+ok($u && strlen($u['id']) === 32, 'started');
+$part = "$V/Public/Docs/.fb-upload-" . $u['id'] . '.part';
+$s1 = fopen('php://memory', 'r+'); fwrite($s1, 'abcdef'); rewind($s1);
+ok(fb_upload_chunk('fbtest', $u['id'], 0, $s1, $e) === array('have' => 6), 'piece 1');
+$s2 = fopen('php://memory', 'r+'); fwrite($s2, 'XYZ'); rewind($s2);
+$r = fb_upload_chunk('fbtest', $u['id'], 3, $s2, $e);
+ok($e === 'out of step' && $r['have'] === 6, 'wrong offset: tells where to go on');
+$e = '';
+$s3 = fopen('php://memory', 'r+'); fwrite($s3, 'ghij'); rewind($s3);
+ok(fb_upload_chunk('fbtest2', $u['id'], 6, $s3, $e) === false, "someone else's upload refused");
+rewind($s3);
+ok(fb_upload_chunk('fbtest', $u['id'], 6, $s3, $e) === array('have' => 10), 'piece 2');
+ok(fb_upload_finish('fbtest', $u['id'], $e) && file_get_contents("$V/Public/Docs/up.bin") === 'abcdefghij' && !file_exists($part), 'finished: in place, no part file');
+if ($root) ok(fileowner("$V/Public/Docs/up.bin") === 1007, 'uploaded file belongs to the user');
+ok(fb_upload_start('fbtest', 's:Public', 'Docs', 'up.bin', 3, '', $e) === null && $e === 'exists', 'exists: asks');
+ok(fb_upload_start('fbtest', 's:Public', 'Docs', 'up.bin', 3, 'skip', $e)['skipped'], 'skip');
+$u2 = fb_upload_start('fbtest', 's:Public', 'Docs', 'up.bin', 3, 'rename', $e);
+ok($u2['name'] === 'up (2).bin', 'keep both: new name');
+fb_upload_abort('fbtest', $u2['id']);
+ok(!file_exists("$V/Public/Docs/.fb-upload-" . $u2['id'] . '.part'), 'stopped: part file removed');
+ok(fb_upload_start('fbtest', 's:test', '', 'x', 1, '', $e) === null, 'read-only share: no upload');
+$u3 = fb_upload_start('fbtest', 's:Public', 'Docs', 'over.bin', 2, '', $e);
+$s4 = fopen('php://memory', 'r+'); fwrite($s4, 'toolong'); rewind($s4);
+ok(fb_upload_chunk('fbtest', $u3['id'], 0, $s4, $e) === false, 'more data than announced: refused');
+
+echo "copy, move, delete (background jobs)\n";
+$j = fb_job_start('fbtest', array('op' => 'copy', 'loc' => 's:Public', 'path' => '', 'names' => array('Docs', 'readme.txt'), 'dest_loc' => 's:Public', 'dest_path' => 'renamed'), $e);
+ok($j !== null, 'copy started ' . $e);
+$d = fb_read_json(fb_job_file($j['id']));
+ok($d['state'] === 'done' && $d['files'] >= 6 && $d['filesDone'] === $d['files'] && $d['bytesDone'] === $d['bytes'], 'copy done: ' . $d['filesDone'] . '/' . $d['files'] . ' files, ' . $d['bytesDone'] . ' bytes');
+ok(file_get_contents("$V/Public/renamed/Docs/Deep/x.txt") === "deep\n" && filesize("$V/Public/renamed/Docs/big.bin") === 3000000, 'tree copied');
+ok(filemtime("$V/Public/renamed/readme.txt") === filemtime("$V/Public/readme.txt"), 'dates kept');
+if ($root) ok(fileowner("$V/Public/renamed/Docs/Deep/x.txt") === 1007, 'copies belong to the user');
+$j = fb_job_start('fbtest', array('op' => 'copy', 'loc' => 's:Public', 'path' => '', 'names' => array('readme.txt'), 'dest_loc' => 's:Public', 'dest_path' => 'renamed', 'policy' => 'rename'), $e);
+ok(is_file("$V/Public/renamed/readme (2).txt"), 'exists + keep both');
+file_put_contents("$V/Public/readme.txt", "new text\n");
+fb_job_start('fbtest', array('op' => 'copy', 'loc' => 's:Public', 'path' => '', 'names' => array('readme.txt'), 'dest_loc' => 's:Public', 'dest_path' => 'renamed', 'policy' => 'skip'), $e);
+ok(file_get_contents("$V/Public/renamed/readme.txt") === "hello\n", 'exists + skip');
+fb_job_start('fbtest', array('op' => 'copy', 'loc' => 's:Public', 'path' => '', 'names' => array('readme.txt'), 'dest_loc' => 's:Public', 'dest_path' => 'renamed', 'policy' => 'overwrite'), $e);
+ok(file_get_contents("$V/Public/renamed/readme.txt") === "new text\n", 'exists + overwrite');
+ok(fb_conflicts('fbtest', 's:Public', 'renamed', array('readme.txt', 'nope.txt'), $e) === array('readme.txt'), 'conflict check');
+ok(fb_job_start('fbtest', array('op' => 'copy', 'loc' => 's:Public', 'path' => '', 'names' => array('renamed'), 'dest_loc' => 's:Public', 'dest_path' => 'renamed/Docs'), $e) === null && strpos($e, 'into itself') !== false, 'into itself: refused');
+ok(fb_job_start('fbtest', array('op' => 'copy', 'loc' => 's:test', 'path' => '', 'names' => array('t.txt'), 'dest_loc' => 's:Public', 'dest_path' => ''), $e) !== null && is_file("$V/Public/t.txt"), 'copy from a read-only share works');
+ok(fb_job_start('fbtest', array('op' => 'move', 'loc' => 's:test', 'path' => '', 'names' => array('t.txt'), 'dest_loc' => 's:Public', 'dest_path' => 'renamed'), $e) === null, 'move out of a read-only share: refused');
+ok(fb_job_start('fbtest', array('op' => 'copy', 'loc' => 's:Public', 'path' => '', 'names' => array('readme.txt'), 'dest_loc' => 's:test', 'dest_path' => ''), $e) === null, 'copy into a read-only share: refused');
+ok(fb_job_start('fbtest2', array('op' => 'copy', 'loc' => 's:Public', 'path' => '', 'names' => array('readme.txt'), 'dest_loc' => 's:fbtest', 'dest_path' => ''), $e) === null, 'copy into a share without access: refused');
+ok(fb_job_start('fbtest', array('op' => 'copy', 'loc' => 's:Public', 'path' => '', 'names' => array('escape-link'), 'dest_loc' => 's:Public', 'dest_path' => 'renamed'), $e) === null, 'link out of the share: refused');
+$j = fb_job_start('fbtest', array('op' => 'move', 'loc' => 's:Public', 'path' => 'renamed', 'names' => array('Docs'), 'dest_loc' => 's:Public', 'dest_path' => ''), $e);
+$d = fb_read_json(fb_job_file($j['id']));
+ok($d['state'] === 'done', 'move onto an existing folder: merged (' . $d['state'] . ' ' . json_encode($d['errors']) . ')');
+ok(!is_dir("$V/Public/renamed/Docs") && is_file("$V/Public/Docs/Deep/x.txt"), 'merged, source removed');
+ok(file_get_contents("$V/Public/Docs/notes.txt") === "changed\n" && $d['skipped'] >= 3, 'existing files inside kept (skip): ' . $d['skipped'] . ' skipped');
+fb_job_start('fbtest', array('op' => 'move', 'loc' => 's:Public', 'path' => 'renamed', 'names' => array('readme (2).txt'), 'dest_loc' => 's:Public', 'dest_path' => 'Docs'), $e);
+ok(is_file("$V/Public/Docs/readme (2).txt") && !is_file("$V/Public/renamed/readme (2).txt"), 'move a file');
+$j = fb_job_start('fbtest', array('op' => 'delete', 'loc' => 's:Public', 'path' => '', 'names' => array('renamed', 't.txt')), $e);
+$d = fb_read_json(fb_job_file($j['id']));
+ok($d['state'] === 'done' && !file_exists("$V/Public/renamed") && !file_exists("$V/Public/t.txt"), 'delete a folder tree and a file');
+ok(fb_job_start('fbtest', array('op' => 'delete', 'loc' => 's:test', 'path' => '', 'names' => array('t.txt')), $e) === null, 'delete in a read-only share: refused');
+$jobs = fb_jobs('fbtest');
+ok(count($jobs) >= 8 && !isset($jobs[0]['items']) && fb_jobs('fbtest2') === array(), "jobs list: own only, without paths");
+
+echo "settings\n";
+$s = fb_save_settings('fbtest', array('columns' => array('owner' => false), 'sizes' => 'exact', 'window' => 'floating', 'float' => array('w' => 50), 'evil' => 1, 'dates' => 'bad'));
+ok($s && !$s['columns']['owner'] && $s['columns']['size'] && $s['sizes'] === 'exact' && $s['float']['w'] === 480 && !isset($s['evil']) && $s['dates'] === 'iso', 'cleaned and saved');
+ok(fb_settings('fbtest')['window'] === 'floating' && fb_settings('nobody-yet')['window'] === 'docked', 'read back; defaults for others');
+exit($fails ? 1 : 0);
+EOF
+
+export APP V R FB_ROOT="$R" FB_NAS_PROG="$T/np" FB_JOB_SYNC=1
+echo "server side (lib.php, job.php)"
+php "$T/t.php"; RC=$?
+
+echo "downloads as tar (dl.php)"
+cat > "$T/dl.php" <<'EOF'
+<?php
+$_GET = array('loc' => $argv[1], 'path' => $argv[2], 'names' => array_slice($argv, 3));
+$_SERVER['REQUEST_METHOD'] = 'GET';
+putenv('FB_TEST_USER=' . getenv('U'));
+require getenv('APP') . '/web/dl.php';
+EOF
+mkdir -p "$T/x1" "$T/x2"
+longname=$(printf 'n%.0s' {1..120})
+mkdir -p "$V/Public/Docs/$longname"
+echo long > "$V/Public/Docs/$longname/f.txt"
+U=fbtest php "$T/dl.php" s:Public "" Docs .wdmc readme.txt > "$T/a.tar" 2>/dev/null
+U=fbtest php "$T/dl.php" s:Public "" Docs readme.txt > "$T/b.tar"
+mkdir -p "$V/Public/Docs/.wdmc"; echo x > "$V/Public/Docs/.wdmc/thumb"
+U=fbtest php "$T/dl.php" s:Public "" Docs readme.txt > "$T/c.tar"
+U=yonevelt php "$T/dl.php" s:Public "" Docs > "$T/d.tar"
+check() { if eval "$2"; then echo "  ok    $1"; else echo "  FAIL  $1"; RC=1; fi; }
+check "hidden folder named: refused" "! tar -tf '$T/a.tar' >/dev/null 2>&1"
+check "tar readable by GNU tar, long names" "tar -xf '$T/b.tar' -C '$T/x1' && cmp -s '$T/x1/Docs/big.bin' '$V/Public/Docs/big.bin' && [ \"\$(cat '$T/x1/Docs/$longname/f.txt')\" = long ]"
+check "users: hidden folders left out inside" "! tar -tf '$T/c.tar' | grep -q wdmc"
+check "administrators: everything" "tar -tf '$T/d.tar' | grep -q 'Docs/.wdmc/thumb'"
+if command -v python3 >/dev/null; then
+    check "tar readable by Python's tarfile too" "python3 -c 'import tarfile,sys; t=tarfile.open(sys.argv[1]); assert len(t.getnames())>5' '$T/b.tar'"
+fi
+
+echo
+if [ "$RC" -eq 0 ]; then echo "All tests passed."; else echo "Some tests failed."; exit 1; fi
