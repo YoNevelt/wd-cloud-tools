@@ -20,7 +20,7 @@ other users here as well, and nobody can leave a share by a `..` path or a link 
 
 ## Install
 
-1. Download `MyCloudEX2Ultra_filebrowser_1.11.bin` (the newest version) from the [Releases](../../releases) page (or `dist/`).
+1. Download `MyCloudEX2Ultra_filebrowser_1.12.bin` (the newest version) from the [Releases](../../releases) page (or `dist/`).
 2. In the NAS dashboard: **Apps → Install an app manually** → choose the `.bin` file.
 3. Click **Configure**.
 
@@ -137,17 +137,22 @@ copies keep the rights and owner of the original (like `cp -p`). Devices, pipes 
 
 ### Find files (Alt+F7)
 
-Like Double Commander's, with three pages:
+Like Double Commander's, with two pages:
 
-* **Standard**: where to start (a location and a folder in it), subfolders to leave out, how deep (all, the
-  current folder only, or 1-10 levels), follow links to folders; the file mask (`*.jpg;*.png`; *Search for part
-  of the file name* finds `notes` in `my notes.txt`; or a regular expression) and files to leave out; text in
-  the files - or files *not* containing it - case sensitive or not, as a regular expression, or as
-  hexadecimal bytes (`4D 5A 90 00`).
-* **Advanced**: files and / or folders, modified between two dates, not older than so many minutes / hours /
-  days / weeks / months / years, the file size between two values, the rights (`?rwx??????`, `?` = any) and the
-  owner.
-* **Results**: the files found (up to 10 000) with their folder, size and date - sortable, with ticks.
+* **Conditions**, in frames:
+  * **Folders** - where to start: **Current path** (the panel's folder), or a location's top, or any folder
+    chosen with **Browse...** (a folder chooser: double-click or Enter opens a folder, Backspace goes up);
+    how deep (all, the current folder only, or 1-10 levels), subfolders to leave out, follow links to folders.
+  * **Files** - the file mask (`*.jpg;*.png`; *Search for part of the file name* finds `notes` in
+    `my notes.txt`; or a regular expression) and files to leave out.
+  * **Find text** - text in the files, or files *not* containing it, case sensitive or not, as a regular
+    expression, or as hexadecimal bytes (`4D 5A 90 00`).
+  * **Properties** - files and / or folders, modified between two dates, not older than so many minutes /
+    hours / days / weeks / months / years, the file size between two values, the rights (`?rwx??????`,
+    `?` = any) and the owner.
+* **Results** - shown once something is found, and opened by itself when the search is finished (if nothing
+  matches, the line at the bottom says so): the files found (up to 10 000) with their folder, size and date -
+  sortable, with ticks.
   **Go to file** (or Enter, or a double-click) opens its folder in the active panel with the cursor on it;
   **Copy paths** copies the full paths of the ticked ones; Shift+click opens one in a new browser tab.
 
@@ -232,6 +237,9 @@ The buttons at the top right:
 
 The choice, the floating window's place and size, the columns and widths, and the last folder are saved for
 each user.
+
+Every window (settings, copy, find, properties...) can be moved by its title bar; a window opened from another
+one (such as Browse... in Find) stands over it.
 
 ### Panel settings
 
