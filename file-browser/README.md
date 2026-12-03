@@ -20,7 +20,7 @@ other users here as well, and nobody can leave a share by a `..` path or a link 
 
 ## Install
 
-1. Download `MyCloudEX2Ultra_filebrowser_1.10.bin` (the newest version) from the [Releases](../../releases) page (or `dist/`).
+1. Download `MyCloudEX2Ultra_filebrowser_1.11.bin` (the newest version) from the [Releases](../../releases) page (or `dist/`).
 2. In the NAS dashboard: **Apps → Install an app manually** → choose the `.bin` file.
 3. Click **Configure**.
 
@@ -235,7 +235,7 @@ each user.
 
 ### Panel settings
 
-Three pages, saved per user:
+Three pages, saved per user; the window takes the size of the page you are on:
 
 * **Columns** - Size, Modified, Owner and Rights (Name and Ext are always shown), width reset, hidden files,
   folders first.
@@ -263,7 +263,8 @@ The notes above the list have a **×** to close them (they come back after a rel
 (switches that warning off; Panel settings › Behaviour turns it on again). The large-download question has a
 **Don't ask again** tick.
 
-**File type colours** (on the Style page, a colour for each type and an ON / OFF switch): ON colours the names
+**File type colours** (on the Style page: a colour for programs, scripts, media - pictures, video and sound - and
+documents, and an ON / OFF switch): ON colours the names
 by type over the text colour (a ticked row or the cursor still uses its own colours); OFF uses the text colour
 only. The System default colours:
 

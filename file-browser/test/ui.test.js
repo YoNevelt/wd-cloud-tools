@@ -297,8 +297,6 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await p.uncheck('[data-col=owner]');
   await p.click('#fbx-modal [data-ft=style]');
   assert(await p.isVisible('#fbx-s-rows') && await p.isVisible('[data-th=cursor]') && await p.isHidden('[data-col=size]'), 'Style page shown, Columns hidden');
-  const bw = await p.$$eval('#fbx-s-start, #fbx-s-dbl', e => e.map(x => Math.round(x.getBoundingClientRect().width)));
-  assert(bw[0] === bw[1], 'Behaviour: Start in and Double-click as wide as each other: ' + bw.join(','));
   await p.selectOption('#fbx-s-rows', 'large');
   await p.selectOption('#fbx-s-fsz', '16');
   assert((await p.$$eval('#fbx-s-ff2 option', o => o.length)) >= 1, 'font families offered');
@@ -637,7 +635,15 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   // one click opens folders (setting)
   await p.click('#fbx-settings');
+  const wCols = await p.$eval('#fbx-modal .fbx-dlg', e => e.offsetWidth);
+  await p.click('#fbx-modal [data-ft=style]');
+  await sleep(300);
+  const wStyle = await p.$eval('#fbx-modal .fbx-dlg', e => e.offsetWidth);
   await p.click('#fbx-modal [data-ft=beh]');
+  await sleep(300);
+  const bw = await p.$$eval('#fbx-s-start, #fbx-s-dbl', e => e.map(x => Math.round(x.getBoundingClientRect().width)));
+  assert(bw[0] === bw[1] && bw[0] > 50, 'Behaviour: Start in and Double-click as wide as each other: ' + bw.join(','));
+  assert(wStyle > wCols + 200 && await p.$eval('#fbx-modal .fbx-dlg', e => e.offsetWidth) < wStyle - 200, 'the settings window takes the size of each page: ' + wCols + ' / ' + wStyle);
   await p.check('#fbx-s-one');
   await p.click('#fbx-modal .fbx-pri');
   assert(await p.$eval('#fbx-grid .fbx-row.fbx-dir .fbx-n span', e => getComputedStyle(e).color) === 'rgb(0, 103, 166)', 'one click: folder names look like links');
