@@ -12,8 +12,8 @@
 // The web server runs PHP as root, so every path is checked here: it must stay inside the location after
 // resolving links. New files and folders are given to the signed-in user, as Samba does.
 
-define('FB_VERSION', '1.15');
-define('FB_BUILD', 15);                 // the same number in api.php, dl.php and index.php: all files from one package
+define('FB_VERSION', '1.16');
+define('FB_BUILD', 16);                 // the same number in api.php, dl.php and index.php: all files from one package
 define('FB_NAME', 'File Browser');
 define('FB_PKG', 'filebrowser');
 define('FB_ADMIN_GROUP', 'administrators');

@@ -571,6 +571,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const rl = await p.$$eval('#ff-rwx tr:first-child th', e => e.map(x => Math.round(x.getBoundingClientRect().top)));
   const bot = await p.$$eval('#fbx-modal .fbx-fcol', e => e.map(c => Math.round(c.lastElementChild.getBoundingClientRect().bottom)));
   assert(rl.every(t => t === rl[0]) && bot[0] === bot[1], 'Rights on the line of Read / Write / Execute; Properties as tall as the frames beside it');
+  const ra = await p.evaluate(() => { const o = document.querySelector('#ff-owner').getBoundingClientRect(), w = document.querySelector('#ff-rwx tr:nth-child(2) td:nth-child(2)').getBoundingClientRect(), x = document.querySelector('#ff-rwx th:last-child').getBoundingClientRect(); return [Math.round(o.left), Math.round(w.left), Math.round(o.right), Math.round(x.right)]; });
+  assert(ra[0] === ra[1] && ra[2] === ra[3], 'Rights: Owner / Group / Others start under the Owner list, Execute ends with it: ' + ra.join(','));
   assert(await p.$eval('label:has(#ff-links)', e => e.getBoundingClientRect().width) < 260, 'a tick box is clickable only as wide as its text');
   const vis = () => p.$$eval('#fbx-modal .fbx-df button', e => e.filter(x => !x.hidden).map(x => x.textContent).join('|'));
   assert(await vis() === 'New search|Close|Start', 'Conditions: no Copy paths, Go to file or Stop: ' + await vis());

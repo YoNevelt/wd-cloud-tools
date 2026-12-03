@@ -5,7 +5,7 @@
 ini_set('display_errors', '0');
 require __DIR__ . '/lib.php';
 // PHP may still have older copies of these files in its cache right after an update: then drop them
-if (!defined('FB_BUILD') || FB_BUILD !== 15) {
+if (!defined('FB_BUILD') || FB_BUILD !== 16) {
     if (function_exists('opcache_invalidate')) foreach (glob(__DIR__ . '/*.php') ?: array() as $f) @opcache_invalidate($f, true);
     header('Cache-Control: no-store');
     echo '<div style="font:14px Arial;padding:20px">The File Browser was just updated. Please reload the page.</div>';
@@ -270,8 +270,11 @@ if (!$fragment) {
 #fbx-modal .fbx-pair input, #fbx-modal .fbx-pair select, #fbx-modal .fbx-pair3 input, #fbx-modal .fbx-pair3 select { width: 100%; min-width: 0; }
 /* Find › Properties › Rights: "Rights" in the label column, on the line of Read / Write / Execute; the boxes under the fields */
 #fbx-modal .fbx-rrow { grid-column: 1 / -1; }
-#fbx-modal #ff-rwx th:first-child { width: 150px; padding: 3px 0; }
-#fbx-modal #ff-rwx td:first-child { padding-left: 16px; }
+#fbx-modal #ff-rwx { width: 100%; }
+#fbx-modal #ff-rwx th, #fbx-modal #ff-rwx td { padding: 3px 0 3px 18px; }
+#fbx-modal #ff-rwx th:first-child, #fbx-modal #ff-rwx td:first-child { width: 150px; padding: 3px 0; }
+#fbx-modal #ff-rwx td:nth-child(2) { padding-left: 0; text-align: left; color: #5f6b73; }
+#fbx-modal #ff-rwx th:nth-child(n+3), #fbx-modal #ff-rwx td:nth-child(n+3) { width: 1%; white-space: nowrap; text-align: center; }
 #fbx-modal #ff-rwx + .fbx-hint { padding-left: 150px; }
 /* the Properties frame as tall as the three frames beside it */
 #fbx-modal .fbx-fcol > .fbx-box:only-child { flex: 1; }
@@ -2425,8 +2428,8 @@ var FBX = (function () {
         // rights as in Properties, each box with three states: any (a dash), set (ticked), not set (empty)
         var rightsBoxes = function (pat) {
             var who = ['Owner', 'Group', 'Others'], letters = 'rwxrwxrwx';
-            return '<table class="fbx-rwx" id="ff-rwx"><tr><th>Rights</th><th>Read</th><th>Write</th><th>Execute</th></tr>' + who.map(function (w, r) {
-                return '<tr><td>' + w + '</td>' + [0, 1, 2].map(function (c) {
+            return '<table class="fbx-rwx" id="ff-rwx"><tr><th>Rights</th><th></th><th>Read</th><th>Write</th><th>Execute</th></tr>' + who.map(function (w, r) {
+                return '<tr><td></td><td>' + w + '</td>' + [0, 1, 2].map(function (c) {
                     var i = r * 3 + c, ch = (pat || '').charAt(i + 1), st = ch === letters.charAt(i) ? 'y' : ch === '-' ? 'n' : '?';
                     return '<td><input type="checkbox" data-rb="' + i + '" data-st="' + st + '"' + (st === 'y' ? ' checked' : '') + ' aria-label="' + w + ' ' + ['read', 'write', 'execute'][c] + '"></td>';
                 }).join('') + '</tr>';
