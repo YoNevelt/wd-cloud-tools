@@ -20,7 +20,7 @@ other users here as well, and nobody can leave a share by a `..` path or a link 
 
 ## Install
 
-1. Download `MyCloudEX2Ultra_filebrowser_1.09.bin` (the newest version) from the [Releases](../../releases) page (or `dist/`).
+1. Download `MyCloudEX2Ultra_filebrowser_1.10.bin` (the newest version) from the [Releases](../../releases) page (or `dist/`).
 2. In the NAS dashboard: **Apps → Install an app manually** → choose the `.bin` file.
 3. Click **Configure**.
 
@@ -248,7 +248,8 @@ Three pages, saved per user:
   selection** (ticked rows filled with the mark colour); **Use inactive selection colours** (the other panel's
   cursor and marks in the inactive colours); the brightness of the inactive panel; and the current path's
   text and background, active and inactive. A preview shows an active and an inactive panel as you change
-  them; **File Browser colours** and **Double Commander classic** fill in every colour at once. Each colour is a
+  them. **Presets**: **System default** (the File Browser's own colours - fixed ones, not read from the
+  computer) and **Nostalgic theme** (the classic blue file manager look) fill in every colour at once. Each colour is a
   drop-down of the standard colours, as in Double Commander (Black, Maroon, Green ... White, Money Green, Sky
   Blue, Cream, Medium Gray); **Custom...** opens the browser's colour picker for any other. (Double Commander's
   list also has the Windows system colours, such as Window or Menu Highlight; they follow the Windows theme, so
@@ -262,8 +263,9 @@ The notes above the list have a **×** to close them (they come back after a rel
 (switches that warning off; Panel settings › Behaviour turns it on again). The large-download question has a
 **Don't ask again** tick.
 
-**File type colours** (ON / OFF, on the Style page): ON colours the names by type over the text colour (a
-ticked row or the cursor still uses its own colours); OFF uses the text colour only.
+**File type colours** (on the Style page, a colour for each type and an ON / OFF switch): ON colours the names
+by type over the text colour (a ticked row or the cursor still uses its own colours); OFF uses the text colour
+only. The System default colours:
 
 | Colour | Files |
 |---|---|

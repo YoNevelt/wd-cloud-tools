@@ -267,8 +267,8 @@ $s = fb_save_settings('fbtest', array('font' => array('family' => 'Consolas', 's
 ok($s['font'] === array('family' => 'Consolas', 'style' => 'bold', 'size' => 24) && $s['colors'] === false && $s['start'] === 'r:', 'font, colours, start in Root');
 $s = fb_save_settings('fbtest', array('font' => array('family' => 'x"; } body { y', 'style' => 'wild')));
 ok($s['font']['family'] === '' && $s['font']['style'] === 'regular', 'bad font values refused');
-$s = fb_save_settings('fbtest', array('theme' => array('bg' => '#000080', 'text' => 'red; x', 'mark' => '#FFFF00', 'evil' => '#123456', 'frame' => 0, 'dim' => 5)));
-ok($s['theme'] === array('bg' => '#000080', 'mark' => '#ffff00', 'frame' => false, 'dim' => 40), 'colours: only #rrggbb kept, switches as true/false, brightness 40-100');
+$s = fb_save_settings('fbtest', array('theme' => array('bg' => '#000080', 'text' => 'red; x', 'mark' => '#FFFF00', 'kDoc' => '#008080', 'evil' => '#123456', 'frame' => 0, 'dim' => 5)));
+ok($s['theme'] === array('bg' => '#000080', 'mark' => '#ffff00', 'kDoc' => '#008080', 'frame' => false, 'dim' => 40), 'colours: only #rrggbb kept, switches as true/false, brightness 40-100');
 $s = fb_save_settings('fbtest', array('warn' => array('bigtar' => 0, 'top' => true, 'evil' => false), 'warnAll' => 0));
 ok($s['warn'] === array('top' => true, 'bigtar' => false) && $s['warnAll'] === false && fb_settings('nobody-yet')['warnAll'] === true, 'warnings: known names only, all on by default');
 

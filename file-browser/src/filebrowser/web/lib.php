@@ -12,8 +12,8 @@
 // The web server runs PHP as root, so every path is checked here: it must stay inside the location after
 // resolving links. New files and folders are given to the signed-in user, as Samba does.
 
-define('FB_VERSION', '1.09');
-define('FB_BUILD', 9);                 // the same number in api.php, dl.php and index.php: all files from one package
+define('FB_VERSION', '1.10');
+define('FB_BUILD', 10);                 // the same number in api.php, dl.php and index.php: all files from one package
 define('FB_NAME', 'File Browser');
 define('FB_PKG', 'filebrowser');
 define('FB_ADMIN_GROUP', 'administrators');
@@ -1028,7 +1028,7 @@ function fb_clean_settings($in)
     // the panels' colours (Style): #rrggbb colours, switches, and the brightness of the inactive panel
     if (isset($in['theme']) && is_array($in['theme'])) {
         $o['theme'] = array();
-        foreach (array('text', 'bg', 'bg2', 'mark', 'markBg', 'cursor', 'cursorText', 'border', 'inCursor', 'inMark', 'pText', 'pBg', 'pInText', 'pInBg') as $k) {
+        foreach (array('text', 'bg', 'bg2', 'mark', 'markBg', 'cursor', 'cursorText', 'border', 'inCursor', 'inMark', 'pText', 'pBg', 'pInText', 'pInBg', 'kExe', 'kScript', 'kMedia', 'kDoc') as $k) {
             if (isset($in['theme'][$k]) && is_string($in['theme'][$k]) && preg_match('/^#[0-9a-fA-F]{6}$/', $in['theme'][$k])) $o['theme'][$k] = strtolower($in['theme'][$k]);
         }
         foreach (array('frame', 'useBorder', 'inverted', 'inactiveSel') as $k) if (isset($in['theme'][$k])) $o['theme'][$k] = (bool)$in['theme'][$k];
