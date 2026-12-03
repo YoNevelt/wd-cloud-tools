@@ -136,6 +136,44 @@ check "unlock there, data still there" 'api "{\"action\":\"unlock\",\"id\":\"$ID
 check "stop.sh locks everything" 'sh "$NP/cryptomator/stop.sh" && sleep 2 && ! grep -q "Plain$$" /proc/mounts && ! grep -q "cryptomator-vaults" /etc/samba/smb.conf'
 check "remove from list keeps files" 'api "{\"action\":\"remove\",\"ids\":[\"$ID\"]}" | grep -q "\"ok\":true" && [ -f "/mnt/HD/HD_a2/Private/$NAME/vault.cryptomator" ]'
 check "open existing" 'api "{\"action\":\"add_existing\",\"path\":\"/mnt/HD/HD_a2/Private/$NAME\",\"user\":\"yonevelt\"}" | grep -q "\"ok\":true"'
+echo "== YubiKey (simulated key: test/yk_sim.py; the installed cm-yk replaced by its test build)"
+YKS=/tmp/cv-yk.sock
+gcc -Os -Wall -Wextra -Werror -DCMYK_SIM -DCMYK_SIM_SOCK="\"$YKS\"" -o "$NP/cryptomator/bin/cm-yk" "$HERE/helper/cm-yk.c"
+rm -f "$YKS"
+yk_hmac() { python3 -c "import hmac,hashlib,sys; print(hmac.new(bytes.fromhex(sys.argv[1]), bytes.fromhex(sys.argv[2]), hashlib.sha1).hexdigest())" "$1" "$2"; }
+check "no key: status says so" '[ "$(api "{\"action\":\"status\"}" | json "d[\"status\"][\"yubikey\"]")" = False ]'
+python3 "$HERE/test/yk_sim.py" "$YKS" > /dev/null 2>&1 & YKSIM=$!
+trap 'kill $WWW $YKSIM 2>/dev/null' EXIT
+for _ in $(seq 50); do [ -S "$YKS" ] && break; sleep 0.1; done
+check "key plugged in" '[ "$(api "{\"action\":\"yk_present\"}" | json "d[\"present\"]")" = True ] && [ "$(api "{\"action\":\"status\"}" | json "d[\"status\"][\"yubikey\"]")" = True ]'
+check "key status: firmware, empty slot 2" '[ "$(api "{\"action\":\"yk_status\"}" | json "(d[\"key\"][\"version\"], d[\"key\"][\"slot2\"][\"configured\"])")" = "('"'"'5.4.3'"'"', False)" ]'
+SEED=$(api '{"action":"yk_seed"}' | json 'd["seed"]')
+check "generated seed: 20 bytes" 'echo "$SEED" | grep -qE "^[0-9a-f]{40}$"'
+check "bad seed refused" 'api "{\"action\":\"yk_program\",\"slot\":2,\"seed\":\"12zz\"}" | grep -q "40 hex digits"'
+check "configure slot 2 (written and tested against the seed)" 'api "{\"action\":\"yk_program\",\"slot\":2,\"seed\":\"$SEED\"}" | grep -q "\"ok\":true"'
+check "slot in use: not replaced unless confirmed" 'api "{\"action\":\"yk_program\",\"slot\":2,\"seed\":\"$SEED\"}" | grep -q "slot 2 is in use"'
+check "use current setting: slot 2 answers" 'api "{\"action\":\"yk_test\",\"slot\":2}" | grep -q "\"ok\":true" && api "{\"action\":\"yk_test\",\"slot\":1}" | grep -q "slot 1 did not answer"'
+YN="YubiKey Vault $$"
+R=$(api "{\"action\":\"create\",\"name\":\"$YN\",\"parent\":\"/mnt/HD/HD_a2/Private\",\"user\":\"yonevelt\",\"password\":\"\",\"yubikey\":{\"slot\":2},\"recovery_key\":true,\"mount\":{\"mode\":\"auto\"}}")
+YID=$(echo "$R" | json 'd.get("id","")')
+YKEY=$(echo "$R" | json 'd.get("recovery_key","")')
+yk_chal() { python3 -c "import json,sys; print([v for v in json.load(open(sys.argv[1])) if v['id']==sys.argv[2]][0]['yubikey']['challenge'])" "$NP/custom/cryptomator/vaults.json" "$YID" 2>/dev/null; }
+CHAL=$(yk_chal)
+check "created with the YubiKey only: a challenge of its own, no phrase" '[ -n "$YID" ] && echo "$CHAL" | grep -qE "^[0-9a-f]{64}$" && api "{\"action\":\"status\"}" | grep -q "\"phrase\":false"'
+check "unlock with the YubiKey" '[ "$(api "{\"action\":\"unlock\",\"id\":\"$YID\",\"password\":\"\",\"yubikey\":true}" | json "d[\"state\"][\"state\"]")" = unlocked ]'
+check "lock" 'api "{\"action\":\"lock\",\"id\":\"$YID\"}" | grep -q "\"ok\":true"'
+check "the password is the response in hex: opens without the key too (as on a PC)" '[ "$(api "{\"action\":\"unlock\",\"id\":\"$YID\",\"password\":\"$(yk_hmac $SEED $CHAL)\"}" | json "d[\"state\"][\"state\"]")" = unlocked ] && api "{\"action\":\"lock\",\"id\":\"$YID\"}" | grep -q "\"ok\":true"'
+check "change password: YubiKey + key phrase" 'api "{\"action\":\"change_password\",\"id\":\"$YID\",\"old\":\"\",\"old_yubikey\":true,\"new\":\"my phrase\",\"new_yubikey\":{\"slot\":2}}" | grep -q "plus your key phrase"'
+CHAL2=$(yk_chal)
+check "... a new challenge, phrase noted" '[ "$CHAL2" != "$CHAL" ] && api "{\"action\":\"status\"}" | grep -q "\"phrase\":true"'
+check "wrong key phrase refused, with a hint" 'api "{\"action\":\"unlock\",\"id\":\"$YID\",\"password\":\"other\",\"yubikey\":true}" | grep -q "the YubiKey.s response plus the key phrase"'
+check "recovery key with the YubiKey + phrase" '[ "$(api "{\"action\":\"recovery_key\",\"id\":\"$YID\",\"password\":\"my phrase\",\"yubikey\":true}" | json "d[\"recovery_key\"]")" = "$YKEY" ]'
+check "the whole password typed: response + phrase" '[ "$(api "{\"action\":\"recovery_key\",\"id\":\"$YID\",\"password\":\"$(yk_hmac $SEED $CHAL2)my phrase\"}" | json "d[\"recovery_key\"]")" = "$YKEY" ]'
+kill $YKSIM; wait $YKSIM 2>/dev/null; rm -f "$YKS"
+check "key unplugged: says so" '[ "$(api "{\"action\":\"yk_present\"}" | json "d[\"present\"]")" = False ] && api "{\"action\":\"unlock\",\"id\":\"$YID\",\"password\":\"my phrase\",\"yubikey\":true}" | grep -q "no YubiKey is plugged into the NAS"'
+check "recover: plain password again, YubiKey setting gone" 'api "{\"action\":\"recover\",\"id\":\"$YID\",\"recovery_key\":\"$YKEY\",\"new\":\"plain password 9\"}" | grep -q "\"ok\":true" && [ -z "$(yk_chal)" ]'
+python3 "$HERE/test/yk_sim.py" "$YKS" > /dev/null 2>&1 & YKSIM=$!     # plugged in again (blank) for the browser test
+for _ in $(seq 50); do [ -S "$YKS" ] && break; sleep 0.1; done
 check "no PHP errors" '! grep -qiE "PHP (Warning|Notice|Fatal|Deprecated)" /tmp/cv-www.log'
 
 if command -v node >/dev/null && [ -d "${PW_DIR:-/nonexistent}/node_modules/playwright" ]; then

@@ -75,6 +75,63 @@ const assert = (cond, what) => { if (!cond) throw new Error('FAILED: ' + what); 
   await p.locator('#cmv_detail button', { hasText: 'Lock' }).first().click();
   await p.waitForSelector('#cmv_detail .cmv_badge.cmv_locked', { timeout: 120000 });
 
+  // YubiKey (a simulated key is "plugged in": test_nas.sh): create a vault with it, unlock, then unplug
+  const yname = 'UI YubiKey ' + Date.now();
+  await p.click('#cmv_add'); await p.click('#cmv_menu div[data-do=create]');
+  await p.fill('#cmv_w_name', yname); await btn('Next').click();
+  await p.waitForSelector('.cmv_pickbox tbody tr');
+  await p.locator('.cmv_pickbox tbody tr', { hasText: 'Private' }).dblclick();
+  await p.waitForFunction(() => document.querySelector('.cmv_result').textContent.includes('/Private/'));
+  await btn('Next').click();
+  await p.waitForSelector('input[name=cmv_mm]');
+  await btn('Next').click();
+  await p.waitForSelector('#cmv_dbody .cmv_yk_use');
+  assert(!(await p.isChecked('#cmv_dbody .cmv_yk_use')) && await p.isVisible('#cmv_dbody .cmv_meter'), 'password step: "Use YubiKey" offered (key plugged in), typed password by default');
+  await p.check('#cmv_dbody .cmv_yk_use');
+  await p.waitForSelector('.cmv_yk_seedtext');
+  assert(!(await p.isVisible('#cmv_dbody .cmv_meter')) && /Slot 2 \(long touch\) - empty/.test(await p.textContent('.cmv_yk_box')), 'YubiKey: slot 2 empty, configure with a generated seed');
+  assert(/^([0-9a-f]{8} ){4}[0-9a-f]{8}$/.test((await p.textContent('.cmv_yk_seedtext')).trim()), 'generated seed shown (40 hex digits)');
+  await p.click('.cmv_yk_program');
+  await p.waitForSelector('.cmv_yk_withphrase', { timeout: 60000 });
+  assert(/set up for HMAC-SHA1 challenge-response/.test(await p.textContent('.cmv_yk_done')) && /set up for challenge-response/.test(await p.textContent('.cmv_yk_box')), 'slot 2 configured and tested');
+  await p.check('.cmv_yk_withphrase');
+  await p.fill('.cmv_yk_p1', 'ui phrase'); await p.fill('.cmv_yk_p2', 'ui phrasx');
+  await btn('Create Vault').click();
+  assert(/do not match/.test(await dmsg()), 'key phrase mismatch refused');
+  await p.fill('.cmv_yk_p2', 'ui phrase');
+  await btn('Create Vault').click();
+  await p.waitForSelector('#cmv_rk_next', { timeout: 180000 });
+  await p.locator('label.cmv_check', { hasText: 'secure backup' }).locator('input').check();
+  await p.click('#cmv_rk_next');
+  await p.waitForFunction(() => !document.querySelector('#cmv_t_lock').disabled, null, { timeout: 240000 });
+  assert(/The vault opens/.test(await p.textContent('#cmv_dbody')), 'created with YubiKey + key phrase; the test step unlocks with the key');
+  await p.click('#cmv_t_lock');
+  await p.waitForSelector('#cmv_detail .cmv_badge.cmv_locked', { timeout: 120000 });
+  assert(/YubiKey \(slot 2, serial 12345678\) response \+ key phrase/.test(await p.textContent('#cmv_detail .cmv_info')), 'details: how the password is built');
+  await p.locator('#cmv_detail button', { hasText: 'Unlock' }).click();
+  await p.waitForSelector('#cmv_dbody .cmv_yk_use');
+  assert(await p.isChecked('#cmv_dbody .cmv_yk_use') && /Key phrase/.test(await p.textContent('#cmv_dbody')), 'unlock: YubiKey ticked, asks for the key phrase');
+  await p.fill('#cmv_dbody .cmv_yk_pw', 'not it');
+  await p.keyboard.press('Enter');
+  await p.waitForFunction(() => !document.querySelector('#cmv_dbody .cmv_spin'), null, { timeout: 180000 });
+  { const m = await dmsg(); assert(/key phrase/.test(m), 'wrong key phrase: ' + m); }
+  await p.fill('#cmv_dbody .cmv_yk_pw', 'ui phrase');
+  await btn('Unlock').click();
+  await p.waitForSelector('#cmv_detail .cmv_badge.cmv_unlocked', { timeout: 180000 });
+  assert(true, 'unlocked with the YubiKey + key phrase');
+  await p.locator('#cmv_detail button', { hasText: 'Vault Options' }).click();
+  await p.click('.cmv_tabs span[data-t=password]');
+  assert(/ykman otp calculate 2 [0-9a-f]{64}/.test(await p.textContent('#cmv_dbody')), 'Password tab: how to open the vault on a computer');
+  await btn('Close').click();
+  await p.locator('#cmv_detail button', { hasText: 'Lock' }).first().click();
+  await p.waitForSelector('#cmv_detail .cmv_badge.cmv_locked', { timeout: 120000 });
+  await p.locator('#cmv_detail button', { hasText: 'Unlock' }).click();
+  await p.waitForSelector('#cmv_dbody .cmv_yk_use');
+  require('fs').unlinkSync('/tmp/cv-yk.sock');              // "unplug" the key
+  await p.waitForSelector('#cmv_dbody .cmv_yk_use', { state: 'detached', timeout: 10000 });
+  assert(/plug the key into the NAS, or type the whole password/.test(await p.textContent('#cmv_dbody')), 'key unplugged: the YubiKey option disappears from the open dialog');
+  await btn('Cancel').click();
+
   // list: Space ticks, - removes the ticked vault
   const row = p.locator('#cmv_vaults tbody tr', { hasText: name });
   await row.focus(); await p.keyboard.press('Space');

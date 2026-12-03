@@ -41,7 +41,7 @@ if (!is_array($in) || !isset($in['action']) || !is_string($in['action'])) {
 $paths = cv_paths();
 if (!is_dir($paths['run'])) @mkdir($paths['run'], 0700, true);
 $lock = @fopen($paths['run'] . '/api.lock', 'c');
-$readOnly = in_array($in['action'], array('status', 'browse', 'log', 'wait'), true);
+$readOnly = in_array($in['action'], array('status', 'browse', 'log', 'wait', 'yk_present', 'yk_status', 'yk_seed'), true);
 if ($lock && !$readOnly) flock($lock, LOCK_EX);
 
 $vaults = cv_vaults();
@@ -101,15 +101,19 @@ switch ($in['action']) {
 
     case 'unlock':
         cv_need($v);
-        if (!cv_unlock($vaults, $v, $pw('password'), $error)) cv_result(false, '', $error);
+        $secret = cv_secret_now($v, $in, 'password', 'yubikey', $error);
+        if ($secret === null) cv_result(false, '', $error);
+        $wrong = function ($e) use ($v, $in) { return empty($in['yubikey']) ? $e : cv_yk_wrong($v, $e); };
+        if (!cv_unlock($vaults, $v, $secret, $error)) cv_result(false, '', $wrong($error));
+        $secret = '';
         $st = cv_wait_unlock($vaults, $v, 45);
-        if ($st['state'] === 'locked') cv_result(false, '', $st['error'] !== '' ? $st['error'] : cv_unlock_error($v['id']));
+        if ($st['state'] === 'locked') cv_result(false, '', $wrong($st['error'] !== '' ? $st['error'] : cv_unlock_error($v['id'])));
         cv_reply(array('ok' => true, 'state' => $st));
 
     case 'wait':
         cv_need($v);
         $st = cv_wait_unlock($vaults, $v, 20);
-        if ($st['state'] === 'locked' && $st['error'] !== '') cv_result(false, '', $st['error']);
+        if ($st['state'] === 'locked' && $st['error'] !== '') cv_result(false, '', empty($in['yubikey']) ? $st['error'] : cv_yk_wrong($v, $st['error']));
         cv_reply(array('ok' => true, 'state' => $st));
 
     case 'lock':
@@ -164,22 +168,66 @@ switch ($in['action']) {
 
     case 'change_password':
         cv_need($v);
-        $ok = cv_change_password($v, $pw('old'), $pw('new'), $error);
-        cv_result($ok, 'Password changed. The old masterkey file is kept as a backup in the vault folder (masterkey.cryptomator.*.bkup) - '
-            . 'it still opens with the OLD password; delete it if that password was compromised.', $error);
+        $old = cv_secret_now($v, $in, 'old', 'old_yubikey', $error);
+        if ($old === null) cv_result(false, '', $error);
+        $yk = null;
+        $new = cv_secret_new($in, 'new', 'new_yubikey', $yk, $error);
+        if ($new === null) cv_result(false, '', $error);
+        $ok = cv_change_password($v, $old, $new, $error);
+        $old = $new = '';
+        if (!$ok) cv_result(false, '', empty($in['old_yubikey']) ? $error : cv_yk_wrong($v, $error));
+        $v['yubikey'] = $yk;
+        $vaults[$v['id']] = $v;
+        if (!cv_vaults_save($vaults, $error)) cv_result(false, '', 'The password was changed, but the vault list could not be saved: ' . $error);
+        cv_result(true, 'Password changed' . ($yk ? ' - it is now the YubiKey\'s response (slot ' . $yk['slot'] . ')' . ($yk['phrase'] ? ' plus your key phrase' : '') : '')
+            . '. The old masterkey file is kept as a backup in the vault folder (masterkey.cryptomator.*.bkup) - '
+            . 'it still opens with the OLD password; delete it if that password was compromised.', '');
 
     case 'recovery_key':
         cv_need($v);
         $key = '';
-        $ok = cv_show_recovery_key($v, $pw('password'), $key, $error);
+        $secret = cv_secret_now($v, $in, 'password', 'yubikey', $error);
+        if ($secret === null) cv_result(false, '', $error);
+        $ok = cv_show_recovery_key($v, $secret, $key, $error);
+        if (!$ok && !empty($in['yubikey'])) $error = cv_yk_wrong($v, $error);
         cv_result($ok, '', $error, array('recovery_key' => $key));
 
     case 'recover':
         cv_need($v);
         $st = cv_vault_state($vaults, $v);
         if ($st['state'] !== 'locked') cv_result(false, '', 'Lock the vault first.');
-        $ok = cv_recover($v, $pw('recovery_key'), $pw('new'), $error);
-        cv_result($ok, 'A new password is set. The old masterkey file is kept as a backup in the vault folder.', $error);
+        $yk = null;
+        $new = cv_secret_new($in, 'new', 'new_yubikey', $yk, $error);
+        if ($new === null) cv_result(false, '', $error);
+        $ok = cv_recover($v, $pw('recovery_key'), $new, $error);
+        if (!$ok) cv_result(false, '', $error);
+        $v['yubikey'] = $yk;
+        $vaults[$v['id']] = $v;
+        if (!cv_vaults_save($vaults, $error)) cv_result(false, '', 'The new password is set, but the vault list could not be saved: ' . $error);
+        cv_result(true, 'A new password is set. The old masterkey file is kept as a backup in the vault folder.', '');
+
+    // --- YubiKey (HMAC-SHA1 challenge-response) ---
+    case 'yk_present':
+        cv_reply(array('ok' => true, 'present' => cv_yk_present()));
+
+    case 'yk_status':
+        $st = cv_yk_status($error);
+        if ($st === null) cv_reply(array('ok' => false, 'error' => $error, 'present' => cv_yk_present()));
+        unset($st['ok']);
+        cv_reply(array('ok' => true, 'present' => true, 'key' => $st));
+
+    case 'yk_seed':
+        cv_reply(array('ok' => true, 'seed' => bin2hex(random_bytes(20))));
+
+    case 'yk_program':
+        $ok = cv_yk_program(isset($in['slot']) ? $in['slot'] : 0, $pw('seed'), !empty($in['touch']), !empty($in['overwrite']), $error);
+        cv_result($ok, 'Slot ' . (int)$in['slot'] . ' of the YubiKey is set up for HMAC-SHA1 challenge-response.', $error);
+
+    case 'yk_test':
+        $slot = cv_yk_slot(isset($in['slot']) ? $in['slot'] : 0);
+        if (!$slot) cv_result(false, '', 'Choose slot 1 or 2.');
+        $ok = cv_yk_response($slot, cv_yk_new_challenge(), $error) !== '';
+        cv_result($ok, 'Slot ' . $slot . ' answers HMAC-SHA1 challenge-response.', $error);
 
     case 'log':
         cv_need($v);
