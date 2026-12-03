@@ -82,9 +82,22 @@ its page says the share is missing and offers **Add the share again**.
 
 ### Locking
 
-**Lock** removes the share, then unmounts. If files are still open (a PC with a file open on the share, an SSH session
-inside the folder) the page asks; **Force lock** then disconnects them. Disabling or removing the app locks every
-vault (`lockall.sh`). After a reboot all vaults are locked - unlocking always needs the password.
+**Lock** removes the share, then unmounts; Samba gets a few seconds to let go of the folder. If files are still open
+(a PC with a file open on the share, an SSH session inside the folder) the page asks; **Force lock** then disconnects
+them. Disabling or removing the app locks every vault (`lockall.sh`). After a reboot all vaults are locked - unlocking
+always needs the password. If a vault's program ever ends by itself while unlocked, the page says so ("locked
+unexpectedly") and its log shows why.
+
+### Where to find an unlocked vault
+
+The vault's page lists where its decrypted files can be reached, as a table (click a header to sort, double-click a
+row to copy the path):
+
+| Source | Path |
+|---|---|
+| Samba | `\\YN-Cloud-20TB\Family Photos` |
+| Samba | `\\192.168.182.105\Family Photos` (one row per IP address of the NAS) |
+| NAS folder | `/mnt/cryptomator/Family Photos` |
 
 
 ## Where everything lives

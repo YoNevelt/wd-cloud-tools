@@ -18,6 +18,7 @@ for m in "$RUN"/*.mount; do
     [ -f "$m" ] || continue
     mp=$(cat "$m")
     id=$(basename "$m" .mount)
+    date '+%Y-%m-%d %H:%M:%S' > "$RUN/$id.lockreq"    # locked on purpose: the page shows no error
     umount "$mp" 2>/dev/null || umount -l "$mp" 2>/dev/null
     st=$(cat "$RUN/$id.state" 2>/dev/null)
     case "$st" in

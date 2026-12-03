@@ -537,17 +537,27 @@ function cv_vault_state($vaults, $v)
     $mounted = isset($mounts[$mp]) && cv_starts_with($mounts[$mp], 'fuse');
     $st = cv_state_file($v['id']);
     $running = $st !== null && $st[0] === 'run' && cv_pid_alive($st[2]);
-    $ready = $running && strpos((string)@file_get_contents(cv_run_file($v['id'], 'log')), 'FUSE connection ready') !== false;
+    // the watcher (cm-run) still runs after the program ended: it is unmounting and about to write "exit <code>"
+    $finishing = !$running && $st !== null && $st[0] === 'run' && cv_pid_alive($st[1]);
+    $ready = strpos((string)@file_get_contents(cv_run_file($v['id'], 'log')), 'FUSE connection ready') !== false;
     $r = array('state' => 'locked', 'mount' => $mp, 'mounted' => $mounted, 'pid' => $running ? $st[2] : 0, 'error' => '',
         'share_active' => cv_smb_has_share($v['id']));
     if ($running && $mounted) {
         $r['state'] = $ready ? 'unlocked' : 'unlocking';
     } elseif ($running) {
         $r['state'] = 'unlocking';
+    } elseif ($finishing) {
+        $r['state'] = $ready ? 'locking' : 'unlocking';
     } elseif ($st !== null && $st[0] === 'exit' && $st[1] !== 0 && !$mounted) {
-        $r['error'] = cv_unlock_error($v['id']);
+        if (file_exists(cv_run_file($v['id'], 'lockreq'))) {
+            // locked on purpose (Lock, Force lock, app disabled) - not an error, whatever the exit code
+        } elseif ($ready) {
+            $r['error'] = 'The vault was locked unexpectedly (its program ended with code ' . $st[1] . ') - see the log.';
+        } else {
+            $r['error'] = cv_unlock_error($v['id']);
+        }
     }
-    if ($mounted && !$running) $r['state'] = 'stale';      // mount left behind without a program
+    if ($mounted && !$running && !$finishing) $r['state'] = 'stale';      // mount left behind without a program
     if (!cv_is_vault($v['path'])) $r['missing'] = true;
     return $r;
 }
@@ -792,7 +802,7 @@ function cv_unlock($vaults, $v, $pw, &$error)
     $error = '';
     if (!cv_password_ok($pw, $error)) return false;
     $st = cv_vault_state($vaults, $v);
-    if ($st['state'] === 'unlocked' || $st['state'] === 'unlocking') { $error = 'The vault is already unlocked.'; return false; }
+    if (in_array($st['state'], array('unlocked', 'unlocking', 'locking'), true)) { $error = 'The vault is already unlocked.'; return false; }
     if (!empty($st['missing'])) { $error = 'The vault folder ' . $v['path'] . ' is missing.'; return false; }
     if (!file_exists($p['fuse'])) { $error = 'FUSE is not available on this NAS (' . $p['fuse'] . ' is missing).'; return false; }
     $mp = $st['mount'];
@@ -814,6 +824,7 @@ function cv_unlock($vaults, $v, $pw, &$error)
     if ($ua === null) return false;
     if (!is_dir($p['run'])) @mkdir($p['run'], 0700, true);
     @unlink(cv_run_file($v['id'], 'state'));
+    @unlink(cv_run_file($v['id'], 'lockreq'));
     @file_put_contents(cv_run_file($v['id'], 'mount'), $mp);   // for lockall.sh (app disabled / removed)
     $log = cv_run_file($v['id'], 'log');
     @file_put_contents($log, date('Y-m-d H:i:s') . " unlocking {$v['path']} on $mp\n");
@@ -844,7 +855,7 @@ function cv_wait_unlock($vaults, $v, $seconds)
     $end = time() + $seconds;
     do {
         $st = cv_vault_state($vaults, $v);
-        if ($st['state'] !== 'unlocking') break;
+        if ($st['state'] !== 'unlocking' && $st['state'] !== 'locking') break;
         usleep(500000);
     } while (time() < $end);
     if ($st['state'] === 'unlocked' && $v['share']['enabled'] && !$st['share_active']) {
@@ -864,6 +875,7 @@ function cv_lock($vaults, $v, $force, &$error)
 {
     $error = '';
     $st = cv_vault_state($vaults, $v);
+    @file_put_contents(cv_run_file($v['id'], 'lockreq'), date('Y-m-d H:i:s') . "\n");   // the program's exit is no error
     $hadShare = cv_smb_has_share($v['id']);
     if ($hadShare) {
         cv_smb_remove($v['id'], $error);
@@ -872,11 +884,17 @@ function cv_lock($vaults, $v, $force, &$error)
     }
     $mp = $st['mount'];
     if ($st['mounted']) {
-        $out = array();
-        $rc = 1;
-        exec('umount ' . escapeshellarg($mp) . ' 2>&1', $out, $rc);
+        // Samba lets go of the folder a moment after its share was closed - try for a few seconds
+        for ($try = 0; $try < 8; $try++) {
+            $out = array();
+            $rc = 1;
+            exec('umount ' . escapeshellarg($mp) . ' 2>&1', $out, $rc);
+            if ($rc === 0 || !cv_is_mounted($mp)) break;
+            usleep(500000);
+        }
         if ($rc !== 0 && cv_is_mounted($mp)) {
             if (!$force) {
+                @unlink(cv_run_file($v['id'], 'lockreq'));
                 // still unlocked: give the share back
                 $e2 = '';
                 if ($hadShare && cv_smb_add($vaults, $v, $e2)) cv_smb_reload();
@@ -1054,6 +1072,46 @@ function cv_smb_reload($closeShare = '')
     }
 }
 
+// IPv4 addresses of the NAS on its networks (no loopback / link-local / container bridges), for \\<ip>\<share>.
+// From "ip", else "ifconfig", else the kernel's routing table, else the address the browser connected to.
+function cv_ips()
+{
+    $ips = array();
+    $skip = function ($ifname, $ip) {
+        return $ifname === 'lo' || preg_match('/^(docker|veth|br-|virbr)/', $ifname) || preg_match('/^(127\.|169\.254\.)/', $ip);
+    };
+    $out = array();
+    if (function_exists('exec')) @exec('ip -o -4 addr show 2>/dev/null', $out);
+    foreach ($out as $l) {
+        // "2: egiga0    inet 192.168.182.105/24 brd 192.168.182.255 scope global egiga0"
+        if (preg_match('/^\d+:\s+(\S+)\s+inet\s+(\d+\.\d+\.\d+\.\d+)\//', $l, $m) && !$skip($m[1], $m[2])) $ips[] = $m[2];
+    }
+    if (!$ips && function_exists('exec')) {
+        $out = array();
+        @exec('ifconfig 2>/dev/null', $out);
+        $if = '';
+        foreach ($out as $l) {
+            if (preg_match('/^(\S+?):?\s/', $l, $m)) $if = $m[1];
+            // busybox: "inet addr:192.168.182.105", net-tools: "inet 192.168.182.105"
+            if (preg_match('/inet (?:addr:)?(\d+\.\d+\.\d+\.\d+)/', $l, $m) && !$skip($if, $m[1])) $ips[] = $m[1];
+        }
+    }
+    if (!$ips) {
+        // /proc/net/fib_trie lists every local address as "|-- <ip>" followed by "/32 host LOCAL"
+        $last = '';
+        foreach (cv_lines('/proc/net/fib_trie') as $l) {
+            if (preg_match('/\|-- (\d+\.\d+\.\d+\.\d+)/', $l, $m)) $last = $m[1];
+            elseif (strpos($l, '/32 host LOCAL') !== false && $last !== '' && !$skip('', $last)
+                && !preg_match('/^172\.(1[7-9]|2\d|3[01])\./', $last)) $ips[] = $last;
+        }
+    }
+    if (!$ips && isset($_SERVER['SERVER_ADDR']) && filter_var($_SERVER['SERVER_ADDR'], FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)
+        && !$skip('', $_SERVER['SERVER_ADDR'])) {
+        $ips[] = $_SERVER['SERVER_ADDR'];
+    }
+    return array_values(array_unique($ips));
+}
+
 function cv_hostname()
 {
     $h = gethostname();
@@ -1078,6 +1136,7 @@ function cv_status($user)
         'users' => $users,
         'me' => $user,
         'host' => cv_hostname(),
+        'ips' => cv_ips(),
         'automount' => $p['automount'],
         'fuse' => file_exists($p['fuse']),
         'app_ok' => $cliOk,
