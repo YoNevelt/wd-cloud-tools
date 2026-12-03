@@ -826,6 +826,8 @@ var CMV = {
                 return;
             }
             $('<div class="cmv_hint">').text('YubiKey ' + info.version + (info.serial ? ', serial ' + info.serial : '') + ' (plugged into the NAS)').appendTo(box);
+            $('<div class="cmv_hint">').text('The dashboard reports it as an "Unsupported USB Device" (code 1120): that only means the NAS cannot use it '
+                + 'as a drive. It does not affect the key - you can delete the notification.').appendTo(box);
             // slot
             var sf = $('<div class="cmv_field">').appendTo(box);
             $('<label class="cmv_l">').text('Slot').appendTo(sf);

@@ -110,6 +110,9 @@ plugging the key in or out within a few seconds.
 * `bin/cm-yk` talks to the key: through its keyboard interface as a `hidraw` device (as Yubico's ykman does on
   Linux), or, if the NAS has no hidraw, through `usbfs` (the keyboard driver is detached for that moment).
   Secrets go to it through a pipe; the response is used for the vault's password and never stored.
+* The dashboard shows **"Unsupported USB Device" (code 1120)** when a YubiKey is plugged in. The firmware's USB
+  handler only looks for drives (mass storage, cameras) and raises this alert for anything else; it does not
+  switch the device off, so the key keeps working for the app. The notification can be deleted.
 
 ### Where to find an unlocked vault
 
