@@ -165,6 +165,7 @@ if [ -n "${PW:-}" ] && [ -d "$PW/node_modules/playwright" ]; then
     check "wget cancelled: nothing left behind" '[ ! -e "$V/FbtPublic/slow.bin" ] && ! ls -a "$V/FbtPublic" | grep -q "fb-wget"'
     check "edited text saved" 'grep -q "edited in the browser" "$V/FbtShare/Docs/notes.txt"'
     check "settings saved per user" 'grep -q "\"owner\":false" "$DATA/users/fbtadmin.json"'
+    check "a dragged column width saved" 'grep -q "\"widths\":{\"size\":1[0-9][0-9]" "$DATA/users/fbtadmin.json" || { grep -o "\"widths\":[^}]*}" "$DATA/users/fbtadmin.json"; false; }'
 else
     echo "(browser test skipped: set PW to a folder with node_modules/playwright)"
 fi

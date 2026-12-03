@@ -254,7 +254,13 @@ Three pages, saved per user:
   list also has the Windows system colours, such as Window or Menu Highlight; they follow the Windows theme, so
   they are not offered here.)
 * **Behaviour** - where to start (the last folder or a chosen location), what a double-click on a file does,
-  and opening folders with one click.
+  opening folders with one click, and **Warnings**: each warning with an ON / OFF switch - the read-only share
+  note, the protected top of the system note, and the question before an archive download larger than 2 GB -
+  and **All warnings** under them to switch them all off (or on) at once.
+
+The notes above the list have a **×** to close them (they come back after a reload) and **Don't show again**
+(switches that warning off; Panel settings › Behaviour turns it on again). The large-download question has a
+**Don't ask again** tick.
 
 **File type colours** (ON / OFF, on the Style page): ON colours the names by type over the text colour (a
 ticked row or the cursor still uses its own colours); OFF uses the text colour only.

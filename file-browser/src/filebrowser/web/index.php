@@ -5,7 +5,7 @@
 ini_set('display_errors', '0');
 require __DIR__ . '/lib.php';
 // PHP may still have older copies of these files in its cache right after an update: then drop them
-if (!defined('FB_BUILD') || FB_BUILD !== 7) {
+if (!defined('FB_BUILD') || FB_BUILD !== 8) {
     if (function_exists('opcache_invalidate')) foreach (glob(__DIR__ . '/*.php') ?: array() as $f) @opcache_invalidate($f, true);
     header('Cache-Control: no-store');
     echo '<div style="font:14px Arial;padding:20px">The File Browser was just updated. Please reload the page.</div>';
@@ -98,7 +98,12 @@ if (!$fragment) {
 #fbx.fbx-dual .fbx-panel:not(.fbx-act) .fbx-path { background: var(--t-pinbg); color: var(--t-pintext); }
 #fbx.fbx-dual .fbx-panel:not(.fbx-act) .fbx-path button, #fbx.fbx-dual .fbx-panel:not(.fbx-act) .fbx-path .fbx-real { color: var(--t-pintext); }
 #fbx.fbx-dual .fbx-panel:not(.fbx-act) .fbx-list { filter: brightness(var(--t-dim)); }
-#fbx .fbx-note { padding: 6px 12px; background: #fff7e6; border-bottom: 1px solid #f0dcb0; color: #7a5200; font-size: 12px; }
+#fbx .fbx-note { padding: 6px 6px 6px 12px; background: #fff7e6; border-bottom: 1px solid #f0dcb0; color: #7a5200; font-size: 12px; display: flex; align-items: flex-start; gap: 8px; }
+#fbx .fbx-note[hidden] { display: none; }
+#fbx .fbx-note > span { flex: 1; min-width: 0; }
+#fbx .fbx-note button { flex: none; border: 0 !important; background: none !important; box-shadow: none !important; color: #7a5200; cursor: pointer; font: inherit; padding: 0 4px; text-decoration: underline; white-space: nowrap; }
+#fbx .fbx-note .fbx-nx { text-decoration: none; font-size: 16px; line-height: 14px; border-radius: 3px; }
+#fbx .fbx-note .fbx-nx:hover { background: #f5e3bd !important; }
 #fbx .fbx-list { flex: 1; min-height: 120px; overflow: auto; position: relative; background: var(--t-bg); }
 #fbx .fbx-grid { display: grid; grid-template-columns: var(--fbx-cols); min-width: max-content; }
 #fbx .fbx-grid.fbx-fit { min-width: 0; }
@@ -106,7 +111,7 @@ if (!$fragment) {
 #fbx .fbx-th { position: sticky; top: 0; z-index: 2; background: #eef2f4; border-bottom: 1px solid #c9d2d8; }
 #fbx .fbx-th button { position: relative; width: 100%; height: 30px; border: 0; background: transparent; padding: 0 8px; text-align: left; font-weight: 600; color: #3d474d; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #fbx .fbx-th button.fbx-r { text-align: right; }
-#fbx .fbx-th .fbx-rs { position: absolute; top: 0; right: -3px; width: 7px; height: 30px; cursor: col-resize; z-index: 3; }
+#fbx .fbx-th .fbx-rs { position: absolute; top: 0; right: 0; width: 6px; height: 30px; cursor: col-resize; z-index: 3; }
 #fbx .fbx-row { cursor: default; }
 #fbx .fbx-row > div { display: flex; align-items: center; padding: 0 8px; height: var(--fbx-rowh); border-bottom: 1px solid var(--t-line); white-space: nowrap; overflow: hidden; color: var(--t-text); background: var(--t-bg); }
 #fbx .fbx-row.fbx-alt > div { background: var(--t-bg2); }
@@ -240,6 +245,11 @@ if (!$fragment) {
 #fbx-modal .fbx-field > input[type=text] { width: 100%; }
 #fbx-modal.fbx-shift .fbx-frow:hover .fbx-n span { color: #0067a6; text-decoration: underline; cursor: pointer; }
 #fbx-modal .fbx-spages { flex: none; }
+#fbx-modal .fbx-warns { max-width: 720px; border: 1px solid #dde3e7; border-radius: 3px; padding: 6px 12px 10px; margin: 6px 0 0; display: flex; flex-direction: column; gap: 6px; }
+#fbx-modal .fbx-warns legend { padding: 0 4px; color: #5f6b73; }
+#fbx-modal .fbx-wrow { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+#fbx-modal .fbx-wall { border-top: 1px solid #e3e8eb; padding-top: 8px; margin-top: 2px; }
+#fbx-modal .fbx-alloff .fbx-wrow:not(.fbx-wall) { opacity: .45; pointer-events: none; }
 #fbx-modal .fbx-scols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 4px 28px; align-items: start; }
 #fbx-modal .fbx-scols > div { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 #fbx-modal .fbx-tpv { grid-template-columns: 1fr; }
@@ -376,7 +386,7 @@ var FBX = (function () {
 
     var S = {
         me: null, set: null, locs: [], loc: null, path: '', list: null, items: [], view: [], ticked: {}, cur: 0,
-        sort: { k: 'name', d: 1 }, back: [], fwd: [], filter: '', standalone: false, jobs: [], uploads: null, saveT: 0, lastTouch: 0,
+        sort: { k: 'name', d: 1 }, back: [], fwd: [], filter: '', standalone: false, jobs: [], uploads: null, lastTouch: 0,
         as: '', chunk: CHUNK, tabs: [], tab: 0, qf: false, qfFrom: null, pi: 0, act: 0, dual: false
     };
     // what each panel has of its own; the active panel's is in S, the other one's in P[i]
@@ -481,10 +491,19 @@ var FBX = (function () {
         });
         S.set.dual = S.dual;
     }
+    var SAVE = { t: 0, set: null };                       // a save waiting (shared by both panels)
     function saveSettings(now) {
         if (S.me) syncPanels();
-        clearTimeout(S.saveT);
-        S.saveT = setTimeout(function () { api('settings', { settings: S.set }); }, now ? 0 : 1500);
+        clearTimeout(SAVE.t);
+        SAVE.set = S.set;
+        SAVE.t = setTimeout(flushSettings, now ? 0 : 1500);
+    }
+    // send a waiting save now - before the settings are read again (work as another user), so nothing is lost
+    function flushSettings() {
+        clearTimeout(SAVE.t);
+        var x = SAVE.set;
+        SAVE.set = null;
+        return x ? api('settings', { settings: x }) : Promise.resolve(null);
     }
 
     // --- locations and folders ----------------------------------------------------------------------------
@@ -578,6 +597,17 @@ var FBX = (function () {
         { k: 'date', label: 'Modified', w: 150 }, { k: 'owner', label: 'Owner', w: 110 }, { k: 'perms', label: 'Rights', w: 100 }
     ];
     function docked() { return !S.standalone && S.set.window === 'docked'; }
+    // warnings (Panel settings › Behaviour): each can be switched off, and all of them at once
+    var WARNS = [['readonly', 'Read-only share (the note above the list)'], ['top', 'The protected top of the system, / (the note above the list)'],
+        ['bigtar', 'Downloads as an archive larger than 2 GB (asks first)']];
+    var NOTEX = {};                                       // notes closed with × in this page: name:location
+    // PHP sends an empty map as [] - keys added to an array would be lost when saved
+    function normSet(x) { ['widths', 'theme', 'warn'].forEach(function (k) { if (!x[k] || Array.isArray(x[k])) x[k] = {}; }); return x; }
+    function warnOn(k) { return S.set.warnAll !== false && !(S.set.warn && S.set.warn[k] === false); }
+    function warnOff(k) {
+        S.set.warn[k] = false;
+        saveSettings(true);
+    }
     function shownCols() {
         if (docked()) return COLS.filter(function (c) { return c.k === 'name' || c.k === 'ext'; });   // the dashboard's pane is narrow
         return COLS.filter(function (c) { return c.k === 'name' || c.k === 'ext' || S.set.columns[c.k]; });   // Name and Ext always
@@ -714,10 +744,13 @@ var FBX = (function () {
         $('fbx-back').disabled = !S.back.length;
         $('fbx-fwd').disabled = !S.fwd.length;
         $('fbx-up').disabled = !S.path;
-        var ro = S.loc && S.loc.access !== 'rw', top = rootTop();
-        $('fbx-note').hidden = !ro && !top;
-        if (ro) $('fbx-note').textContent = 'Read only: you can open, view, download and copy from "' + S.loc.label + '", but not change it.';
-        else if (top) $('fbx-note').textContent = 'The top of the system (/) is protected: here you can view (F3), make a new folder (F7) and see the properties (Alt+Enter). Open a folder to work inside it.';
+        var ro = S.loc && S.loc.access !== 'rw', top = rootTop(), nk = ro ? 'readonly' : top ? 'top' : '';
+        if (nk && (!warnOn(nk) || NOTEX[nk + ':' + S.loc.id])) nk = '';
+        $('fbx-note').hidden = !nk;
+        if (nk) $('fbx-note').innerHTML = '<span>' + esc(nk === 'readonly' ? 'Read only: you can open, view, download and copy from "' + S.loc.label + '", but not change it.' :
+            'The top of the system (/) is protected: here you can view (F3), make a new folder (F7) and see the properties (Alt+Enter). Open a folder to work inside it.') + '</span>' +
+            '<button type="button" data-nk="' + nk + '" data-never="1" title="Turn this warning off (Panel settings › Behaviour › Warnings)">Don\'t show again</button>' +
+            '<button type="button" class="fbx-nx" data-nk="' + nk + '" title="Close (it shows again after a reload)" aria-label="Close">×</button>';
         scrollToCur();
     }
     function drawPath() {
@@ -1393,11 +1426,12 @@ var FBX = (function () {
         if (one) return startDownload(url);
         api('tar_size', { loc: S.loc.id, path: S.path, names: names }).then(function (r) {
             if (!r.ok) return alertBox('Download', r.error);
-            if (r.size <= 2 * 1073741824) return startDownload(url);
+            if (r.size <= 2 * 1073741824 || !warnOn('bigtar')) return startDownload(url);
             modal({ title: 'A large download',
                 body: '<div>The archive will be ' + (r.partial ? 'at least ' : '') + '<b>' + fmtSize(r.size, false) + '</b> (' + r.files + ' files' + (r.partial ? ' counted so far' : '') + ').</div>' +
-                    '<div class="fbx-hint">It is made while it downloads, so nothing is stored on the NAS, but your computer needs that much free space, and it takes a while. You can stop it in the browser\'s downloads.</div>',
-                buttons: [{ label: 'Cancel', value: null }, { label: 'Download', cls: 'fbx-pri', value: 1 }],
+                    '<div class="fbx-hint">It is made while it downloads, so nothing is stored on the NAS, but your computer needs that much free space, and it takes a while. You can stop it in the browser\'s downloads.</div>' +
+                    '<label><input type="checkbox" id="fbx-never"> Don\'t ask again</label>',
+                buttons: [{ label: 'Cancel', value: null }, { label: 'Download', cls: 'fbx-pri', action: function (m) { if (m.querySelector('#fbx-never').checked) warnOff('bigtar'); }, value: 1 }],
                 onClose: function (v) { if (v) startDownload(url); } });
         });
     }
@@ -1831,6 +1865,7 @@ var FBX = (function () {
         var famOpts = function (list) { return opt('', f.family, 'Default (as the dashboard)') + list.map(function (n) { return opt(n, f.family, n); }).join(''); };
         var sizes = [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 24];
         var legend = '<span style="color:#0b6b1d">program</span><span style="color:#3a9446">script</span><span style="color:#1f5bd0">picture, video, sound</span><span style="color:#7b3aa8">document</span>';
+        var sw = function (id, on) { return '<span class="fbx-switch" data-sw="' + id + '"><button type="button" data-v="1" aria-pressed="' + on + '">ON</button><button type="button" data-v="0" aria-pressed="' + !on + '">OFF</button></span>'; };
         var col = function (k, label) { return '<div class="fbx-crow"><span>' + label + '</span><button type="button" class="fbx-cpick" data-th="' + k + '" data-v="' + esc(th[k]) + '" aria-haspopup="listbox" aria-expanded="false"><i style="background:' + esc(th[k]) + '"></i><span>' + esc(colName(th[k])) + '</span><b>▾</b></button></div>'; };
         var tchk = function (k, label) { return '<label><input type="checkbox" data-thb="' + k + '"' + (th[k] ? ' checked' : '') + '> ' + label + '</label>'; };
         var pCols = '<div data-fp="cols" class="fbx-fpage">' +
@@ -1873,7 +1908,11 @@ var FBX = (function () {
             '<span>Start in</span><select id="fbx-s-start" style="justify-self:start">' + opt('last', s.start, 'The last folder I used') + S.locs.map(function (l) { return opt(l.id, s.start, l.label); }).join('') + '</select>' +
             '<span>Double-click a file</span><select id="fbx-s-dbl" style="justify-self:start">' + opt('view', s.dblclick, 'View it (F3)') + opt('download', s.dblclick, 'Download it') + opt('tick', s.dblclick, 'Tick it') + '</select>' +
             '</div>' +
-            '<label><input type="checkbox" id="fbx-s-one"' + (s.oneClick ? ' checked' : '') + '> Open folders with one click (folder names look like links; files are not affected)</label></div>';
+            '<label><input type="checkbox" id="fbx-s-one"' + (s.oneClick ? ' checked' : '') + '> Open folders with one click (folder names look like links; files are not affected)</label>' +
+            '<fieldset class="fbx-warns" id="fbx-s-warns"><legend>Warnings</legend>' +
+                WARNS.map(function (w) { var on = !(s.warn && s.warn[w[0]] === false); return '<div class="fbx-wrow"><span>' + esc(w[1]) + '</span>' + sw('w-' + w[0], on) + '</div>'; }).join('') +
+                '<div class="fbx-wrow fbx-wall"><span><b>All warnings</b></span>' + sw('w-all', s.warnAll !== false) + '</div>' +
+            '</fieldset></div>';
         var pages = [['cols', 'Columns'], ['style', 'Style'], ['beh', 'Behaviour']];
         var d = modal({ title: 'Panel settings', size: 'find',
             body: '<div class="fbx-ftabs" role="tablist">' + pages.map(function (p, i) { return '<button type="button" data-ft="' + p[0] + '" aria-pressed="' + (i === 0) + '">' + p[1] + '</button>'; }).join('') + '</div>' +
@@ -1894,6 +1933,9 @@ var FBX = (function () {
                 s.start = m.querySelector('#fbx-s-start').value;
                 s.dblclick = m.querySelector('#fbx-s-dbl').value;
                 s.oneClick = m.querySelector('#fbx-s-one').checked;
+                s.warn = {};
+                WARNS.forEach(function (w) { if (!swOn(m, 'w-' + w[0])) s.warn[w[0]] = false; });
+                s.warnAll = swOn(m, 'w-all');
                 saveSettings(true);
                 $('fbx-hidden').setAttribute('aria-pressed', String(!!s.hidden));
                 applyTheme();
@@ -1902,6 +1944,11 @@ var FBX = (function () {
                 renderAll();
             } }],
             onClick: function (e, m) {
+                var swb = e.target.closest('[data-sw] [data-v]');
+                if (swb) {
+                    swb.parentNode.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', String(b === swb)); });
+                    warnsDim(m);
+                }
                 var cp = e.target.closest('.fbx-cpick'), ci = e.target.closest('.fbx-ci');
                 if (ci) { listPick(+ci.getAttribute('data-i')); return; }
                 if (cp) { if (cl.open && cl.btn === cp) listClose(true); else listOpen(cp); return; }
@@ -1928,6 +1975,8 @@ var FBX = (function () {
             d.el.querySelectorAll('[data-ft]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-ft') === k)); });
             d.el.querySelectorAll('[data-fp]').forEach(function (p) { p.classList.toggle('fbx-off', p.getAttribute('data-fp') !== k); });
         }
+        function swOn(m, id) { return m.querySelector('[data-sw="' + id + '"] [data-v="1"]').getAttribute('aria-pressed') === 'true'; }
+        function warnsDim(m) { m.querySelector('#fbx-s-warns').classList.toggle('fbx-alloff', !swOn(m, 'w-all')); }
         function font(m) { return { family: m.querySelector('#fbx-s-ff2').value, style: m.querySelector('#fbx-s-fst').value, size: +m.querySelector('#fbx-s-fsz').value }; }
         function readTheme(m) {
             var t = {};
@@ -2040,12 +2089,14 @@ var FBX = (function () {
         d.el.addEventListener('input', function (e) { if (e.target.matches('#fbx-s-dim')) preview(d.el); });
         d.el.addEventListener('change', function (e) { if (e.target.matches('[data-thb], #fbx-s-ff2, #fbx-s-fst, #fbx-s-fsz')) preview(d.el); });
         preview(d.el);
+        warnsDim(d.el);
         if (typeof page === 'string') showPage(page);
     }
     function resetSettings() {
         syncPanels();
+        clearTimeout(SAVE.t); SAVE.set = null;
         api('settings', { settings: { window: S.set.window, float: S.set.float, last: S.set.last, panels: S.set.panels, dual: S.set.dual, favs: S.set.favs } })
-            .then(function (r) { if (r.ok) { S.set = r.settings; applyTheme(); applyFont(); drawLocs(); renderAll(); } });
+            .then(function (r) { if (r.ok) { S.set = normSet(r.settings); applyTheme(); applyFont(); drawLocs(); renderAll(); } });
     }
 
     // --- find files (Alt+F7): Standard, Advanced and Results, like Double Commander ----------------------------
@@ -2447,6 +2498,14 @@ var FBX = (function () {
             $('fbx-back').onclick = function () { histGo(S.back, S.fwd); };
             $('fbx-fwd').onclick = function () { histGo(S.fwd, S.back); };
             $('fbx-up').onclick = goUp;
+            $('fbx-note').onclick = function (e) {
+                var b = e.target.closest('[data-nk]');
+                if (!b) return;
+                var k = b.getAttribute('data-nk');
+                if (b.hasAttribute('data-never')) { warnOff(k); flash('Warning off - you can switch it on again in Panel settings › Behaviour'); }
+                else NOTEX[k + ':' + S.loc.id] = 1;
+                renderAll();
+            };
             $('fbx-path').onclick = function (e) { var b = e.target.closest('[data-p]'); if (b) go(S.loc.id, b.getAttribute('data-p')); };
 
             grid.addEventListener('click', function (e) {
@@ -2604,6 +2663,15 @@ var FBX = (function () {
                 && !S.qf && document.activeElement.closest && !document.activeElement.closest('.fbx-panel')) setWindow('docked');
         });
         window.addEventListener('beforeunload', function (e) { if (S.uploads) { e.preventDefault(); e.returnValue = ''; } });
+        // leaving the page with a save still waiting (a column dragged a moment ago): send it on the way out
+        window.addEventListener('pagehide', function () {
+            if (!SAVE.set) return;
+            clearTimeout(SAVE.t);
+            var d = { action: 'settings', settings: SAVE.set };
+            if (S.as) d.as = S.as;
+            SAVE.set = null;
+            try { fetch(BASE + 'api.php', { method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'Content-Type': 'application/json', 'X-FileBrowser': '1' }, body: JSON.stringify(d) }); } catch (e) {}
+        });
         // a double-click outside the floating window puts it back into the dashboard (unless a window is open)
         document.addEventListener('dblclick', function (e) {
             if (!S.set || S.set.window !== 'floating' || modalStack.length) return;
@@ -2683,13 +2751,13 @@ var FBX = (function () {
         start(true);
     }
     function start(keepPlace) {
-        return api('whoami').then(function (r) {
+        return flushSettings().then(function () { return api('whoami'); }).then(function (r) {
             if (!r.ok) {
                 if (S.as) { var bad = S.as; S.as = ''; alertBox('Work as', r.error || ('Cannot work as ' + bad)); return start(keepPlace); }
                 showSignIn(r.error); return;
             }
             if (!r.user) { showSignIn(''); return; }
-            S.me = r; S.set = r.settings; S.locs = r.locations;
+            S.me = r; S.set = normSet(r.settings); S.locs = r.locations;
             if (r.maxPiece) S.chunk = Math.min(S.chunk, r.maxPiece);
             applyFont();
             applyTheme();

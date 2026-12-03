@@ -13,7 +13,7 @@
 // resolving links. New files and folders are given to the signed-in user, as Samba does.
 
 define('FB_VERSION', '1.00');
-define('FB_BUILD', 7);                 // the same number in api.php, dl.php and index.php: all files from one package
+define('FB_BUILD', 8);                 // the same number in api.php, dl.php and index.php: all files from one package
 define('FB_NAME', 'File Browser');
 define('FB_PKG', 'filebrowser');
 define('FB_ADMIN_GROUP', 'administrators');
@@ -985,6 +985,8 @@ function fb_default_settings()
         'font' => array('family' => '', 'style' => 'regular', 'size' => 13),
         'colors' => true,
         'theme' => array(),
+        'warn' => array(),                 // a warning switched off: its name => false (readonly, top, bigtar)
+        'warnAll' => true,                 // all warnings on / off
         'oneClick' => false,
         'dual' => false,
         'panels' => array(),
@@ -1018,7 +1020,11 @@ function fb_clean_settings($in)
     if (isset($in['widths']) && is_array($in['widths'])) {
         foreach ($in['widths'] as $k => $v) if (in_array($k, array('name', 'ext', 'size', 'date', 'owner', 'perms'), true)) $o['widths'][$k] = max(40, min(900, (int)$v));
     }
-    foreach (array('hidden', 'foldersFirst', 'colors', 'oneClick', 'dual') as $k) if (isset($in[$k])) $o[$k] = (bool)$in[$k];
+    foreach (array('hidden', 'foldersFirst', 'colors', 'oneClick', 'dual', 'warnAll') as $k) if (isset($in[$k])) $o[$k] = (bool)$in[$k];
+    if (isset($in['warn']) && is_array($in['warn'])) {
+        $o['warn'] = array();
+        foreach (array('readonly', 'top', 'bigtar') as $k) if (isset($in['warn'][$k])) $o['warn'][$k] = (bool)$in['warn'][$k];
+    }
     // the panels' colours (Style): #rrggbb colours, switches, and the brightness of the inactive panel
     if (isset($in['theme']) && is_array($in['theme'])) {
         $o['theme'] = array();
