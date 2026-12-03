@@ -2,6 +2,7 @@
 // File Browser - downloads and previews.
 //   dl.php?loc=<id>&path=<folder>&name=<file>[&inline=1]   one file, streamed, with resume (Range)
 //   dl.php?loc=<id>&path=<folder>&names[]=a&names[]=b        several items (or a folder) as one .tar, streamed
+//   &as=<user>: an administrator working as that user (with that user's rights)
 // Only for the signed-in user, only inside their locations. Shown in the browser (inline) only for kinds that
 // cannot run scripts on this site; everything else is a download.
 require __DIR__ . '/lib.php';
@@ -18,6 +19,11 @@ function fb_dl_fail($code, $msg)
 $how = '';
 $user = fb_current_user($how);
 if ($user === '') fb_dl_fail(403, 'Please sign in to the File Browser first.');
+if (isset($_GET['as']) && $_GET['as'] !== '') {                    // an administrator working as another user
+    $error = '';
+    $user = fb_act_as($user, (string)$_GET['as'], $error);
+    if ($user === '') fb_dl_fail(403, $error);
+}
 @set_time_limit(0);
 $loc = isset($_GET['loc']) ? (string)$_GET['loc'] : '';
 $path = isset($_GET['path']) ? (string)$_GET['path'] : '';

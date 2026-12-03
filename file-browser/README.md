@@ -5,7 +5,7 @@ that runs in the browser. It shows each user only what they are allowed to see:
 
 | Who | Sees | Signs in |
 |---|---|---|
-| **Administrators** (members of the `administrators` group) | every data volume (`Volume_1`, ...) and every share, read and write | in the dashboard: **Apps → File Browser → Configure** |
+| **Administrators** (members of the `administrators` group) | the whole system (**Root**, `/`), every data volume (`Volume_1`, ...) and every share, read and write | in the dashboard: **Apps → File Browser → Configure** |
 | **Other NAS users** | only the shares they may use on the network, read only or read and write, the same as over SMB | on the app's own page, `http://<your-nas>/apps/filebrowser/`, with their NAS user name and password |
 
 The share rights are read from the NAS's Samba settings (`/etc/samba/smb.conf`), which the dashboard writes
@@ -32,16 +32,22 @@ checks the password against the NAS's own user list (`/etc/shadow`), so there is
 ## The panel
 
 * **Locations** on the left: volumes (administrators only) and shares. A lock marks a read-only share,
-  and a yellow note above the list says so too.
+  and a yellow note above the list says so too. With **Hidden files** on, administrators also get **Root** at
+  the top: the whole system from `/`.
+* **Your name** at the top right shows what you can reach. For administrators it is a menu of all NAS users with
+  theirs (e.g. *2 shares: 1 read/write, 1 read only*); choosing one makes the panel **work as that user**, with
+  exactly their rights: their shares only, read only where they are, new files theirs. Choose yourself to go
+  back. (It is not remembered: a new page starts as you.)
 * **Toolbar**: back, forward, up, the path as clickable parts (administrators also see the real folder,
   e.g. `/mnt/HD/HD_a2/Public`), a filter (`*` and `?` work), **Hidden files**, refresh and **Panel settings**.
-* **The list**: a tick column, then Name, Ext, Size, Modified, Owner and Rights. Click a header to sort by
+* **The list**: a tick column, then Name, Ext, Size, Modified, Owner and Rights. Inside the dashboard's pane,
+  which is narrow, only Name and Ext are shown; Floating and Full screen show the columns you chose. Click a header to sort by
   it (again to reverse; the tick column sorts ticked/unticked), drag a header's edge to change its width.
   Folders stay on top; `..` goes up.
 * **Status bar**: how many are ticked and their size, free space, and the progress of a copy, move,
   delete or upload, with **Stop**.
 * **Function keys** at the bottom, also clickable: F3 View, F4 Edit, F5 Copy, F6 Move, F7 New folder,
-  F8 Delete, F2 Rename, **Upload** and **Download**. Keys that would change a read-only share are greyed out.
+  F8 Delete, F2 Rename, F9 Info, **Upload** and **Download**. Keys that would change a read-only share are greyed out.
 
 ### Keys and mouse
 
@@ -54,7 +60,7 @@ checks the password against the NAS's own user list (`/etc/shadow`), so there is
 | Backspace | up one folder |
 | Alt+Left / Alt+Right | back / forward |
 | typing letters | jump to a name |
-| F2 F3 F4 F5 F6 F7 F8, Delete | as on the key bar |
+| F2 F3 F4 F5 F6 F7 F8 F9, Delete | as on the key bar |
 | Ctrl+R | refresh |
 | Esc | close a window; leave full screen |
 
@@ -75,7 +81,20 @@ The NAS does the work in the background, so a big copy carries on if you close t
 it again when you come back. A move within the same volume is instant. **Delete is permanent** (there is no
 recycle bin) and always asks first.
 
-New files and folders belong to the user who made them, as when they are made over the network.
+New files and folders belong to the user who made them, as when they are made over the network, with the
+rights Samba gives them (0777) - except in the system (Root), where new folders get 0755, new files 0644, and
+copies keep the rights and owner of the original (like `cp -p`). Devices, pipes and sockets are not copied.
+
+### File info (F9)
+
+Everything about the item under the cursor: where it is (administrators also see the real path), type (a link
+shows where it points), size and space used on disk (for a folder: how many files and folders are inside and
+their size - counted for at most 4 seconds, "at least" after that), modified / changed / accessed, owner, group
+and rights.
+
+Administrators can change the rights - tick Read / Write / Execute for owner, group and others, or type the
+number (`0755`), plus Set user ID, Set group ID and Sticky - and the owner and group, also for everything inside
+a folder. Other users see the same information without changing it.
 
 ### View and edit
 
@@ -87,10 +106,15 @@ the meantime, the app says so instead of overwriting it.
 
 ### Upload and download
 
-**Upload**: the button, or drag files from your computer onto the list. The NAS's PHP has no size limit,
-but a normal browser upload is first held in the NAS's memory, which would limit it to a few hundred MB.
-The File Browser sends files in 4 MB pieces written straight to the disk instead, so the size is only
-limited by the free space (checked before it starts). A lost piece is sent again. Keep the page open until
+**Upload**: the button, or drag files from your computer onto the list. A normal browser upload of a big file
+fails on a NAS: PHP keeps the whole upload in a temporary file in the NAS's memory (`/var/tmp`) and the request
+can run into time limits. The File Browser sends each file in 4 MB pieces instead - each piece a small upload
+of its own that the NAS adds to the file on the disk straight away - so a 2 GB or 200 GB file is the same as a
+small one: the size is only limited by the free space (checked before it starts). A lost piece is sent again;
+if the web server refuses pieces that big, smaller ones are used.
+
+Administrators are asked who each new file should belong to (**Remember for all** uses the same answer for the
+rest of the files). Keep the page open until
 the upload finishes; a cut-off upload leaves only a hidden part file, which **Stop** removes at once
 and the app clears away within a day otherwise.
 
@@ -111,8 +135,23 @@ each user.
 
 ### Panel settings
 
-Columns shown, hidden files, folders first, sizes (short or exact bytes), date format, row height, where to
-start (the last folder or a chosen location), and what a double-click on a file does. Saved per user.
+Columns shown, hidden files, folders first, sizes (short or exact bytes), date format, row height (the icons
+grow with it), the list's font (family, style, size - the fonts this computer has from a list of common ones;
+Chrome and Edge over HTTPS can list every installed font), file type colours, where to start (the last folder
+or a chosen location), and what a double-click on a file does. Saved per user.
+
+**File type colours** (ON / OFF):
+
+| Colour | Files |
+|---|---|
+| deep green | programs: the x (execute) attribute with no extension or a program extension (`.bin`, `.run`, `.AppImage`...), and Windows programs (`.exe`, `.msi`, `.com`) |
+| lighter green | scripts (`.sh`, `.py`, `.pl`, `.php`, `.js`, `.ps1`, `.bat`, `.cmd`...), whatever their attribute |
+| blue | pictures, video and sound |
+| purple | documents and text (`.txt`, `.pdf`, `.doc(x)`, `.xls(x)`, `.odt`, `.csv`, `.md`, `.json`, `.xml`...) |
+| normal | everything else |
+
+The shares give every file the x attribute (Samba's 0777), so there x alone would make everything green; that
+is why it only counts without an extension or for program extensions.
 
 
 ## Security
@@ -124,7 +163,8 @@ start (the last folder or a chosen location), and what a double-click on a file 
   12 hours without use; the cookie is HttpOnly and SameSite=Strict. Users without a password, locked users
   and system users cannot sign in.
 * Administrators use their dashboard login; the dashboard's 30-minute timeout is kept alive while you use
-  the panel.
+  the panel. Only administrators can work as another user, change rights and owners, choose the owner of an
+  upload, or open Root.
 * Every request must come from the page itself (a custom header and the same origin), so other web sites
   cannot use your sign-in.
 * Files are shown in the browser only for safe types (pictures, audio, video, PDF; text always as plain
@@ -146,12 +186,13 @@ tool is downloaded into `tools/` the first time. The app is PHP only - no progra
 
 ## Tests
 
-* `test/test.sh` - the app's functions against a fake NAS folder: users, groups and passwords, the share
+* `test/test.sh` - the app's functions against a fake NAS folder: users, groups and passwords, working as
+  another user, Root, file info and rights, the share
   rights as Samba reads them (including the dashboard's exact `smb.conf` lines), paths and links, listing,
   changes, uploads in pieces, background copy / move / delete, settings and the `.tar` download (checked with
   GNU tar and Python).
 * `test/test_nas.sh` - the app installed into a fake NAS: the install / enable / disable / remove scripts, the
   API through a web server with a dashboard session and the app's own sign-in for an administrator, a
   read/write user, a read-only user and a denied user, and the page in a browser (`test/ui.test.js`,
-  Playwright). It changes the machine it runs on, so use a throwaway container, as root:
-  `PW=/path/with/node_modules ./test/test_nas.sh`.
+  Playwright, Chromium or `BROWSER=firefox`). It changes the machine it runs on, so use a throwaway container,
+  as root: `PW=/path/with/node_modules ./test/test_nas.sh`.

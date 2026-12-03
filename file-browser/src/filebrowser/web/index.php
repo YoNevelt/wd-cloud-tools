@@ -28,9 +28,20 @@ if (!$fragment) {
 #fbx .fbx-title { font-size: 22px; font-weight: 400; margin: 0 auto 0 0; }
 #fbx.fbx-floating .fbx-title, #fbx.fbx-full .fbx-title { font-size: 16px; }
 #fbx .fbx-title small { font-size: 12px; color: #5f6b73; margin-left: 8px; }
-#fbx .fbx-user { display: flex; align-items: center; gap: 8px; background: #f2f5f7; border: 1px solid #dde3e7; border-radius: 16px; padding: 3px 4px 3px 12px; }
+#fbx .fbx-user { position: relative; display: flex; align-items: center; gap: 8px; background: #f2f5f7; border: 1px solid #dde3e7; border-radius: 16px; padding: 3px 4px 3px 12px; }
+#fbx .fbx-user.fbx-as { background: #fff3e0; border-color: #f0b46a; }
 #fbx .fbx-badge { color: #fff; border-radius: 10px; padding: 1px 8px; font-size: 11px; background: #5f6b73; }
 #fbx .fbx-badge.fbx-admin { background: #0067a6; }
+#fbx .fbx-user.fbx-as .fbx-badge { background: #b35c00; }
+#fbx .fbx-userbtn { display: flex; align-items: center; gap: 8px; border: 0; background: none; padding: 0; cursor: pointer; }
+#fbx .fbx-userbtn:disabled { cursor: default; color: inherit; }
+#fbx .fbx-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 300px; max-height: 60vh; overflow: auto; background: #fff; border: 1px solid #c9d2d8; border-radius: 4px; box-shadow: 0 8px 24px rgba(20, 40, 55, .2); padding: 4px 0; }
+#fbx .fbx-menu .fbx-mh { padding: 6px 12px; color: #5f6b73; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+#fbx .fbx-menu button { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; background: none; padding: 7px 12px; text-align: left; cursor: pointer; }
+#fbx .fbx-menu button:hover, #fbx .fbx-menu button:focus { background: #f2f6f8; outline: none; }
+#fbx .fbx-menu button b { min-width: 90px; }
+#fbx .fbx-menu button small { color: #5f6b73; flex: 1; }
+#fbx .fbx-menu button i { width: 14px; font-style: normal; color: #0067a6; }
 #fbx .fbx-linkbtn { border: 0; background: none; color: #0067a6; cursor: pointer; padding: 2px 6px; }
 #fbx .fbx-seg { display: flex; border: 1px solid #c9d2d8; border-radius: 3px; overflow: hidden; }
 #fbx .fbx-seg button { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 0; border-left: 1px solid #c9d2d8; background: #fff; cursor: pointer; }
@@ -71,9 +82,16 @@ if (!$fragment) {
 #fbx .fbx-row.fbx-cur > div { box-shadow: inset 0 1px 0 #0067a6, inset 0 -1px 0 #0067a6; }
 #fbx .fbx-row.fbx-cur > div:first-child { box-shadow: inset 2px 1px 0 #0067a6, inset 0 -1px 0 #0067a6; }
 #fbx .fbx-row.fbx-dot { color: #6b7a84; }
+#fbx .fbx-row { font-family: var(--fbx-ff); font-size: var(--fbx-fs); font-weight: var(--fbx-fw); font-style: var(--fbx-fst); }
 #fbx .fbx-row .fbx-n { gap: 7px; }
+#fbx .fbx-row svg { width: var(--fbx-ico); height: var(--fbx-ico); flex: none; }
+#fbx .fbx-row input[type=checkbox] { width: var(--fbx-cb); height: var(--fbx-cb); margin: 0; }
 #fbx .fbx-row .fbx-n span { overflow: hidden; text-overflow: ellipsis; }
-#fbx .fbx-row.fbx-dir .fbx-n span { font-weight: 600; }
+#fbx .fbx-row.fbx-dir .fbx-n span { font-weight: 700; }
+#fbx .fbx-colors .fbx-k-exe .fbx-n span, #fbx .fbx-colors .fbx-k-exe .fbx-e { color: #0b6b1d; }
+#fbx .fbx-colors .fbx-k-script .fbx-n span, #fbx .fbx-colors .fbx-k-script .fbx-e { color: #3a9446; }
+#fbx .fbx-colors .fbx-k-media .fbx-n span, #fbx .fbx-colors .fbx-k-media .fbx-e { color: #1f5bd0; }
+#fbx .fbx-colors .fbx-k-doc .fbx-n span, #fbx .fbx-colors .fbx-k-doc .fbx-e { color: #7b3aa8; }
 #fbx.fbx-shift .fbx-row.fbx-file:hover .fbx-n span, #fbx.fbx-shift .fbx-row.fbx-dir:hover .fbx-n span { color: #0067a6; text-decoration: underline; cursor: pointer; }
 #fbx.fbx-shift .fbx-row:hover { cursor: pointer; }
 #fbx .fbx-empty { padding: 20px; color: #5f6b73; text-align: center; }
@@ -119,6 +137,20 @@ if (!$fragment) {
 #fbx-modal .fbx-view pre { margin: 0; align-self: stretch; flex: 1; overflow: auto; padding: 10px; background: #fff; font: 12px/1.45 Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
 #fbx-modal textarea.fbx-edit { flex: 1; width: 100%; min-height: 300px; resize: none; border: 1px solid #c9d2d8; padding: 8px; font: 12px/1.45 Consolas, monospace; tab-size: 4; }
 #fbx-modal ul { margin: 0; padding-left: 20px; max-height: 200px; overflow: auto; }
+#fbx-modal .fbx-info { display: grid; grid-template-columns: 130px 1fr; gap: 6px 12px; align-items: baseline; }
+#fbx-modal .fbx-info > span { color: #5f6b73; }
+#fbx-modal .fbx-info > div { overflow-wrap: anywhere; }
+#fbx-modal .fbx-mono { font-family: Consolas, monospace; font-size: 12px; }
+#fbx-modal table.fbx-rwx { border-collapse: collapse; }
+#fbx-modal table.fbx-rwx th, #fbx-modal table.fbx-rwx td { padding: 3px 10px; text-align: center; font-weight: 400; }
+#fbx-modal table.fbx-rwx th:first-child, #fbx-modal table.fbx-rwx td:first-child { text-align: left; color: #5f6b73; padding-left: 0; }
+#fbx-modal input.fbx-oct { width: 70px; font-family: Consolas, monospace; }
+#fbx-modal .fbx-switch { display: inline-flex; border: 1px solid #c9d2d8; border-radius: 3px; overflow: hidden; vertical-align: middle; }
+#fbx-modal .fbx-switch button { border: 0; background: #fff; padding: 3px 12px; cursor: pointer; }
+#fbx-modal .fbx-switch button[aria-pressed="true"] { background: #0067a6; color: #fff; }
+#fbx-modal .fbx-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-weight: 600; }
+#fbx-modal .fbx-sec { color: #5f6b73; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; margin-top: 4px; }
+#fbx-modal .fbx-preview { border: 1px solid #dde3e7; border-radius: 3px; padding: 6px 10px; white-space: nowrap; overflow: hidden; }
 #fbx-signin { max-width: 380px; margin: 12vh auto; padding: 28px; border: 1px solid #dde3e7; border-radius: 4px; display: none; flex-direction: column; gap: 12px; }
 #fbx-signin.fbx-show { display: flex; }
 #fbx-signin h1 { margin: 0; font-size: 22px; font-weight: 400; }
@@ -141,7 +173,7 @@ if (!$fragment) {
 <div id="fbx" class="fbx-docked" style="display:none" aria-label="<?php echo FB_NAME; ?>">
     <div class="fbx-head" id="fbx-head">
         <h1 class="fbx-title"><?php echo FB_NAME; ?><small>version <?php echo FB_VERSION; ?></small></h1>
-        <div class="fbx-user"><span id="fbx-who"></span><span class="fbx-badge" id="fbx-badge"></span><button type="button" class="fbx-linkbtn" id="fbx-signout" hidden>Sign out</button></div>
+        <div class="fbx-user" id="fbx-user"><button type="button" class="fbx-userbtn" id="fbx-userbtn" aria-haspopup="true" aria-expanded="false" disabled><span id="fbx-who"></span><span class="fbx-badge" id="fbx-badge"></span><span id="fbx-caret" hidden>&#9662;</span></button><button type="button" class="fbx-linkbtn" id="fbx-signout" hidden>Sign out</button><div class="fbx-menu" id="fbx-menu" hidden role="menu"></div></div>
         <div class="fbx-seg" role="group" aria-label="Window" id="fbx-modes"></div>
     </div>
     <div class="fbx-body">
@@ -183,7 +215,8 @@ var FBX = (function () {
         lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
         upload: '<path d="M12 16V4M6 10l6-6 6 6M4 20h16"/>', download: '<path d="M12 4v12M6 10l6 6 6-6M4 20h16"/>',
         dock: '<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M9 4v16"/>', float: '<rect x="3" y="3" width="13" height="11" rx="1"/><path d="M8 18h11a2 2 0 0 0 2-2V8"/>',
-        full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', link: '<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>'
+        full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', root: '<path d="M4 6h16v5H4zM4 13h16v5H4z"/><path d="M7 8.5h.01M7 15.5h.01"/>',
+        info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', link: '<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>'
     };
     function svg(k, size, color) {
         return '<svg width="' + (size || 16) + '" height="' + (size || 16) + '" viewBox="0 0 24 24" fill="none" stroke="' + (color || 'currentColor') + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + IC[k] + '</svg>';
@@ -198,7 +231,8 @@ var FBX = (function () {
 
     var S = {
         me: null, set: null, locs: [], loc: null, path: '', list: null, items: [], view: [], ticked: {}, cur: 0,
-        sort: { k: 'name', d: 1 }, back: [], fwd: [], filter: '', standalone: false, jobs: [], uploads: null, saveT: 0, lastTouch: 0
+        sort: { k: 'name', d: 1 }, back: [], fwd: [], filter: '', standalone: false, jobs: [], uploads: null, saveT: 0, lastTouch: 0,
+        as: '', chunk: CHUNK
     };
 
     // --- server ---------------------------------------------------------------------------------------
@@ -211,6 +245,7 @@ var FBX = (function () {
     function api(action, data) {
         data = data || {};
         data.action = action;
+        if (S.as) data.as = S.as;
         touch();
         return fetch(BASE + 'api.php', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-FileBrowser': '1' }, body: JSON.stringify(data) })
             .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'The NAS answered with an error (' + r.status + ').' }; }); }, function () { return { ok: false, error: 'The NAS did not answer.' }; })
@@ -223,7 +258,7 @@ var FBX = (function () {
         var q = 'loc=' + encodeURIComponent(S.loc.id) + '&path=' + encodeURIComponent(S.path);
         if (names.length === 1) q += '&name=' + encodeURIComponent(names[0]);
         else names.forEach(function (n) { q += '&names[]=' + encodeURIComponent(n); });
-        return BASE + 'dl.php?' + q + (inline ? '&inline=1' : '');
+        return BASE + 'dl.php?' + q + (inline ? '&inline=1' : '') + (S.as ? '&as=' + encodeURIComponent(S.as) : '');
     }
 
     // --- formatting -----------------------------------------------------------------------------------
@@ -243,6 +278,24 @@ var FBX = (function () {
         return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + ' ' + hm;
     }
     function ext(it) { var i = it.n.lastIndexOf('.'); return !it.d && i > 0 ? it.n.slice(i + 1) : ''; }
+    var KIND = {};
+    ('exe msi com bin run elf out appimage').split(' ').forEach(function (e) { KIND[e] = 'prog'; });
+    ('sh bash zsh ksh csh fish py pyw pl pm rb php lua tcl awk js mjs cjs ps1 psm1 bat cmd vbs ahk command').split(' ').forEach(function (e) { KIND[e] = 'script'; });
+    ('jpg jpeg png gif webp bmp tif tiff heic heif avif svg ico psd raw cr2 cr3 nef arw dng orf rw2 ' +
+        'mp4 mkv avi mov wmv m4v webm mpg mpeg ts m2ts mts 3gp flv vob ogv ' +
+        'mp3 flac wav aac m4a ogg oga opus wma aif aiff alac mid midi ape').split(' ').forEach(function (e) { KIND[e] = 'media'; });
+    ('txt md log csv tsv json xml yml yaml ini conf cfg nfo rtf pdf doc docx dot dotx odt ott xls xlsx xlsm ods ppt pptx odp epub mobi html htm srt sub').split(' ').forEach(function (e) { KIND[e] = 'doc'; });
+    // the colour group of a file: programs (x attribute, or a Windows program), scripts, media, documents
+    function kindOf(it) {
+        if (it.d) return '';
+        var e = ext(it).toLowerCase(), k = KIND[e];
+        if (k === 'script' || k === 'media' || k === 'doc') return k;
+        if (e === 'exe' || e === 'msi' || e === 'com') return 'exe';
+        var x = /x/.test(it.p.charAt(3) + it.p.charAt(6) + it.p.charAt(9));
+        // shares give every file the x attribute (0777), so there x only counts without an extension or for program extensions
+        if (x && !it.l && (e === '' || k === 'prog')) return 'exe';
+        return '';
+    }
 
     // --- settings ---------------------------------------------------------------------------------------
     function saveSettings(now) {
@@ -256,8 +309,9 @@ var FBX = (function () {
         $('fbx-locs-h').textContent = S.me.admin ? 'NAS' : 'Your shares';
         var h = '';
         S.locs.forEach(function (l) {
-            var sub = l.kind === 'volume' ? 'whole volume' : (l.access === 'ro' ? 'share · read only' : 'share');
-            h += '<button type="button" class="fbx-loc' + (S.loc && S.loc.id === l.id ? ' fbx-on' : '') + '" data-id="' + esc(l.id) + '">' + svg(l.kind === 'volume' ? 'vol' : 'share') +
+            if (l.kind === 'root' && !S.set.hidden && !(S.loc && S.loc.id === l.id)) return;
+            var sub = l.kind === 'root' ? '/ · the whole system' : l.kind === 'volume' ? 'whole volume' : (l.access === 'ro' ? 'share · read only' : 'share');
+            h += '<button type="button" class="fbx-loc' + (S.loc && S.loc.id === l.id ? ' fbx-on' : '') + '" data-id="' + esc(l.id) + '">' + svg(l.kind === 'root' ? 'root' : l.kind === 'volume' ? 'vol' : 'share') +
                 '<span>' + esc(l.label) + '<small>' + sub + '</small></span>' + (l.access === 'ro' ? svg('lock', 13, '#5f6b73') : '') + '</button>';
         });
         $('fbx-locs').innerHTML = h || '<div class="fbx-empty">You have no shares on this NAS.</div>';
@@ -299,7 +353,22 @@ var FBX = (function () {
         { k: 'name', label: 'Name', w: 300, min: 120 }, { k: 'ext', label: 'Ext', w: 60 }, { k: 'size', label: 'Size', w: 100, r: true },
         { k: 'date', label: 'Modified', w: 150 }, { k: 'owner', label: 'Owner', w: 110 }, { k: 'perms', label: 'Rights', w: 100 }
     ];
-    function shownCols() { return COLS.filter(function (c) { return c.k === 'name' || S.set.columns[c.k]; }); }
+    function docked() { return !S.standalone && S.set.window === 'docked'; }
+    function shownCols() {
+        if (docked()) return COLS.filter(function (c) { return c.k === 'name' || c.k === 'ext'; });   // the dashboard's pane is narrow
+        return COLS.filter(function (c) { return c.k === 'name' || S.set.columns[c.k]; });
+    }
+    function fontCss(f) {
+        if (!f || !f.family) return "'Segoe UI', Arial, Helvetica, sans-serif";
+        return '"' + f.family + '", ' + (/mono|consol|courier|code|console|menlo|monaco/i.test(f.family) ? 'monospace' : "'Segoe UI', Arial, sans-serif");
+    }
+    // row height, icons and the list's font
+    function rowMetrics() {
+        var f = S.set.font || { size: 13 }, fs = f.size || 13, scale = Math.max(1, fs / 13);
+        var base = { compact: [24, 14], normal: [30, 18], large: [40, 24] }[S.set.rows] || [30, 18];
+        var ico = Math.round(base[1] * scale), row = Math.max(Math.round(base[0] * scale), fs + 8, ico + 6);
+        return { row: row, ico: ico, cb: Math.max(13, Math.min(ico, Math.round(ico * 0.85))), fs: fs };
+    }
     function sorted() {
         var f = S.filter.toLowerCase(), re = null;
         if (f.indexOf('*') >= 0 || f.indexOf('?') >= 0) re = new RegExp('^' + f.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$', 'i');
@@ -326,10 +395,17 @@ var FBX = (function () {
     function render(focusName) {
         var cols = shownCols();
         var tmpl = '36px ' + cols.map(function (c) { var w = S.set.widths[c.k] || c.w; return c.k === 'name' ? 'minmax(' + w + 'px, 1fr)' : w + 'px'; }).join(' ');
-        var rowh = { compact: '24px', normal: '30px', large: '38px' }[S.set.rows];
+        var rm = rowMetrics(), f = S.set.font || {};
         var grid = $('fbx-grid');
         grid.style.setProperty('--fbx-cols', tmpl);
-        grid.style.setProperty('--fbx-rowh', rowh);
+        grid.style.setProperty('--fbx-rowh', rm.row + 'px');
+        grid.style.setProperty('--fbx-ico', rm.ico + 'px');
+        grid.style.setProperty('--fbx-cb', rm.cb + 'px');
+        grid.style.setProperty('--fbx-fs', rm.fs + 'px');
+        grid.style.setProperty('--fbx-ff', fontCss(f));
+        grid.style.setProperty('--fbx-fw', /bold/.test(f.style) ? '700' : '400');
+        grid.style.setProperty('--fbx-fst', /italic/.test(f.style) ? 'italic' : 'normal');
+        grid.classList.toggle('fbx-colors', S.set.colors !== false);
         S.view = sorted();
         if (focusName) {
             for (var i = 0; i < S.view.length; i++) if (S.view[i].n === focusName) { S.cur = i + (S.path ? 1 : 0); break; }
@@ -349,12 +425,12 @@ var FBX = (function () {
             n = 1;
         }
         S.view.forEach(function (it, i) {
-            var t = !!S.ticked[it.n], cls = 'fbx-row ' + (it.d ? 'fbx-dir' : 'fbx-file') + (t ? ' fbx-tick' : '') + (S.cur === i + n ? ' fbx-cur' : '') + (it.n.charAt(0) === '.' ? ' fbx-dot' : '');
+            var t = !!S.ticked[it.n], k = kindOf(it), cls = 'fbx-row ' + (it.d ? 'fbx-dir' : 'fbx-file') + (t ? ' fbx-tick' : '') + (S.cur === i + n ? ' fbx-cur' : '') + (it.n.charAt(0) === '.' ? ' fbx-dot' : '') + (k ? ' fbx-k-' + k : '');
             h += '<div class="' + cls + '" data-i="' + i + '" style="display:contents">';
             h += '<div class="fbx-c"><input type="checkbox" tabindex="-1" aria-label="Tick ' + esc(it.n) + '"' + (t ? ' checked' : '') + '></div>';
             h += '<div class="fbx-n" title="' + esc(it.n) + (it.l ? ' (link)' : '') + '">' + (it.d ? FOLDER : FILE) + '<span>' + esc(it.n) + '</span>' + (it.l ? svg('link', 12, '#6b7a84') : '') + '</div>';
             cols.slice(1).forEach(function (c) {
-                if (c.k === 'ext') h += '<div>' + esc(ext(it)) + '</div>';
+                if (c.k === 'ext') h += '<div class="fbx-e">' + esc(ext(it)) + '</div>';
                 else if (c.k === 'size') h += '<div class="fbx-r">' + (it.d ? '&lt;DIR&gt;' : fmtSize(it.s)) + '</div>';
                 else if (c.k === 'date') h += '<div>' + fmtDate(it.m) + '</div>';
                 else if (c.k === 'owner') h += '<div>' + esc(it.o) + '</div>';
@@ -398,7 +474,7 @@ var FBX = (function () {
     function drawKeys() {
         var ro = !S.loc || S.loc.access !== 'rw', none = !targets().length;
         var keys = [['F3', 'View', 'view', none], ['F4', 'Edit', 'edit', none || ro], ['F5', 'Copy', 'copy', none], ['F6', 'Move', 'move', none || ro],
-            ['F7', 'New folder', 'mkdir', ro], ['F8', 'Delete', 'delete', none || ro], ['F2', 'Rename', 'rename', none || ro],
+            ['F7', 'New folder', 'mkdir', ro], ['F8', 'Delete', 'delete', none || ro], ['F2', 'Rename', 'rename', none || ro], ['F9', 'Info', 'info', !itemAt(S.cur)],
             ['upload', 'Upload', 'upload', ro], ['download', 'Download', 'download', none]];
         $('fbx-keys').innerHTML = keys.map(function (k) {
             var lead = k[0].charAt(0) === 'F' ? '<b>' + k[0] + '</b>' : svg(k[0], 16, '#0067a6');
@@ -524,6 +600,7 @@ var FBX = (function () {
         else if (c === 'rename') { if (it && S.loc.access === 'rw') rename(it.n); }
         else if (c === 'upload') { if (S.loc.access === 'rw') $('fbx-file').click(); }
         else if (c === 'download') { if (t.length) download(t); }
+        else if (c === 'info') { if (it) info(it.n); }
     }
     function mkdir() {
         prompt('New folder', 'Name', 'New folder', 'Create', nameCheck).then(function (n) {
@@ -706,21 +783,56 @@ var FBX = (function () {
     }
 
     // --- uploads ------------------------------------------------------------------------------------------
+    // Files go in pieces (4 MB, smaller if the web server asks for it), each one a normal form upload that the
+    // NAS appends to a hidden part file on the disk - so neither PHP's limits nor the NAS's memory matter.
+    function askOwners(list) {
+        // administrators choose who each new file belongs to ("Remember for all": the same for the rest)
+        var owners = [], i = 0, all = null;
+        if (!S.me.admin || !S.me.owners || !S.me.owners.length) return Promise.resolve(list.map(function () { return ''; }));
+        return new Promise(function (res) {
+            var next = function () {
+                if (i >= list.length) return res(owners);
+                if (all !== null) { owners.push(all); i++; return next(); }
+                var def = S.lastOwner && S.me.owners.indexOf(S.lastOwner) >= 0 ? S.lastOwner : S.me.user;
+                var rest = list.length - i;
+                var chosen = null;
+                modal({ title: 'Upload' + (list.length > 1 ? ' (' + (i + 1) + ' of ' + list.length + ')' : ''),
+                    body: '<label class="fbx-field"><span>Create "' + esc(list[i].name) + '" as</span><select id="fbx-own">' +
+                        S.me.owners.map(function (u) { return '<option' + (u === def ? ' selected' : '') + '>' + esc(u) + '</option>'; }).join('') + '</select></label>' +
+                        (rest > 1 ? '<label><input type="checkbox" id="fbx-own-all" checked> Remember for all ' + rest + ' files</label>' : '') +
+                        '<div class="fbx-hint">The new file will belong to this user (and their main group).</div>',
+                    buttons: [{ label: 'Cancel', value: null }, { label: 'Upload', cls: 'fbx-pri', value: 'go', action: function (m) {
+                        chosen = { u: m.querySelector('#fbx-own').value, all: !!(m.querySelector('#fbx-own-all') || {}).checked };
+                    } }],
+                    onClose: function (v) {
+                        if (v !== 'go' || !chosen) return res(null);
+                        S.lastOwner = chosen.u;
+                        owners.push(chosen.u);
+                        if (chosen.all) all = chosen.u;
+                        i++;
+                        setTimeout(next, 0);
+                    } });
+            };
+            next();
+        });
+    }
     function upload(files) {
         if (!files.length || !S.loc || S.loc.access !== 'rw') return;
         if (S.uploads) return alertBox('Upload', 'An upload is still running. Wait for it to finish.');
         var loc = S.loc.id, path = S.path, list = Array.prototype.slice.call(files);
-        var names = list.map(function (f) { return f.name; });
-        api('conflicts', { dest_loc: loc, dest_path: path, names: names }).then(function (r) {
-            if (!r.ok) return alertBox('Upload', r.error);
-            var go2 = function (policy) {
-                if (!policy) return;
-                var total = list.reduce(function (a, f) { return a + f.size; }, 0);
-                S.uploads = { list: list, i: 0, base: 0, cur: 0, total: total, stop: false, policy: policy, errors: [], loc: loc, path: path };
-                nextUpload();
-            };
-            if (!r.conflicts.length) return go2('overwrite');
-            choosePolicy('Upload', (r.conflicts.length === 1 ? '"' + esc(r.conflicts[0]) + '" is' : r.conflicts.length + ' files are') + ' already in this folder.').then(go2);
+        askOwners(list).then(function (owners) {
+            if (!owners) return;
+            api('conflicts', { dest_loc: loc, dest_path: path, names: list.map(function (f) { return f.name; }) }).then(function (r) {
+                if (!r.ok) return alertBox('Upload', r.error);
+                var go2 = function (policy) {
+                    if (!policy) return;
+                    var total = list.reduce(function (a, f) { return a + f.size; }, 0);
+                    S.uploads = { list: list, owners: owners, i: 0, base: 0, cur: 0, total: total, stop: false, policy: policy, errors: [], loc: loc, path: path };
+                    nextUpload();
+                };
+                if (!r.conflicts.length) return go2('overwrite');
+                choosePolicy('Upload', (r.conflicts.length === 1 ? '"' + esc(r.conflicts[0]) + '" is' : r.conflicts.length + ' files are') + ' already in this folder.').then(go2);
+            });
         });
     }
     function nextUpload() {
@@ -736,12 +848,17 @@ var FBX = (function () {
         var f = U.list[U.i];
         U.cur = 0;
         drawJob();
-        api('upload_start', { loc: U.loc, path: U.path, name: f.name, size: f.size, policy: U.policy }).then(function (r) {
-            if (!r.ok) { U.errors.push(f.name + ': ' + r.error); U.base = (U.base || 0) + f.size; U.i++; return nextUpload(); }
-            if (r.upload.skipped) { U.base = (U.base || 0) + f.size; U.i++; return nextUpload(); }
+        api('upload_start', { loc: U.loc, path: U.path, name: f.name, size: f.size, policy: U.policy, owner: U.owners[U.i] || '' }).then(function (r) {
+            if (!r.ok) { U.errors.push(f.name + ': ' + r.error); U.base += f.size; U.i++; return nextUpload(); }
+            if (r.upload.skipped) { U.base += f.size; U.i++; return nextUpload(); }
             U.id = r.upload.id;
             sendChunk(f, 0, 0);
         });
+    }
+    // what the web server answered, when it is not the app's JSON (an error page, a PHP message)
+    function serverText(status, text) {
+        var t = String(text || '').replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+        return 'the NAS answered HTTP ' + status + (t ? ': "' + (t.length > 240 ? t.slice(0, 240) + '...' : t) + '"' : ' with an empty page');
     }
     function sendChunk(f, off, tries) {
         var U = S.uploads;
@@ -750,23 +867,33 @@ var FBX = (function () {
         if (off >= f.size) {
             return api('upload_finish', { id: U.id }).then(function (r) {
                 if (!r.ok) U.errors.push(f.name + ': ' + r.error);
-                U.i++; U.base = (U.base || 0) + f.size; nextUpload();
+                U.i++; U.base += f.size; nextUpload();
             });
         }
-        var end = Math.min(f.size, off + CHUNK);
-        fetch(BASE + 'api.php?action=upload_chunk&id=' + U.id + '&offset=' + off, { method: 'POST', credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/octet-stream', 'X-FileBrowser': '1' }, body: f.slice(off, end) })
-            .then(function (r) { return r.json(); })
-            .then(function (r) {
+        var end = Math.min(f.size, off + S.chunk), fd = new FormData();
+        fd.append('chunk', f.slice(off, end), 'piece');
+        var status = 0;
+        fetch(BASE + 'api.php?action=upload_chunk&id=' + U.id + '&offset=' + off + (S.as ? '&as=' + encodeURIComponent(S.as) : ''),
+            { method: 'POST', credentials: 'same-origin', headers: { 'X-FileBrowser': '1' }, body: fd })
+            .then(function (r) { status = r.status; return r.text(); })
+            .then(function (txt) {
+                var r = null;
+                try { r = JSON.parse(txt); } catch (e) {}
+                if (!r) {
+                    if (status === 413 && S.chunk > 262144) { S.chunk = Math.max(262144, Math.floor(S.chunk / 4)); return sendChunk(f, off, tries); }
+                    throw new Error(serverText(status, txt));
+                }
                 if (r.ok) { U.cur = r.have; drawJob(); touch(); return sendChunk(f, r.have, 0); }
                 if (r.resync) return sendChunk(f, r.have, tries + 1);
+                if (r.smaller && S.chunk > 65536) { S.chunk = Math.max(65536, Math.floor(S.chunk / 4)); return sendChunk(f, off, tries); }
                 throw new Error(r.error);
             })
             .catch(function (e) {
+                var msg = e && e.message ? e.message : 'the upload stopped';
                 if (tries < 3) return setTimeout(function () { sendChunk(f, off, tries + 1); }, 1500);
-                U.errors.push(f.name + ': ' + (e && e.message ? e.message : 'the upload stopped'));
+                U.errors.push(f.name + ': ' + (/^the NAS answered|^NetworkError|^Failed to fetch/.test(msg) ? msg.replace(/^NetworkError.*|^Failed to fetch.*/, 'the connection to the NAS was lost') : msg));
                 api('upload_abort', { id: U.id });
-                U.base = (U.base || 0) + f.size; U.i++; nextUpload();
+                U.base += f.size; U.i++; nextUpload();
             });
     }
 
@@ -807,41 +934,191 @@ var FBX = (function () {
     }
 
     // --- settings dialog -------------------------------------------------------------------------------------
+    var FONTS = ['Arial', 'Bahnschrift', 'Calibri', 'Cambria', 'Candara', 'Cascadia Code', 'Cascadia Mono', 'Comic Sans MS', 'Consolas',
+        'Constantia', 'Corbel', 'Courier New', 'DejaVu Sans', 'DejaVu Sans Mono', 'Fira Code', 'Fira Sans', 'Franklin Gothic Medium', 'Georgia',
+        'Helvetica', 'Inter', 'JetBrains Mono', 'Liberation Mono', 'Liberation Sans', 'Lucida Console', 'Lucida Sans Unicode', 'Menlo', 'Monaco',
+        'Noto Sans', 'Noto Sans Mono', 'Open Sans', 'Palatino Linotype', 'Roboto', 'Roboto Mono', 'Segoe UI', 'Source Code Pro', 'Tahoma',
+        'Times New Roman', 'Trebuchet MS', 'Ubuntu', 'Ubuntu Mono', 'Verdana'];
+    // the fonts of that list this computer has (a font that is missing measures the same as the fallback)
+    function installedFonts() {
+        if (S.fonts) return S.fonts;
+        var c = document.createElement('canvas').getContext('2d'), t = 'mmmmmmmmmmlli10OQ@#WwIi', bases = ['monospace', 'serif', 'sans-serif'], w = {};
+        bases.forEach(function (b) { c.font = '72px ' + b; w[b] = c.measureText(t).width; });
+        S.fonts = FONTS.filter(function (f) { return bases.some(function (b) { c.font = '72px "' + f + '", ' + b; return c.measureText(t).width !== w[b]; }); });
+        return S.fonts;
+    }
     function settingsDlg() {
-        var s = S.set;
+        var s = S.set, f = s.font || { family: '', style: 'regular', size: 13 }, colors = s.colors !== false;
         var colBox = COLS.slice(1).map(function (c) { return '<label><input type="checkbox" data-col="' + c.k + '"' + (s.columns[c.k] ? ' checked' : '') + '> ' + c.label + '</label>'; }).join('');
         var opt = function (v, cur, label) { return '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(label) + '</option>'; };
-        modal({ title: 'Panel settings',
-            body: '<div class="fbx-hint">Saved for ' + esc(S.me.user) + ' only.</div>' +
-                '<div><div class="fbx-hint" style="margin-bottom:6px">COLUMNS</div><div class="fbx-cols"><label><input type="checkbox" checked disabled> Name</label>' + colBox + '</div>' +
+        var fams = installedFonts().slice();
+        if (f.family && fams.indexOf(f.family) < 0) fams.push(f.family);
+        var famOpts = function (list) { return opt('', f.family, 'Default (as the dashboard)') + list.map(function (n) { return opt(n, f.family, n); }).join(''); };
+        var sizes = [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 24];
+        var legend = '<span style="color:#0b6b1d">program</span><span style="color:#3a9446">script</span><span style="color:#1f5bd0">picture, video, sound</span><span style="color:#7b3aa8">document</span><span>other</span>';
+        var d = modal({ title: 'Panel settings',
+            body: '<div class="fbx-hint">Saved for ' + esc(S.me.real) + ' only.</div>' +
+                '<div><div class="fbx-sec">Columns</div><div class="fbx-cols" style="margin-top:6px"><label><input type="checkbox" checked disabled> Name</label>' + colBox + '</div>' +
+                (docked() ? '<div class="fbx-hint" style="margin-top:6px">In the dashboard pane only Name and Ext are shown, as it is narrow. The other columns show in Floating and Full screen.</div>' : '') +
                 '<div class="fbx-hint" style="margin-top:6px">Drag the edge of a column header to change its width. <button type="button" class="fbx-btn fbx-left" id="fbx-rw" style="height:auto">Reset widths</button></div></div>' +
-                '<label><input type="checkbox" id="fbx-s-hidden"' + (s.hidden ? ' checked' : '') + '> Show hidden files (names starting with a dot)</label>' +
+                '<label><input type="checkbox" id="fbx-s-hidden"' + (s.hidden ? ' checked' : '') + '> Show hidden files (names starting with a dot' + (S.me.admin ? '; and Root, the whole system' : '') + ')</label>' +
                 '<label><input type="checkbox" id="fbx-s-ff"' + (s.foldersFirst ? ' checked' : '') + '> Folders first</label>' +
                 '<div class="fbx-field">' +
                 '<span>Sizes</span><select id="fbx-s-sizes">' + opt('short', s.sizes, 'Short (5.8 GB)') + opt('exact', s.sizes, 'Exact (6 203 355 136)') + '</select>' +
                 '<span>Dates</span><select id="fbx-s-dates">' + opt('iso', s.dates, '2026-12-03 14:10') + opt('dmy', s.dates, '03/12/2026 14:10') + opt('mdy', s.dates, '12/03/2026 14:10') + opt('long', s.dates, '3 Dec 2026, 14:10') + '</select>' +
-                '<span>Rows</span><select id="fbx-s-rows">' + opt('compact', s.rows, 'Compact') + opt('normal', s.rows, 'Normal') + opt('large', s.rows, 'Large') + '</select>' +
+                '<span>Row height</span><select id="fbx-s-rows">' + opt('compact', s.rows, 'Compact') + opt('normal', s.rows, 'Normal') + opt('large', s.rows, 'Large') + '</select>' +
+                '</div>' +
+                '<div class="fbx-sec">Font of the list</div>' +
+                '<div class="fbx-field">' +
+                '<span>Family</span><div style="display:flex;gap:6px"><select id="fbx-s-ff2" style="flex:1">' + famOpts(fams) + '</select>' +
+                    (window.queryLocalFonts && window.isSecureContext ? '<button type="button" class="fbx-btn" id="fbx-s-allf" title="Asks the browser for every font on this computer">All fonts...</button>' : '') + '</div>' +
+                '<span>Style</span><select id="fbx-s-fst">' + opt('regular', f.style, 'Regular') + opt('bold', f.style, 'Bold') + opt('italic', f.style, 'Italic') + opt('bolditalic', f.style, 'Bold italic') + '</select>' +
+                '<span>Size</span><select id="fbx-s-fsz">' + sizes.map(function (n) { return '<option value="' + n + '"' + (n === f.size ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select>' +
+                '</div>' +
+                '<div class="fbx-preview" id="fbx-s-pv">' + FOLDER + ' Holiday 2026 &nbsp; ' + FILE + ' readme.txt &nbsp; 0123456789 &nbsp; ilI1 O0</div>' +
+                '<div class="fbx-sec">File type colours</div>' +
+                '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><span class="fbx-switch" id="fbx-s-col"><button type="button" data-v="1" aria-pressed="' + colors + '">ON</button><button type="button" data-v="0" aria-pressed="' + !colors + '">OFF</button></span>' +
+                '<span class="fbx-legend">' + legend + '</span></div>' +
+                '<div class="fbx-hint">Programs: files with the x (execute) attribute and no extension or a program extension (.bin, .run, .AppImage...), and Windows programs (.exe, .msi). ' +
+                'Shares give every file the x attribute, so x alone does not count there. Scripts (.sh, .py, .ps1, .bat...) are green whatever their attribute.</div>' +
+                '<div class="fbx-field">' +
                 '<span>Start in</span><select id="fbx-s-start">' + opt('last', s.start, 'The last folder I used') + S.locs.map(function (l) { return opt(l.id, s.start, l.label); }).join('') + '</select>' +
                 '<span>Double-click a file</span><select id="fbx-s-dbl">' + opt('view', s.dblclick, 'View it (F3)') + opt('download', s.dblclick, 'Download it') + opt('tick', s.dblclick, 'Tick it') + '</select>' +
                 '</div>' +
-                '<div class="fbx-hint">Keys: arrows move · Space or Insert ticks · Ctrl+A ticks all · Enter opens · Backspace goes up · Alt+Left/Right back and forward · Delete deletes. ' +
+                '<div class="fbx-hint">Keys: arrows move · Space or Insert ticks · Ctrl+A ticks all · Enter opens · Backspace goes up · Alt+Left/Right back and forward · F9 file info · Delete deletes. ' +
                 'Hold Shift to show files as links; Shift+click opens one in a new browser tab.</div>',
-            buttons: [{ label: 'Reset to defaults', cls: 'fbx-left', action: function (m) { resetSettings(); return true; } }, { label: 'Cancel', value: null }, { label: 'Save', cls: 'fbx-pri', action: function (m) {
+            buttons: [{ label: 'Reset to defaults', cls: 'fbx-left', action: function () { resetSettings(); return true; } }, { label: 'Cancel', value: null }, { label: 'Save', cls: 'fbx-pri', action: function (m) {
                 m.querySelectorAll('[data-col]').forEach(function (c) { s.columns[c.getAttribute('data-col')] = c.checked; });
                 s.hidden = m.querySelector('#fbx-s-hidden').checked;
                 s.foldersFirst = m.querySelector('#fbx-s-ff').checked;
                 s.sizes = m.querySelector('#fbx-s-sizes').value;
                 s.dates = m.querySelector('#fbx-s-dates').value;
                 s.rows = m.querySelector('#fbx-s-rows').value;
+                s.font = font(m);
+                s.colors = colors;
                 s.start = m.querySelector('#fbx-s-start').value;
                 s.dblclick = m.querySelector('#fbx-s-dbl').value;
                 saveSettings(true);
+                drawLocs();
                 render(curName());
             } }],
-            onClick: function (e) { if (e.target.id === 'fbx-rw') { s.widths = {}; saveSettings(true); render(curName()); e.target.textContent = 'Widths reset'; } } });
+            init: function (m) { preview(m); },
+            onClick: function (e, m) {
+                if (e.target.id === 'fbx-rw') { s.widths = {}; saveSettings(true); render(curName()); e.target.textContent = 'Widths reset'; }
+                var c = e.target.closest('#fbx-s-col [data-v]');
+                if (c) { colors = c.getAttribute('data-v') === '1'; m.querySelectorAll('#fbx-s-col button').forEach(function (b) { b.setAttribute('aria-pressed', String(b === c)); }); }
+                if (e.target.id === 'fbx-s-allf') {
+                    window.queryLocalFonts().then(function (list) {
+                        var seen = {}, names = [];
+                        list.forEach(function (x) { if (!seen[x.family]) { seen[x.family] = 1; names.push(x.family); } });
+                        names = names.filter(function (n) { return /^[A-Za-z0-9 ._-]{1,60}$/.test(n); }).sort();
+                        var sel = m.querySelector('#fbx-s-ff2'), cur = sel.value;
+                        sel.innerHTML = famOpts(names);
+                        sel.value = cur;
+                    }, function () {});
+                }
+            } });
+        function font(m) { return { family: m.querySelector('#fbx-s-ff2').value, style: m.querySelector('#fbx-s-fst').value, size: +m.querySelector('#fbx-s-fsz').value }; }
+        function preview(m) {
+            var x = font(m), pv = m.querySelector('#fbx-s-pv');
+            pv.style.fontFamily = fontCss(x);
+            pv.style.fontSize = x.size + 'px';
+            pv.style.fontWeight = /bold/.test(x.style) ? '700' : '400';
+            pv.style.fontStyle = /italic/.test(x.style) ? 'italic' : 'normal';
+        }
+        ['#fbx-s-ff2', '#fbx-s-fst', '#fbx-s-fsz'].forEach(function (q) { d.el.querySelector(q).addEventListener('change', function () { preview(d.el); }); });
     }
     function resetSettings() {
-        api('settings', { settings: { window: S.set.window, float: S.set.float, last: S.set.last } }).then(function (r) { if (r.ok) { S.set = r.settings; render(curName()); } });
+        api('settings', { settings: { window: S.set.window, float: S.set.float, last: S.set.last } }).then(function (r) { if (r.ok) { S.set = r.settings; drawLocs(); render(curName()); } });
+    }
+
+    // --- file info (F9) -------------------------------------------------------------------------------------
+    function fmtDateS(t) { return fmtDate(t) + ':' + p2(new Date(t * 1000).getSeconds()); }
+    function info(name) {
+        api('info', { loc: S.loc.id, path: S.path, name: name }).then(function (r) {
+            if (!r.ok) return alertBox('Info', r.error);
+            showInfo(r.info);
+        });
+    }
+    function showInfo(i) {
+        var can = i.canChange, link = i.kind === 'link', canMode = can && !link;
+        var oct = function (m) { return ('0000' + m.toString(8)).slice(-4); };
+        var who = ['Owner', 'Group', 'Others'], bits = [[256, 128, 64], [32, 16, 8], [4, 2, 1]];
+        var table = '<table class="fbx-rwx"><tr><th></th><th>Read</th><th>Write</th><th>Execute</th></tr>' + who.map(function (w, r) {
+            return '<tr><td>' + w + '</td>' + bits[r].map(function (b) { return '<td><input type="checkbox" data-bit="' + b + '"' + (i.mode & b ? ' checked' : '') + (canMode ? '' : ' disabled') + ' aria-label="' + w + ' ' + ['read', 'write', 'execute'][bits[r].indexOf(b)] + '"></td>'; }).join('') + '</tr>';
+        }).join('') + '</table>';
+        var special = [[2048, 'Set user ID'], [1024, 'Set group ID'], [512, 'Sticky']].map(function (x) {
+            return '<label style="margin-right:12px"><input type="checkbox" data-bit="' + x[0] + '"' + (i.mode & x[0] ? ' checked' : '') + (canMode ? '' : ' disabled') + '> ' + x[1] + '</label>';
+        }).join('');
+        var pick = function (id, list, cur) {
+            if (!can) return '<div>' + esc(cur) + '</div>';
+            if (list.indexOf(cur) < 0) list = [cur].concat(list);
+            return '<select id="' + id + '">' + list.map(function (u) { return '<option' + (u === cur ? ' selected' : '') + '>' + esc(u) + '</option>'; }).join('') + '</select>';
+        };
+        var type = i.kind + (link ? ' to <span class="fbx-mono">' + esc(i.target) + '</span> (' + esc(i.targetKind) + ')' : '');
+        var inside = i.inside ? i.inside.files + ' file' + (i.inside.files === 1 ? '' : 's') + ', ' + i.inside.folders + ' folder' + (i.inside.folders === 1 ? '' : 's') + ', ' +
+            fmtSize(i.inside.size, false) + ' (' + fmtSize(i.inside.size, true) + ' bytes), ' + fmtSize(i.inside.disk, false) + ' on disk' +
+            (i.inside.partial ? ' - at least: still counting after 4 seconds, so stopped' : '') : '';
+        var body = '<div class="fbx-info">' +
+            '<span>Name</span><div><b>' + esc(i.name) + '</b></div>' +
+            '<span>Where</span><div>' + esc(S.loc.label + ' › ' + (i.path || '')) + (i.real ? '<div class="fbx-mono">' + esc(i.real) + '</div>' : '') + '</div>' +
+            '<span>Type</span><div>' + type + '</div>' +
+            (i.kind === 'folder' ? '<span>Inside</span><div>' + inside + '</div>' :
+                '<span>Size</span><div>' + fmtSize(i.size, false) + ' (' + fmtSize(i.size, true) + ' bytes)</div>' +
+                '<span>On disk</span><div>' + (i.disk === null ? '-' : fmtSize(i.disk, false) + ' (' + fmtSize(i.disk, true) + ' bytes)') + '</div>') +
+            '<span>Modified</span><div>' + fmtDateS(i.mtime) + '</div>' +
+            '<span>Changed</span><div>' + fmtDateS(i.ctime) + ' <span class="fbx-hint">(rights, owner or contents)</span></div>' +
+            '<span>Accessed</span><div>' + fmtDateS(i.atime) + '</div>' +
+            '<span>Owner</span>' + pick('fbx-i-own', (i.owners || []).slice(), i.owner) +
+            '<span>Group</span>' + pick('fbx-i-grp', (i.groups || []).slice(), i.group) +
+            '<span>Rights</span><div><div style="display:flex;align-items:center;gap:10px;margin-bottom:4px"><span class="fbx-mono" id="fbx-i-str">' + esc(i.perms) + '</span>' +
+                '<input type="text" class="fbx-oct" id="fbx-i-oct" value="' + oct(i.mode) + '"' + (canMode ? '' : ' disabled') + ' aria-label="Rights as a number" maxlength="4"></div>' + table +
+                '<div style="margin-top:6px">' + special + '</div>' + (link && can ? '<div class="fbx-hint">The rights of a link itself cannot be changed - change them on the file it points to.</div>' : '') + '</div>' +
+            '</div>' +
+            (can && i.kind === 'folder' ? '<label><input type="checkbox" id="fbx-i-rec"> Also change everything inside</label>' : '') +
+            (!can ? '<div class="fbx-hint">Only administrators can change rights and owners.</div>' : '') +
+            '<div class="fbx-err" id="fbx-i-err"></div>';
+        var mode = i.mode;
+        var d = modal({ title: 'Info: ' + i.name, body: body,
+            buttons: can ? [{ label: 'Close', value: null }, { label: 'Apply', cls: 'fbx-pri', action: function (m) { apply(m); return false; } }] : [{ label: 'Close', cls: 'fbx-pri' }],
+            onKey: function (e) { if (e.key === 'F9') { e.preventDefault(); d.close(); } } });
+        var m = d.el, octIn = m.querySelector('#fbx-i-oct');
+        function show() {
+            m.querySelectorAll('[data-bit]').forEach(function (c) { c.checked = !!(mode & +c.getAttribute('data-bit')); });
+            var t = i.perms.charAt(0), c = 'rwxrwxrwx';
+            for (var k = 0; k < 9; k++) t += mode & (256 >> k) ? c.charAt(k) : '-';
+            if (mode & 2048) t = t.slice(0, 3) + (mode & 64 ? 's' : 'S') + t.slice(4);
+            if (mode & 1024) t = t.slice(0, 6) + (mode & 8 ? 's' : 'S') + t.slice(7);
+            if (mode & 512) t = t.slice(0, 9) + (mode & 1 ? 't' : 'T');
+            m.querySelector('#fbx-i-str').textContent = t;
+        }
+        m.addEventListener('change', function (e) {
+            var b = e.target.getAttribute && e.target.getAttribute('data-bit');
+            if (!b) return;
+            mode = e.target.checked ? mode | +b : mode & ~+b;
+            octIn.value = oct(mode);
+            show();
+        });
+        octIn.addEventListener('input', function () {
+            if (/^[0-7]{3,4}$/.test(octIn.value)) { mode = parseInt(octIn.value, 8); show(); octIn.style.borderColor = ''; }
+            else octIn.style.borderColor = '#b3261e';
+        });
+        show();
+        function apply(m) {
+            var own = m.querySelector('#fbx-i-own'), grp = m.querySelector('#fbx-i-grp'), rec = m.querySelector('#fbx-i-rec');
+            var req = { loc: S.loc.id, path: S.path, name: i.name, recursive: !!(rec && rec.checked) };
+            if (!/^[0-7]{3,4}$/.test(octIn.value)) { m.querySelector('#fbx-i-err').textContent = 'Rights are 3 or 4 digits from 0 to 7, like 0755.'; return; }
+            if (canMode && (mode !== i.mode || req.recursive)) req.mode = oct(mode);
+            if (own && (own.value !== i.owner || req.recursive)) req.owner = own.value;
+            if (grp && (grp.value !== i.group || req.recursive)) req.group = grp.value;
+            if (req.mode === undefined && req.owner === undefined && req.group === undefined) { d.close(); return; }
+            m.querySelector('#fbx-i-err').textContent = req.recursive ? 'Changing everything inside...' : '';
+            api('chattr', req).then(function (r) {
+                if (!r.ok) { m.querySelector('#fbx-i-err').textContent = r.error; return; }
+                refresh();
+                d.close(1);
+            });
+        }
     }
 
     // --- window: docked / floating / full screen ------------------------------------------------------------
@@ -859,6 +1136,7 @@ var FBX = (function () {
         var modes = S.standalone ? [['docked', 'Page', 'dock'], ['floating', 'Floating', 'float'], ['full', 'Full screen', 'full']] : [['docked', 'Dashboard', 'dock'], ['floating', 'Floating', 'float'], ['full', 'Full screen', 'full']];
         $('fbx-modes').innerHTML = modes.map(function (m) { return '<button type="button" data-mode="' + m[0] + '" aria-pressed="' + (m[0] === mode) + '">' + svg(m[2], 14) + m[1] + '</button>'; }).join('');
         if (!nosave) saveSettings();
+        if (S.list) render(curName());                                    // the dashboard pane shows fewer columns
         setTimeout(scrollToCur, 0);
     }
     function dragFloat(e, resize) {
@@ -889,7 +1167,7 @@ var FBX = (function () {
         $('fbx-up').onclick = goUp;
         $('fbx-refresh').onclick = function () { refresh(); pollJobs(); };
         $('fbx-settings').onclick = settingsDlg;
-        $('fbx-hidden').onclick = function () { S.set.hidden = !S.set.hidden; saveSettings(); render(curName()); };
+        $('fbx-hidden').onclick = function () { S.set.hidden = !S.set.hidden; saveSettings(); drawLocs(); render(curName()); };
         $('fbx-filter').addEventListener('input', function () { S.filter = this.value; S.cur = 0; render(); });
         $('fbx-filter').addEventListener('keydown', function (e) {
             if (e.key === 'Escape') { this.value = ''; S.filter = ''; render(); $('fbx-panel').focus(); }
@@ -927,7 +1205,7 @@ var FBX = (function () {
             var it = itemAt(i);
             if (e.shiftKey && it) {                                   // Shift+click: open in a new tab
                 e.preventDefault();
-                if (it.d) window.open(BASE + 'index.php#' + encodeURIComponent(S.loc.id) + ':' + encodeURIComponent((S.path ? S.path + '/' : '') + it.n), '_blank', 'noopener');
+                if (it.d) window.open(BASE + 'index.php' + (S.as ? '?as=' + encodeURIComponent(S.as) : '') + '#' + encodeURIComponent(S.loc.id) + ':' + encodeURIComponent((S.path ? S.path + '/' : '') + it.n), '_blank', 'noopener');
                 else window.open(dlUrl([it.n], true), '_blank', 'noopener');
                 return;
             }
@@ -957,7 +1235,7 @@ var FBX = (function () {
         var panel = $('fbx-panel');
         panel.addEventListener('keydown', function (e) {
             if (e.target !== panel || modalStack.length) return;
-            var k = e.key, total = S.view.length + (S.path ? 1 : 0), page = Math.max(1, Math.floor($('fbx-list').clientHeight / 30) - 1), it = itemAt(S.cur);
+            var k = e.key, total = S.view.length + (S.path ? 1 : 0), page = Math.max(1, Math.floor($('fbx-list').clientHeight / rowMetrics().row) - 1), it = itemAt(S.cur);
             var handled = true;
             if (k === 'ArrowDown') setCur(S.cur + 1);
             else if (k === 'ArrowUp') setCur(S.cur - 1);
@@ -984,6 +1262,7 @@ var FBX = (function () {
             else if (k === 'F6') cmd('move');
             else if (k === 'F7') cmd('mkdir');
             else if (k === 'F8' || k === 'Delete') cmd('delete');
+            else if (k === 'F9') cmd('info');
             else if (k === 'Escape' && S.set.window === 'full') setWindow('docked');
             else if (k.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {        // type to jump to a name
                 var now = Date.now();
@@ -1045,23 +1324,75 @@ var FBX = (function () {
             start();
         });
     }
-    function start() {
+    function levelText(u) {
+        if (u.admin) return 'administrator · full access';
+        var n = u.rw + u.ro, a = [];
+        if (!n) return 'no shares';
+        if (u.rw) a.push(u.rw + ' read/write');
+        if (u.ro) a.push(u.ro + ' read only');
+        return n + ' share' + (n === 1 ? '' : 's') + ': ' + a.join(', ');
+    }
+    function drawUser() {
+        var r = S.me, acting = r.user !== r.real;
+        var rw = S.locs.filter(function (l) { return l.kind === 'share' && l.access === 'rw'; }).length;
+        var ro = S.locs.filter(function (l) { return l.kind === 'share' && l.access !== 'rw'; }).length;
+        $('fbx-user').classList.toggle('fbx-as', acting);
+        $('fbx-who').innerHTML = acting ? 'working as <b>' + esc(r.user) + '</b>' : '<b>' + esc(r.user) + '</b>';
+        $('fbx-badge').textContent = levelText({ admin: r.admin, rw: rw, ro: ro });
+        $('fbx-badge').className = 'fbx-badge' + (r.admin ? ' fbx-admin' : '');
+        $('fbx-userbtn').disabled = !r.realAdmin;
+        $('fbx-userbtn').title = r.realAdmin ? 'Work as another NAS user, with their rights' : '';
+        $('fbx-caret').hidden = !r.realAdmin;
+        $('fbx-signout').hidden = r.how !== 'app';
+    }
+    function userMenu(open) {
+        var m = $('fbx-menu');
+        if (open === undefined) open = m.hidden;
+        $('fbx-userbtn').setAttribute('aria-expanded', String(!!open));
+        if (!open) { m.hidden = true; return; }
+        m.innerHTML = '<div class="fbx-mh">Work as - with that user\'s rights</div>' + S.me.users.map(function (u) {
+            return '<button type="button" role="menuitem" data-as="' + esc(u.user) + '"><i>' + (u.user === S.me.user ? '✓' : '') + '</i><b>' + esc(u.user) +
+                (u.user === S.me.real ? ' (you)' : '') + '</b><small>' + esc(levelText(u)) + '</small></button>';
+        }).join('');
+        m.hidden = false;
+        var cur = m.querySelector('[data-as="' + S.me.user.replace(/"/g, '') + '"]') || m.querySelector('button');
+        if (cur) cur.focus();
+    }
+    function switchAs(u) {
+        userMenu(false);
+        var as = u === S.me.real ? '' : u;
+        if (as === S.as) return;
+        if (S.uploads) return alertBox('Upload', 'Wait for the upload to finish first.');
+        S.as = as;
+        S.back = []; S.fwd = []; S.ticked = {};
+        start(true);
+    }
+    function start(keepPlace) {
         return api('whoami').then(function (r) {
-            if (!r.ok) { showSignIn(r.error); return; }
+            if (!r.ok) {
+                if (S.as) { var bad = S.as; S.as = ''; alertBox('Work as', r.error || ('Cannot work as ' + bad)); return start(keepPlace); }
+                showSignIn(r.error); return;
+            }
             if (!r.user) { showSignIn(''); return; }
             S.me = r; S.set = r.settings; S.locs = r.locations;
+            if (r.maxPiece) S.chunk = Math.min(S.chunk, r.maxPiece);
             $('fbx').style.display = '';
-            $('fbx-who').innerHTML = '<b>' + esc(r.user) + '</b>';
-            $('fbx-badge').textContent = r.admin ? 'administrator · full access' : S.locs.length + ' share' + (S.locs.length === 1 ? '' : 's');
-            $('fbx-badge').className = 'fbx-badge' + (r.admin ? ' fbx-admin' : '');
-            $('fbx-signout').hidden = r.how !== 'app';
             if (!S.bound) { bind(); S.bound = true; }
-            setWindow(S.set.window || 'docked', true);
+            drawUser();
+            if (!keepPlace) setWindow(S.set.window || 'docked', true);
+            var here = keepPlace && S.loc ? { loc: S.loc.id, path: S.path } : null;
+            S.loc = null;
             drawLocs();
-            if (!S.locs.length) { $('fbx-grid').innerHTML = '<div class="fbx-empty">You have no access to any share on this NAS.</div>'; return; }
+            if (!S.locs.length) {
+                S.list = null; S.items = []; S.view = [];
+                $('fbx-grid').innerHTML = '<div class="fbx-empty" style="grid-column:1/-1">' + (S.as ? esc(S.as) + ' has no access to any share on this NAS.' : 'You have no access to any share on this NAS.') + '</div>';
+                $('fbx-path').innerHTML = ''; $('fbx-note').hidden = true; drawKeys();
+                return;
+            }
             var want = null;
-            var m = S.standalone && location.hash.match(/^#([^:]*):(.*)$/);
-            if (m) want = { loc: decodeURIComponent(m[1]), path: decodeURIComponent(m[2]) };
+            var m = S.standalone && !keepPlace && location.hash.match(/^#([^:]*):(.*)$/);
+            if (here) want = here;
+            else if (m) want = { loc: decodeURIComponent(m[1]), path: decodeURIComponent(m[2]) };
             else if (S.set.start === 'last' && S.set.last && S.set.last.loc) want = S.set.last;
             else if (S.set.start !== 'last') want = { loc: S.set.start, path: '' };
             var first = S.locs.filter(function (l) { return l.kind === 'share'; })[0] || S.locs[0];
@@ -1072,10 +1403,25 @@ var FBX = (function () {
     }
     function init(standalone) {
         S.standalone = !!standalone;
-        if (S.standalone) $('fbx').classList.add('fbx-standalone');
+        if (S.standalone) {
+            $('fbx').classList.add('fbx-standalone');
+            var q = location.search.match(/[?&]as=([^&]*)/);
+            if (q) S.as = decodeURIComponent(q[1]);
+        }
         $('fbx-sb').onclick = signIn;
         $('fbx-sp').addEventListener('keydown', function (e) { if (e.key === 'Enter') signIn(); });
         $('fbx-su').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('fbx-sp').focus(); });
+        $('fbx-userbtn').onclick = function () { userMenu(); };
+        $('fbx-menu').onclick = function (e) { var b = e.target.closest('[data-as]'); if (b) switchAs(b.getAttribute('data-as')); };
+        $('fbx-menu').addEventListener('keydown', function (e) {
+            var items = Array.prototype.slice.call($('fbx-menu').querySelectorAll('button')), i = items.indexOf(document.activeElement);
+            if (e.key === 'Escape') { userMenu(false); $('fbx-userbtn').focus(); }
+            else if (e.key === 'ArrowDown' && items.length) items[(i + 1) % items.length].focus();
+            else if (e.key === 'ArrowUp' && items.length) items[(i - 1 + items.length) % items.length].focus();
+            else return;
+            e.preventDefault(); e.stopPropagation();
+        });
+        document.addEventListener('mousedown', function (e) { if (!$('fbx-menu').hidden && !e.target.closest('#fbx-user')) userMenu(false); });
         start();
     }
     return { init: init, _state: S };
