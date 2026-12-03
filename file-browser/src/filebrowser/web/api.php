@@ -15,7 +15,7 @@ register_shutdown_function(function () {
 });
 require __DIR__ . '/lib.php';
 // PHP may still have older copies of these files in its cache right after an update: then drop them
-if (!defined('FB_BUILD') || FB_BUILD !== 16) {
+if (!defined('FB_BUILD') || FB_BUILD !== 17) {
     if (function_exists('opcache_invalidate')) foreach (glob(__DIR__ . '/*.php') ?: array() as $f) @opcache_invalidate($f, true);
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode(array('ok' => false, 'error' => 'The File Browser was just updated. Please reload the page.'));
@@ -55,6 +55,7 @@ $s = function ($k) use (&$in) { return isset($in[$k]) && is_scalar($in[$k]) ? (s
 
 $how = '';
 $real = fb_current_user($how);
+if ($how === 'dashboard') fb_dashboard_touch();          // working here keeps the dashboard login alive
 $user = $real;
 $error = '';
 $as = $action === 'upload_chunk' ? (isset($_GET['as']) ? (string)$_GET['as'] : '') : $s('as');
@@ -131,6 +132,19 @@ switch ($action) {
 
     case 'wget':
         $r = fb_wget_start($user, $in, $error);
+        if ($r === null) fb_fail($error);
+        fb_reply(array('ok' => true, 'id' => $r['id']));
+
+    case 'keepalive':                                                    // the page reports activity: fb_dashboard_touch() did the rest
+        fb_reply(array('ok' => true));
+
+    case 'ai_query':
+        $r = fb_ai_query($user, $in, $error);
+        if ($r === null) fb_fail($error);
+        fb_reply(array('ok' => true) + $r);
+
+    case 'ai_start':
+        $r = fb_ai_start($user, $in, $error);
         if ($r === null) fb_fail($error);
         fb_reply(array('ok' => true, 'id' => $r['id']));
 

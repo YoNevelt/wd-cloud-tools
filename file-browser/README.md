@@ -20,7 +20,7 @@ other users here as well, and nobody can leave a share by a `..` path or a link 
 
 ## Install
 
-1. Download `MyCloudEX2Ultra_filebrowser_1.16.bin` (the newest version) from the [Releases](../../releases) page (or `dist/`).
+1. Download `MyCloudEX2Ultra_filebrowser_1.17.bin` (the newest version) from the [Releases](../../releases) page (or `dist/`).
 2. In the NAS dashboard: **Apps → Install an app manually** → choose the `.bin` file.
 3. Click **Configure**.
 
@@ -174,11 +174,13 @@ Administrators can change the rights - tick Read / Write / Execute for owner, gr
 number (`0755`), plus Set user ID, Set group ID and Sticky - and the owner and group, also for everything inside
 a folder. Other users see the same information without changing it.
 
-### Download from a URL (wget)
+### Download from a URL (wget, local AI models)
 
-**Download from a URL (wget)...** in the right-click menu (also below the rows), or **Shift+click** on the
-**Download** button, downloads a file from the internet straight into the current folder - the NAS does it, so
-it carries on if you close the page. You give:
+**Download from URL** next to Find, **Download from a URL...** in the right-click menu (also below the rows), or
+**Shift+click** on the **Download** button downloads from the internet straight into the current folder - the NAS
+does it with its wget, so it carries on if you close the page. The window has two pages.
+
+**wget** - one file from any address. You give:
 
 * the **web address** (`http://`, `https://` or `ftp://`) and the name to **save as** (taken from the address;
   change it if you like), and what to do if the name exists: keep both, overwrite or skip;
@@ -194,6 +196,25 @@ A window shows the progress (percent, size, speed, time left) with **Cancel down
 running, and the line above the function keys still shows it with **Stop**. The file is downloaded to a hidden
 part file and gets its name, rights and owner when it is complete; a cancelled or failed download leaves nothing
 behind (a file being *continued* stays, so it can be continued again).
+
+**Local AI models** - choose **Hugging Face** or **Ollama**, search (empty: the most popular), and pick the model
+from the list:
+
+* **Hugging Face**: filters for the format (GGUF, safetensors, MLX, ONNX) and the order (most downloaded, most
+  liked, trending, recently updated). The model's files are listed with their sizes - sortable, ticked as you
+  like (Space ticks the file under the cursor); in a GGUF repository, which holds one model in many sizes, no
+  `.gguf` file is ticked at first, so you choose one. They are saved with their paths, into a folder named after
+  the model if you like. Gated or private models need an **access token** (`hf_...`, from your Hugging Face
+  settings, with the model's terms accepted on the site); it is used for this download only and not kept.
+* **Ollama**: filters for the kind (tools, vision, thinking, embedding) and newest first; the list shows the
+  sizes, pulls and kinds. Choose a **tag** (its size is shown). The model is saved the way Ollama keeps its
+  models - `blobs/sha256-...` and `manifests/registry.ollama.ai/library/<model>/<tag>` in the folder - so point
+  Ollama there (`OLLAMA_MODELS`) to use it. Every part is checked against its sha256 checksum before it is kept,
+  the manifest is written last (Ollama only sees complete models), and models in the same folder share parts.
+
+Each file is fetched into a hidden part file next to it; a stopped or failed download keeps it, so starting the
+same download again continues where it stopped, and files already there with the right size are skipped. The
+progress window shows which file of how many, the bytes, speed and time left.
 
 ### View and edit
 
@@ -301,8 +322,9 @@ is why it only counts without an extension or for program extensions.
   the sign-in waits 30 seconds, doubling up to 15 minutes. A sign-in lasts until the browser is closed or
   12 hours without use; the cookie is HttpOnly and SameSite=Strict. Users without a password, locked users
   and system users cannot sign in.
-* Administrators use their dashboard login; the dashboard's 30-minute timeout is kept alive while you use
-  the panel. Only administrators can work as another user, change rights and owners, choose the owner of an
+* Administrators use their dashboard login; the dashboard's **Web Access Timeout** is kept alive while you
+  work in the app (clicks, keys and scrolling restart the dashboard's timer, and the login's session on the NAS
+  is kept fresh). Only administrators can work as another user, change rights and owners, choose the owner of an
   upload, or open Root.
 * Every request must come from the page itself (a custom header and the same origin), so other web sites
   cannot use your sign-in.

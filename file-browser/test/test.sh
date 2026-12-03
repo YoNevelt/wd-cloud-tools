@@ -18,7 +18,7 @@ cat > "$T/www/auth.php" <<'PHPEOF'
 if (($_SERVER['PHP_AUTH_USER'] ?? '') !== 'joe' || ($_SERVER['PHP_AUTH_PW'] ?? '') !== 'p@ss:w') { header('WWW-Authenticate: Basic realm="x"'); http_response_code(401); exit; }
 echo 'secret ' . ($_SERVER['HTTP_X_TEST'] ?? '');
 PHPEOF
-php -S 127.0.0.1:8097 -t "$T/www" > /dev/null 2>&1 & WEB=$!
+php -S 127.0.0.1:8097 -t "$T/www" "$HERE/test/ai_fake.php" > /dev/null 2>&1 & WEB=$!
 printf '#!/bin/sh\nexec busybox wget "$@"\n' > "$T/bbwget"; chmod 755 "$T/bbwget"
 sleep 0.5
 R="$T/root"
@@ -114,6 +114,7 @@ cat > "$T/t.php" <<'EOF'
 require getenv('APP') . '/web/lib.php';
 $fails = 0;
 function ok($c, $what) { global $fails; echo ($c ? "  ok    " : "  FAIL  ") . $what . "\n"; if (!$c) $fails++; }
+function fake_bytes_t($seed, $n) { $out = ''; $h = $seed; while (strlen($out) < $n) { $h = md5($h, true); $out .= $h; } return substr($out, 0, $n); }
 $e = '';
 $V = getenv('V');
 $root = function_exists('posix_geteuid') && posix_geteuid() === 0;
@@ -412,6 +413,58 @@ ok(strpos($wg('fbtest', array('url' => "$W/hello.txt", 'name' => 'o.txt', 'owner
 if ($root) ok($wg('yonevelt', array('url' => "$W/hello.txt", 'name' => 'o.txt', 'owner' => 'fbtest2')) === 'done' && fileowner("$V/Public/own/o.txt") === 1008, 'administrator: for fbtest2');
 ok(!array_filter(fb_jobs('fbtest'), function ($j) { return isset($j['url']) || isset($j['args']); }), 'the jobs list does not show the address (a login could be in it)');
 
+echo "local AI models (Hugging Face, Ollama)\n";
+$aq = function ($q) { $e = ''; $r = fb_ai_query('fbtest', $q, $e); return $r === null ? array('error' => $e) : $r; };
+$r = $aq(array('what' => 'hf_search', 'q' => 'qwen', 'filter' => 'gguf'));
+$ids = isset($r['models']) ? array_column($r['models'], 'id') : array();
+ok(in_array('acme/qwen-small', $ids, true) && in_array('acme/only-with-filter', $ids, true) && !in_array('../evil', $ids, true) && $r['models'][0]['downloads'] === 123456, 'Hugging Face: search with a filter, bad names dropped: ' . json_encode($ids));
+$r = $aq(array('what' => 'hf_files', 'id' => 'acme/tiny-gguf'));
+ok(isset($r['files']) && array_column($r['files'], 'path') === array('README.md', 'tiny-Q4.gguf', 'tiny-Q8.gguf', 'sub/config.json') && $r['files'][1]['size'] == 300000 && strlen($r['sha']) === 40, 'Hugging Face: a model\'s files with their sizes (not ../evil)');
+$r = $aq(array('what' => 'hf_files', 'id' => 'acme/gated'));
+ok(isset($r['error']) && strpos($r['error'], 'access token') !== false, 'a gated model without a token: told why');
+ok(isset($aq(array('what' => 'hf_files', 'id' => 'acme/gated', 'token' => 'hf_testtoken123'))['files']), '... with the token: its files');
+ok(isset($aq(array('what' => 'hf_files', 'id' => '../../etc'))['error']), 'Hugging Face: only owner/model names');
+$r = $aq(array('what' => 'ollama_search', 'q' => 'tiny', 'cap' => 'tools'));
+ok(isset($r['models']) && array_column($r['models'], 'id') === array('tinyllm', 'badllm', 'someone/custom-model') && $r['models'][0]['sizes'] === array('1b', '7b') && $r['models'][0]['pulls'] === '1.2M' && $r['models'][0]['desc'] === 'A tiny model for tests. & more', 'Ollama: the models of a search page: ' . json_encode($r));
+$r = $aq(array('what' => 'ollama_tags', 'id' => 'tinyllm'));
+ok(isset($r['tags']) && array_column($r['tags'], 'tag') === array('latest', '1b') && $r['tags'][0]['size'] === '4.7GB', 'Ollama: a model\'s tags (its own only): ' . json_encode($r));
+$r = $aq(array('what' => 'ollama_manifest', 'id' => 'tinyllm', 'tag' => 'latest'));
+ok(isset($r['parts']) && $r['parts'] === 3 && $r['size'] == 250000 + 23 + 20, 'Ollama: a tag\'s size from its manifest: ' . json_encode($r));
+$ai = function ($u, $q) use (&$e) {
+    $r = fb_ai_start($u, $q + array('loc' => 's:Public', 'path' => 'own'), $e);
+    if ($r === null) return 'refused: ' . $e;
+    $j = fb_read_json(fb_job_file($r['id']));
+    return $j['state'] . ($j['errors'] ? ': ' . implode(' / ', $j['errors']) : '');
+};
+$hf = function ($f) { return array('path' => $f, 'size' => $f === 'tiny-Q4.gguf' ? 300000 : ($f === 'README.md' ? 7 : 2000)); };
+$res = $ai('fbtest', array('service' => 'hf', 'id' => 'acme/tiny-gguf', 'rev' => str_repeat('ab', 20), 'sub' => 1, 'files' => array_map($hf, array('README.md', 'tiny-Q4.gguf', 'sub/config.json'))));
+ok($res === 'done' && file_get_contents("$V/Public/own/tiny-gguf/README.md") === "# tiny\n" && filesize("$V/Public/own/tiny-gguf/tiny-Q4.gguf") === 300000 && is_file("$V/Public/own/tiny-gguf/sub/config.json") && !file_exists("$V/Public/own/tiny-gguf/tiny-Q8.gguf"), 'Hugging Face: the ticked files, into a folder named after the model: ' . $res);
+ok(!glob("$V/Public/own/tiny-gguf/.*.fb-part") && !glob("$V/Public/own/tiny-gguf/sub/.*.fb-part"), '... no part files left');
+if ($root) ok(fileowner("$V/Public/own/tiny-gguf") === 1007 && fileowner("$V/Public/own/tiny-gguf/sub/config.json") === 1007, '... folders and files belong to fbtest');
+file_put_contents("$V/Public/own/tiny-gguf/.tiny-Q8.gguf.fb-part", substr(fake_bytes_t('hf:tiny-Q8.gguf', 2000), 0, 700));
+$res = $ai('fbtest', array('service' => 'hf', 'id' => 'acme/tiny-gguf', 'sub' => 1, 'files' => array($hf('tiny-Q8.gguf'), $hf('tiny-Q4.gguf'))));
+ok($res === 'done' && file_get_contents("$V/Public/own/tiny-gguf/tiny-Q8.gguf") === fake_bytes_t('hf:tiny-Q8.gguf', 2000), 'a stopped file is continued; one already there is skipped: ' . $res);
+$res = $ai('fbtest', array('service' => 'hf', 'id' => 'acme/gated', 'files' => array($hf('README.md'))));
+ok(strpos($res, 'failed') === 0 && strpos($res, 'access token') !== false && !file_exists("$V/Public/own/README.md"), 'a gated model without a token: failed, told why');
+ok($ai('fbtest', array('service' => 'hf', 'id' => 'acme/gated', 'token' => 'hf_testtoken123', 'files' => array($hf('README.md')))) === 'done' && is_file("$V/Public/own/README.md"), '... with the token: downloaded (no folder for the model when not asked)');
+ok(strpos($ai('fbtest', array('service' => 'hf', 'id' => 'acme/tiny-gguf', 'files' => array(array('path' => '../x', 'size' => 1)))), 'refused') === 0
+    && strpos($ai('fbtest', array('service' => 'hf', 'id' => 'acme/tiny-gguf', 'files' => array())), 'refused') === 0
+    && strpos($ai('fbtest', array('service' => 'hf', 'id' => 'acme/tiny-gguf', 'token' => 'bad token!', 'files' => array($hf('README.md')))), 'refused') === 0, 'bad file names, nothing ticked and a bad token refused');
+ok(strpos($ai('fbtest', array('service' => 'hf', 'id' => 'acme/tiny-gguf', 'files' => array($hf('README.md')), 'loc' => 's:test', 'path' => '')), 'refused: You can only read') === 0, 'not into a read-only share');
+$res = $ai('fbtest', array('service' => 'ollama', 'id' => 'tinyllm', 'tag' => 'latest', 'path' => 'own/ollama'));
+$blobs = glob("$V/Public/own/ollama/blobs/sha256-*");
+ok(strpos($res, 'refused') === 0, 'into a folder that is not there: refused');
+@mkdir("$V/Public/own/ollama", 0777);
+$res = $ai('fbtest', array('service' => 'ollama', 'id' => 'tinyllm', 'tag' => 'latest', 'path' => 'own/ollama'));
+$blobs = glob("$V/Public/own/ollama/blobs/sha256-*");
+$man = "$V/Public/own/ollama/manifests/registry.ollama.ai/library/tinyllm/latest";
+$okb = count($blobs) === 3;
+foreach ($blobs as $b) if (hash_file('sha256', $b) !== substr(basename($b), 7)) $okb = false;
+ok($res === 'done' && $okb && is_file($man) && json_decode(file_get_contents($man), true)['schemaVersion'] === 2, 'Ollama: the parts in blobs/sha256-..., the manifest in manifests/registry.ollama.ai/library/tinyllm/latest: ' . $res);
+$res = $ai('fbtest', array('service' => 'ollama', 'id' => 'badllm', 'tag' => 'latest', 'path' => 'own/ollama'));
+ok(strpos($res, 'failed') === 0 && strpos($res, 'damaged') !== false && !is_file("$V/Public/own/ollama/manifests/registry.ollama.ai/library/badllm/latest") && count(glob("$V/Public/own/ollama/blobs/sha256-*")) === 3, 'a damaged part: not kept (the shared ones stay), no manifest, told why: ' . $res);
+ok(!array_filter(fb_jobs('fbtest'), function ($j) { return isset($j['hdrs']) || isset($j['dl']); }) && !preg_grep('/hf_testtoken123/', array_map('file_get_contents', glob(fb_paths()['jobs'] . '/*.json'))), 'the access token is neither listed nor kept');
+
 echo "tabs and favourites in the settings\n";
 $s = fb_save_settings('fbtest', array('dual' => true, 'oneClick' => true, 'panels' => array(array('tabs' => array(array('loc' => 's:Public', 'path' => 'Docs', 'name' => 'mine', 'lock' => 'newtab'), array('loc' => 'evil', 'path' => 'x'), array('loc' => 'v:HD_a2', 'path' => '', 'lock' => 'bad')), 'tab' => 9)),
     'favs' => array(array('loc' => 's:Public', 'path' => 'Docs'), 'junk')));
@@ -421,6 +474,7 @@ exit($fails ? 1 : 0);
 EOF
 
 export APP V R T FB_ROOT="$R" FB_NAS_PROG="$T/np" FB_JOB_SYNC=1
+export FB_AI_HF=http://127.0.0.1:8097/hf FB_AI_OLLAMA=http://127.0.0.1:8097/ollama FB_AI_REG=http://127.0.0.1:8097/reg
 # like the NAS's PHP, which is built without fnmatch(); the ctype extension may be missing too
 NASPHP="-d disable_functions=fnmatch,ctype_digit,ctype_alpha,ctype_alnum,mb_strlen,iconv"
 echo "server side (lib.php, job.php)"

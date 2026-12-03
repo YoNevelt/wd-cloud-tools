@@ -95,7 +95,8 @@ header('Content-Type: application/octet-stream');
 header('Content-Length: 6000000');
 for ($i = 0; $i < 60; $i++) { echo str_repeat('x', 100000); flush(); usleep(250000); }
 PHPEOF
-php -S 127.0.0.1:8096 -t /tmp/fb-web > /dev/null 2>&1 & WEB2=$!
+php -S 127.0.0.1:8096 -t /tmp/fb-web "$HERE/test/ai_fake.php" > /dev/null 2>&1 & WEB2=$!
+FB_AI_HF=http://127.0.0.1:8096/hf FB_AI_OLLAMA=http://127.0.0.1:8096/ollama FB_AI_REG=http://127.0.0.1:8096/reg \
 php -d session.save_path="$S" -d upload_max_filesize=0 -d post_max_size=0 -d disable_functions=fnmatch,ctype_digit -S "127.0.0.1:$PORT" -t /var/www > /tmp/fb-www.log 2>&1 & WWW=$!
 sleep 1
 B="http://127.0.0.1:$PORT"
@@ -151,6 +152,7 @@ if [ -n "${PW:-}" ] && [ -d "$PW/node_modules/playwright" ]; then
     echo "the page in a browser"
     head -c 9500000 /dev/urandom > /tmp/fb-up.bin
     mkdir -p /tmp/fb-dl
+    touch -d '-20 min' "$S/sess_fbadmin1"                    # as if the dashboard had not been used for a while
     NODE_PATH="$PW/node_modules" node "${UI_TEST:-$HERE/test/ui.test.js}" "$B" || FAILS=$((FAILS + 1))
     check "uploaded in pieces: same bytes, belongs to the chosen owner (fbtuser)" 'cmp -s /tmp/fb-up.bin "$V/FbtShare/Docs/fb-up.bin" && [ "$(stat -c %U "$V/FbtShare/Docs/fb-up.bin")" = fbtuser ] && ! ls -a "$V/FbtShare/Docs" | grep -q fb-upload'
     check "web server refused a big piece (413): smaller pieces, same bytes, the new name" 'cmp -s /tmp/fb-up.bin "$V/FbtPublic/Music/renamed.bin"'
@@ -163,6 +165,9 @@ if [ -n "${PW:-}" ] && [ -d "$PW/node_modules/playwright" ]; then
     check "tabs, favourites and Dual kept in the settings" 'grep -q "\"favs\":\[{\"loc\":\"s:FbtShare\",\"path\":\"Docs\"}" "$DATA/users/fbtadmin.json" && grep -q "\"lock\":\"newtab\"" "$DATA/users/fbtadmin.json"'
     check "wget: downloaded into FbtPublic, owned by the chosen user (fbtuser)" 'cmp -s /tmp/fb-web/big.bin "$V/FbtPublic/big.bin" && [ "$(stat -c %U "$V/FbtPublic/big.bin")" = fbtuser ]'
     check "wget cancelled: nothing left behind" '[ ! -e "$V/FbtPublic/slow.bin" ] && ! ls -a "$V/FbtPublic" | grep -q "fb-wget"'
+    check "Hugging Face: the ticked files (README.md, tiny-Q4.gguf, sub/config.json), not the unticked one" '[ -f "$V/FbtPublic/tiny-gguf/README.md" ] && [ "$(stat -c %s "$V/FbtPublic/tiny-gguf/tiny-Q4.gguf")" = 300000 ] && [ -f "$V/FbtPublic/tiny-gguf/sub/config.json" ] && [ ! -e "$V/FbtPublic/tiny-gguf/tiny-Q8.gguf" ]'
+    check "Ollama: three parts in blobs and the manifest of tinyllm:latest" '[ "$(ls "$V/FbtPublic/blobs" | grep -c "^sha256-")" = 3 ] && [ -f "$V/FbtPublic/manifests/registry.ollama.ai/library/tinyllm/latest" ]'
+    check "the dashboard login kept fresh by the app (its session file touched)" '[ -n "$(find "$S" -name "sess_fbadmin1" -mmin -15)" ]'
     check "edited text saved" 'grep -q "edited in the browser" "$V/FbtShare/Docs/notes.txt"'
     check "settings saved per user" 'grep -q "\"owner\":false" "$DATA/users/fbtadmin.json"'
     check "a dragged column width saved" 'grep -q "\"widths\":{\"size\":1[0-9][0-9]" "$DATA/users/fbtadmin.json" || { grep -o "\"widths\":[^}]*}" "$DATA/users/fbtadmin.json"; false; }'
