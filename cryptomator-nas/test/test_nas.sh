@@ -154,24 +154,30 @@ check "configure slot 2 (written and tested against the seed)" 'api "{\"action\"
 check "slot in use: not replaced unless confirmed" 'api "{\"action\":\"yk_program\",\"slot\":2,\"seed\":\"$SEED\"}" | grep -q "slot 2 is in use"'
 check "use current setting: slot 2 answers" 'api "{\"action\":\"yk_test\",\"slot\":2}" | grep -q "\"ok\":true" && api "{\"action\":\"yk_test\",\"slot\":1}" | grep -q "slot 1 did not answer"'
 YN="YubiKey Vault $$"
-R=$(api "{\"action\":\"create\",\"name\":\"$YN\",\"parent\":\"/mnt/HD/HD_a2/Private\",\"user\":\"yonevelt\",\"password\":\"\",\"yubikey\":{\"slot\":2},\"recovery_key\":true,\"mount\":{\"mode\":\"auto\"}}")
+yk_chal() { python3 -c "import json,sys; print([v for v in json.load(open(sys.argv[1])) if v['id']==sys.argv[2]][0]['challenge'])" "$NP/custom/cryptomator/vaults.json" "$1" 2>/dev/null; }
+OID=$(python3 -c "import json,sys; print([v for v in json.load(open(sys.argv[1])) if v['name']==sys.argv[2]][0]['id'])" "$NP/custom/cryptomator/vaults.json" "$NAME")
+check "every vault has a challenge (older lists get one), nothing says which use a key" '[ -n "$(yk_chal "$OID")" ] && ! grep -q "\"yubikey\"\|\"slot\"\|\"phrase\"" "$NP/custom/cryptomator/vaults.json"'
+R=$(api "{\"action\":\"create\",\"name\":\"$YN\",\"parent\":\"/mnt/HD/HD_a2/Private\",\"user\":\"yonevelt\",\"password\":\"\",\"yubikey_slot\":2,\"recovery_key\":true,\"mount\":{\"mode\":\"auto\"}}")
 YID=$(echo "$R" | json 'd.get("id","")')
 YKEY=$(echo "$R" | json 'd.get("recovery_key","")')
-yk_chal() { python3 -c "import json,sys; print([v for v in json.load(open(sys.argv[1])) if v['id']==sys.argv[2]][0]['yubikey']['challenge'])" "$NP/custom/cryptomator/vaults.json" "$YID" 2>/dev/null; }
-CHAL=$(yk_chal)
-check "created with the YubiKey only: a challenge of its own, no phrase" '[ -n "$YID" ] && echo "$CHAL" | grep -qE "^[0-9a-f]{64}$" && api "{\"action\":\"status\"}" | grep -q "\"phrase\":false"'
-check "unlock with the YubiKey" '[ "$(api "{\"action\":\"unlock\",\"id\":\"$YID\",\"password\":\"\",\"yubikey\":true}" | json "d[\"state\"][\"state\"]")" = unlocked ]'
+CHAL=$(yk_chal "$YID")
+check "created with the YubiKey only (slot 2)" '[ -n "$YID" ] && echo "$CHAL" | grep -qE "^[0-9a-f]{64}$"'
+check "unlock with slot 2" '[ "$(api "{\"action\":\"unlock\",\"id\":\"$YID\",\"password\":\"\",\"yubikey_slot\":2}" | json "d[\"state\"][\"state\"]")" = unlocked ]'
 check "lock" 'api "{\"action\":\"lock\",\"id\":\"$YID\"}" | grep -q "\"ok\":true"'
+check "slot 1 (empty): the key says so" 'api "{\"action\":\"unlock\",\"id\":\"$YID\",\"password\":\"\",\"yubikey_slot\":1}" | grep -q "slot 1 did not answer"'
+check "no slot, nothing typed: refused" 'api "{\"action\":\"unlock\",\"id\":\"$YID\",\"password\":\"\"}" | grep -q "enter a password"'
 check "the password is the response in hex: opens without the key too (as on a PC)" '[ "$(api "{\"action\":\"unlock\",\"id\":\"$YID\",\"password\":\"$(yk_hmac $SEED $CHAL)\"}" | json "d[\"state\"][\"state\"]")" = unlocked ] && api "{\"action\":\"lock\",\"id\":\"$YID\"}" | grep -q "\"ok\":true"'
-check "change password: YubiKey + key phrase" 'api "{\"action\":\"change_password\",\"id\":\"$YID\",\"old\":\"\",\"old_yubikey\":true,\"new\":\"my phrase\",\"new_yubikey\":{\"slot\":2}}" | grep -q "plus your key phrase"'
-CHAL2=$(yk_chal)
-check "... a new challenge, phrase noted" '[ "$CHAL2" != "$CHAL" ] && api "{\"action\":\"status\"}" | grep -q "\"phrase\":true"'
-check "wrong key phrase refused, with a hint" 'api "{\"action\":\"unlock\",\"id\":\"$YID\",\"password\":\"other\",\"yubikey\":true}" | grep -q "the YubiKey.s response plus the key phrase"'
-check "recovery key with the YubiKey + phrase" '[ "$(api "{\"action\":\"recovery_key\",\"id\":\"$YID\",\"password\":\"my phrase\",\"yubikey\":true}" | json "d[\"recovery_key\"]")" = "$YKEY" ]'
-check "the whole password typed: response + phrase" '[ "$(api "{\"action\":\"recovery_key\",\"id\":\"$YID\",\"password\":\"$(yk_hmac $SEED $CHAL2)my phrase\"}" | json "d[\"recovery_key\"]")" = "$YKEY" ]'
+check "change password: YubiKey + password" 'api "{\"action\":\"change_password\",\"id\":\"$YID\",\"old\":\"\",\"old_yubikey_slot\":2,\"new\":\"my phrase\",\"new_yubikey_slot\":2}" | grep -q "\"ok\":true"'
+CHAL2=$(yk_chal "$YID")
+check "... with a new challenge" '[ -n "$CHAL2" ] && [ "$CHAL2" != "$CHAL" ]'
+check "wrong typed part: just \"Wrong password.\"" '[ "$(api "{\"action\":\"unlock\",\"id\":\"$YID\",\"password\":\"other\",\"yubikey_slot\":2}" | json "d[\"error\"]")" = "Wrong password." ]'
+check "recovery key with slot 2 + password" '[ "$(api "{\"action\":\"recovery_key\",\"id\":\"$YID\",\"password\":\"my phrase\",\"yubikey_slot\":2}" | json "d[\"recovery_key\"]")" = "$YKEY" ]'
+check "the whole password typed: response + password" '[ "$(api "{\"action\":\"recovery_key\",\"id\":\"$YID\",\"password\":\"$(yk_hmac $SEED $CHAL2)my phrase\"}" | json "d[\"recovery_key\"]")" = "$YKEY" ]'
+check "a vault without a key, slot ticked: just \"Wrong password.\"" '[ "$(api "{\"action\":\"recovery_key\",\"id\":\"$OID\",\"password\":\"test password 3\",\"yubikey_slot\":2}" | json "d[\"error\"]")" = "Wrong password." ]'
+check "the page is not told which vaults use a key" '! api "{\"action\":\"status\"}" | grep -q "\"yubikey\":{\|\"phrase\"\|\"slot\""'
 kill $YKSIM; wait $YKSIM 2>/dev/null; rm -f "$YKS"
-check "key unplugged: says so" '[ "$(api "{\"action\":\"yk_present\"}" | json "d[\"present\"]")" = False ] && api "{\"action\":\"unlock\",\"id\":\"$YID\",\"password\":\"my phrase\",\"yubikey\":true}" | grep -q "no YubiKey is plugged into the NAS"'
-check "recover: plain password again, YubiKey setting gone" 'api "{\"action\":\"recover\",\"id\":\"$YID\",\"recovery_key\":\"$YKEY\",\"new\":\"plain password 9\"}" | grep -q "\"ok\":true" && [ -z "$(yk_chal)" ]'
+check "key unplugged: says so" '[ "$(api "{\"action\":\"yk_present\"}" | json "d[\"present\"]")" = False ] && api "{\"action\":\"unlock\",\"id\":\"$YID\",\"password\":\"my phrase\",\"yubikey_slot\":2}" | grep -q "no YubiKey is plugged into the NAS"'
+check "recover: plain password, a new challenge" 'api "{\"action\":\"recover\",\"id\":\"$YID\",\"recovery_key\":\"$YKEY\",\"new\":\"plain password 9\"}" | grep -q "\"ok\":true" && [ "$(yk_chal "$YID")" != "$CHAL2" ] && [ "$(api "{\"action\":\"recovery_key\",\"id\":\"$YID\",\"password\":\"plain password 9\"}" | json "d[\"recovery_key\"]")" = "$YKEY" ]'
 python3 "$HERE/test/yk_sim.py" "$YKS" > /dev/null 2>&1 & YKSIM=$!     # plugged in again (blank) for the browser test
 for _ in $(seq 50); do [ -S "$YKS" ] && break; sleep 0.1; done
 check "no PHP errors" '! grep -qiE "PHP (Warning|Notice|Fatal|Deprecated)" /tmp/cv-www.log'

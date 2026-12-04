@@ -91,22 +91,26 @@ unexpectedly") and its log shows why.
 
 ### YubiKey (HMAC-SHA1 challenge-response)
 
-While a YubiKey is plugged into the NAS, the password steps (creating a vault, changing its password, resetting it
-with the recovery key) offer **Use YubiKey OTP HMAC-SHA1 challenge-response**, and unlocking (and showing the recovery
-key) offers it for vaults set up with one. Without a key plugged in, none of this is shown; open dialogs follow
-plugging the key in or out within a few seconds.
+A vault's password can include the response of a YubiKey plugged into the NAS. Which vaults use a key, and which
+slot, only you know - the app keeps nothing that tells. Without a key plugged in, nothing YubiKey is shown; open
+windows follow plugging the key in or out within a few seconds.
 
-* **Slot**: slot 2 (long touch) is used by default; slot 1 usually holds the factory Yubico OTP. The first time,
-  the app can **configure the slot** - with a **generated seed** or a **seed you enter** (20 bytes, 40 hex digits),
-  optionally requiring a touch for every use - or **use its current setting** if the slot already does HMAC-SHA1
-  challenge-response. A slot in use is only replaced after you confirm it. The app does not store the seed: keep it
-  somewhere safe - with it you can set up a spare YubiKey for the same vaults (`ykman otp chalresp 2 <seed>`).
-* **The password** is the key's response to the vault's own random challenge - 40 hex characters - optionally
-  followed by a **key phrase**: `password = HMAC response + key phrase`. Without a key phrase the response alone is
-  the password. The challenge (not secret) is kept in `vaults.json`; a new one is made at every password change.
+* **Password windows** (unlock, current password, showing the recovery key): with a key plugged in they offer
+  **YubiKey OTP HMAC-SHA1 challenge-response (slot 1)** and **(slot 2)** for every vault, above the password box.
+  With a slot ticked, the password is the key's response followed by what you type (which may be nothing).
+  A wrong combination is just "Wrong password."
+* **New password** (create, change, reset with the recovery key): **Use YubiKey OTP HMAC-SHA1 challenge-response**
+  and/or **Use password**. With the key: choose the slot, then **Use the current setup** (when the slot already does
+  challenge-response) or **New configuration** - a **generated seed** or a **seed you enter** (20 bytes, 40 hex
+  digits), optionally requiring a touch for every use. A slot in use is only replaced after you confirm it. The app
+  does not store the seed: keep it somewhere safe - with it you can set up a spare YubiKey (`ykman otp chalresp 2 <seed>`).
+* **The password** = the key's response to the vault's challenge (40 hex characters), then the password, if you use
+  one. Every vault has a random challenge of its own (in `vaults.json`, not secret) - whether it uses a key or not -
+  and every new password gets a new one.
 * **On a computer** (Cryptomator's desktop app has no YubiKey support), Vault Options › Password shows the command:
-  `ykman otp calculate 2 <challenge>` gives the response; type it, then the key phrase, as the password. Without the
-  key, the response is HMAC-SHA1 of the challenge with the seed. The recovery key works as always.
+  `ykman otp calculate SLOT <challenge>` (or `ykchalresp -SLOT -x <challenge>`) gives the response; type it, then
+  the rest of the password, as the password. Without the key, the response is HMAC-SHA1 of the challenge with the
+  seed. The recovery key works as always.
 * `bin/cm-yk` talks to the key: through its keyboard interface as a `hidraw` device (as Yubico's ykman does on
   Linux), or, if the NAS has no hidraw, through `usbfs` (the keyboard driver is detached for that moment).
   Secrets go to it through a pipe; the response is used for the vault's password and never stored.

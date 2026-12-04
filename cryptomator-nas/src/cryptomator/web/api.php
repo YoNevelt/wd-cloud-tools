@@ -101,19 +101,18 @@ switch ($in['action']) {
 
     case 'unlock':
         cv_need($v);
-        $secret = cv_secret_now($v, $in, 'password', 'yubikey', $error);
+        $secret = cv_secret_now($v, $in, 'password', 'yubikey_slot', $error);
         if ($secret === null) cv_result(false, '', $error);
-        $wrong = function ($e) use ($v, $in) { return empty($in['yubikey']) ? $e : cv_yk_wrong($v, $e); };
-        if (!cv_unlock($vaults, $v, $secret, $error)) cv_result(false, '', $wrong($error));
+        if (!cv_unlock($vaults, $v, $secret, $error)) cv_result(false, '', $error);
         $secret = '';
         $st = cv_wait_unlock($vaults, $v, 45);
-        if ($st['state'] === 'locked') cv_result(false, '', $wrong($st['error'] !== '' ? $st['error'] : cv_unlock_error($v['id'])));
+        if ($st['state'] === 'locked') cv_result(false, '', $st['error'] !== '' ? $st['error'] : cv_unlock_error($v['id']));
         cv_reply(array('ok' => true, 'state' => $st));
 
     case 'wait':
         cv_need($v);
         $st = cv_wait_unlock($vaults, $v, 20);
-        if ($st['state'] === 'locked' && $st['error'] !== '') cv_result(false, '', empty($in['yubikey']) ? $st['error'] : cv_yk_wrong($v, $st['error']));
+        if ($st['state'] === 'locked' && $st['error'] !== '') cv_result(false, '', $st['error']);
         cv_reply(array('ok' => true, 'state' => $st));
 
     case 'lock':
@@ -168,40 +167,38 @@ switch ($in['action']) {
 
     case 'change_password':
         cv_need($v);
-        $old = cv_secret_now($v, $in, 'old', 'old_yubikey', $error);
+        $old = cv_secret_now($v, $in, 'old', 'old_yubikey_slot', $error);
         if ($old === null) cv_result(false, '', $error);
-        $yk = null;
-        $new = cv_secret_new($in, 'new', 'new_yubikey', $yk, $error);
+        $chal = cv_yk_new_challenge();
+        $new = cv_secret_new($in, 'new', 'new_yubikey_slot', $chal, $error);
         if ($new === null) cv_result(false, '', $error);
         $ok = cv_change_password($v, $old, $new, $error);
         $old = $new = '';
-        if (!$ok) cv_result(false, '', empty($in['old_yubikey']) ? $error : cv_yk_wrong($v, $error));
-        $v['yubikey'] = $yk;
+        if (!$ok) cv_result(false, '', $error);
+        $v['challenge'] = $chal;      // a new challenge with every new password
         $vaults[$v['id']] = $v;
         if (!cv_vaults_save($vaults, $error)) cv_result(false, '', 'The password was changed, but the vault list could not be saved: ' . $error);
-        cv_result(true, 'Password changed' . ($yk ? ' - it is now the YubiKey\'s response (slot ' . $yk['slot'] . ')' . ($yk['phrase'] ? ' plus your key phrase' : '') : '')
-            . '. The old masterkey file is kept as a backup in the vault folder (masterkey.cryptomator.*.bkup) - '
+        cv_result(true, 'Password changed. The old masterkey file is kept as a backup in the vault folder (masterkey.cryptomator.*.bkup) - '
             . 'it still opens with the OLD password; delete it if that password was compromised.', '');
 
     case 'recovery_key':
         cv_need($v);
         $key = '';
-        $secret = cv_secret_now($v, $in, 'password', 'yubikey', $error);
+        $secret = cv_secret_now($v, $in, 'password', 'yubikey_slot', $error);
         if ($secret === null) cv_result(false, '', $error);
         $ok = cv_show_recovery_key($v, $secret, $key, $error);
-        if (!$ok && !empty($in['yubikey'])) $error = cv_yk_wrong($v, $error);
         cv_result($ok, '', $error, array('recovery_key' => $key));
 
     case 'recover':
         cv_need($v);
         $st = cv_vault_state($vaults, $v);
         if ($st['state'] !== 'locked') cv_result(false, '', 'Lock the vault first.');
-        $yk = null;
-        $new = cv_secret_new($in, 'new', 'new_yubikey', $yk, $error);
+        $chal = cv_yk_new_challenge();
+        $new = cv_secret_new($in, 'new', 'new_yubikey_slot', $chal, $error);
         if ($new === null) cv_result(false, '', $error);
         $ok = cv_recover($v, $pw('recovery_key'), $new, $error);
         if (!$ok) cv_result(false, '', $error);
-        $v['yubikey'] = $yk;
+        $v['challenge'] = $chal;
         $vaults[$v['id']] = $v;
         if (!cv_vaults_save($vaults, $error)) cv_result(false, '', 'The new password is set, but the vault list could not be saved: ' . $error);
         cv_result(true, 'A new password is set. The old masterkey file is kept as a backup in the vault folder.', '');
