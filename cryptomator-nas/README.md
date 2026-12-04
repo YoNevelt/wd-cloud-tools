@@ -11,6 +11,7 @@ A dashboard app for **WD My Cloud OS 5** NAS devices with an ARM CPU (tested set
 * optionally a **network share (Samba)** of the unlocked vault, only while it is unlocked,
 * **Vault Options**: name, user, read-only, mount point, sharing, change password, show the recovery key, reset the
   password with the recovery key.
+* optionally a **YubiKey** plugged into the NAS as part of the password (HMAC-SHA1 challenge-response, see below).
 
 Vaults stay fully compatible with the Cryptomator apps on your computers and phones (vault format 8; the recovery
 key is the same 44-word key as in the desktop app). The encrypted files stay where they are, so you can keep using
@@ -88,6 +89,35 @@ them. Disabling or removing the app locks every vault (`lockall.sh`). After a re
 always needs the password. If a vault's program ever ends by itself while unlocked, the page says so ("locked
 unexpectedly") and its log shows why.
 
+### YubiKey (HMAC-SHA1 challenge-response)
+
+A vault's password can include the response of a YubiKey plugged into the NAS. Which vaults use a key, and which
+slot, only you know - the app keeps nothing that tells. Without a key plugged in, nothing YubiKey is shown; open
+windows follow plugging the key in or out within a few seconds.
+
+* **Password windows** (unlock, current password, showing the recovery key): with a key plugged in they offer
+  **YubiKey OTP HMAC-SHA1 challenge-response (slot 1)** and **(slot 2)** for every vault, above the password box.
+  With a slot ticked, the password is the key's response followed by what you type (which may be nothing).
+  A wrong combination is just "Wrong password."
+* **New password** (create, change, reset with the recovery key): **Use YubiKey OTP HMAC-SHA1 challenge-response**
+  and/or **Use password**. With the key: choose the slot, then **Use the current setup** (when the slot already does
+  challenge-response) or **New configuration** - a **generated secret** or a **secret you enter** (20 bytes, 40 hex
+  digits), optionally requiring a touch for every use. A slot in use is only replaced after you confirm it. The app
+  does not store the secret: keep it somewhere safe - with it you can set up a spare YubiKey (`ykman otp chalresp 2 <secret>`).
+* **The password** = the key's response to the vault's challenge (40 hex characters), then the password, if you use
+  one. Every vault has a random challenge of its own (in `vaults.json`, not secret) - whether it uses a key or not -
+  and every new password gets a new one.
+* **On a computer** (Cryptomator's desktop app has no YubiKey support), Vault Options › Unlock key › Info shows the command:
+  `ykman otp calculate SLOT <challenge>` (or `ykchalresp -SLOT -x <challenge>`) gives the response; type it, then
+  the rest of the password, as the password. Without the key, the response is HMAC-SHA1 of the challenge with the
+  secret. The recovery key works as always.
+* `bin/cm-yk` talks to the key: through its keyboard interface as a `hidraw` device (as Yubico's ykman does on
+  Linux), or, if the NAS has no hidraw, through `usbfs` (the keyboard driver is detached for that moment).
+  Secrets go to it through a pipe; the response is used for the vault's password and never stored.
+* The dashboard shows **"Unsupported USB Device" (code 1120)** when a YubiKey is plugged in. The firmware's USB
+  handler only looks for drives (mass storage, cameras) and raises this alert for anything else; it does not
+  switch the device off, so the key keeps working for the app. The notification can be deleted.
+
 ### Where to find an unlocked vault
 
 The vault's page lists where its decrypted files can be reached, as a table (click a header to sort, double-click a
@@ -106,6 +136,7 @@ row to copy the path):
 /mnt/HD/HD_a2/Nas_Prog/
 ├── cryptomator/                    the app (installed by the dashboard)
 │   ├── bin/cm-run                  root helper (source: helper/cm-run.c)
+│   ├── bin/cm-yk                   YubiKey helper (source: helper/cm-yk.c)
 │   ├── cryptomator-cli/            Cryptomator CLI with its own Java runtime for ARM
 │   ├── web/                        the page: index.php, api.php, lib.php
 │   └── init.sh start.sh stop.sh clean.sh lockall.sh ...
@@ -149,13 +180,15 @@ Other ARM models (EX4100, EX2100, Mirror Gen 2): `./build.sh WDMyCloudEX4100` et
 
 ```sh
 sudo -u <user> ./test/test_fs.sh <unlocked mount point>   # file operations on any unlocked vault
+./test/test_yk.sh                                          # the YubiKey helper against a simulated key
 sudo PW_DIR=<folder with playwright + jquery> ./test/test_nas.sh dist/<package>.bin
 ```
 
 `test_nas.sh` turns a **throw-away Linux VM** into a fake My Cloud (users, `/mnt/HD/HD_a2`, Samba, qemu for the ARM
 programs), installs the package like the App Server does and tests the API and the page end to end: create, wrong
 password, unlock, FUSE file operations, Samba access, busy and forced lock, password change, recovery key, recover,
-custom mount point, `stop.sh`, remove and open existing. With `PW_DIR` it also runs `ui.test.js` in Chromium.
+custom mount point, `stop.sh`, remove and open existing, and the YubiKey steps with a simulated key
+(`test/yk_sim.py`; `test_yk.sh` also compares cm-yk's traffic with a client written like Yubico's yubikit). With `PW_DIR` it also runs `ui.test.js` in Chromium.
 
 ### Releasing a new version
 

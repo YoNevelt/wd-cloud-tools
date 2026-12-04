@@ -2,7 +2,7 @@
 // Cryptomator Vaults (package "cryptomator") - functions shared by the page (index.php) and its API (api.php).
 // Compatible with PHP 7.0+ (OS 5 firmware ships PHP 7.4).
 
-define('CV_VERSION', '1.00');
+define('CV_VERSION', '1.05');
 define('CV_NAME', 'Cryptomator Vaults');
 define('CV_PKG', 'cryptomator');
 define('CV_ADMIN_GROUP', 'administrators');
@@ -39,6 +39,7 @@ function cv_paths()
         'app'       => $app,
         'cli'       => cv_test_env('CV_CLI') !== false ? cv_test_env('CV_CLI') : $app . '/cryptomator-cli/cryptomator-cli',
         'cmrun'     => cv_test_env('CV_CMRUN') !== false ? cv_test_env('CV_CMRUN') : $app . '/bin/cm-run',
+        'cmyk'      => cv_test_env('CV_CMYK') !== false ? cv_test_env('CV_CMYK') : $app . '/bin/cm-yk',
         'data'      => $data,
         'conf'      => $data . '/vaults.json',
         'cache'     => $data . '/cache',
@@ -356,6 +357,14 @@ function cv_vaults()
             $out[$v['id']] = cv_vault_defaults($v);
         }
     }
+    // every vault has a YubiKey challenge of its own, whether its password uses a key or not (the app does not
+    // know which); vaults listed by older versions get one now
+    $missing = false;
+    foreach ($out as $id => $v) {
+        if ($v['challenge'] === '') { $out[$id]['challenge'] = cv_yk_new_challenge(); $missing = true; }
+    }
+    $e = '';
+    if ($missing) cv_vaults_save($out, $e);
     return $out;
 }
 
@@ -366,7 +375,11 @@ function cv_vault_defaults($v)
         'mount' => array('mode' => 'auto', 'path' => ''),
         'share' => array('enabled' => false, 'name' => '', 'users' => '', 'read_only' => false, 'browseable' => true),
         'read_only' => false,
+        'challenge' => '',          // YubiKey HMAC-SHA1 challenge (hex), for every vault
     );
+    if (isset($v['yubikey']['challenge']) && empty($v['challenge'])) $v['challenge'] = $v['yubikey']['challenge'];   // 1.01/1.02
+    unset($v['yubikey']);
+    if (isset($v['challenge']) && !preg_match('/^[0-9a-f]{2,126}$/', (string)$v['challenge'])) $v['challenge'] = '';
     foreach ($d as $k => $def) {
         if (!isset($v[$k])) {
             $v[$k] = $def;
@@ -669,6 +682,130 @@ function cv_password_ok($pw, &$error)
 }
 
 // ---------------------------------------------------------------------------------------------
+// YubiKey: HMAC-SHA1 challenge-response (bin/cm-yk talks to the key plugged into the NAS).
+// Every vault has a random challenge of its own (in vaults.json, not secret). A password that uses a YubiKey is the
+// key's 20-byte response in hex (40 characters), then the typed part, if any - so the vault opens anywhere: with
+// the key (ykman otp calculate SLOT CHALLENGE) or with the seed. Which vaults use a key, and which slot, only the
+// user knows.
+
+// Runs cm-yk; returns its JSON answer (null with $error when it failed).
+function cv_yk_run($args, $input, &$error, $timeout = 45)
+{
+    $p = cv_paths();
+    $error = '';
+    if (!is_executable($p['cmyk'])) { $error = 'The app is incomplete (cm-yk missing) - please reinstall it.'; return null; }
+    $proc = proc_open(cv_cmd(array_merge(array($p['cmyk']), $args)), array(0 => array('pipe', 'r'), 1 => array('pipe', 'w'), 2 => array('pipe', 'w')),
+        $pipes, '/', array('PATH' => '/usr/sbin:/usr/bin:/sbin:/bin'));
+    if (!is_resource($proc)) { $error = 'Could not start cm-yk.'; return null; }
+    fwrite($pipes[0], $input);
+    fclose($pipes[0]);
+    stream_set_blocking($pipes[1], false);
+    stream_set_blocking($pipes[2], false);
+    $out = '';
+    $start = time();
+    while (!feof($pipes[1])) {
+        $r = array($pipes[1]);
+        $w = null;
+        $x = null;
+        if (@stream_select($r, $w, $x, 1) > 0) $out .= (string)fread($pipes[1], 8192);
+        if (time() - $start > $timeout) { proc_terminate($proc); break; }
+    }
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    proc_close($proc);
+    $j = json_decode(trim($out), true);
+    if (!is_array($j) || !isset($j['ok'])) { $error = 'YubiKey: no answer from cm-yk.'; return null; }
+    if (!$j['ok']) { $error = 'YubiKey: ' . (isset($j['error']) ? $j['error'] : 'failed') . '.'; return null; }
+    return $j;
+}
+
+// Is a YubiKey plugged in? (only looks at the USB devices, does not talk to the key)
+function cv_yk_present()
+{
+    $e = '';
+    return cv_yk_run(array('find'), '', $e, 10) !== null;
+}
+
+function cv_yk_status(&$error)
+{
+    return cv_yk_run(array('status'), '', $error);
+}
+
+function cv_yk_slot($slot)
+{
+    $slot = is_numeric($slot) ? (int)$slot : 0;
+    return ($slot === 1 || $slot === 2) ? $slot : 0;
+}
+
+// The key's response (hex) to a challenge (hex); '' with $error
+function cv_yk_response($slot, $challenge, &$error)
+{
+    $j = cv_yk_run(array('chal', (string)$slot), $challenge . "\n", $error, 60);
+    return $j !== null && isset($j['response']) && preg_match('/^[0-9a-f]{40}$/', $j['response']) ? $j['response'] : '';
+}
+
+// 32 random bytes, the last one not 0 (so ykchalresp's zero padding and ykman's agree)
+function cv_yk_new_challenge()
+{
+    return bin2hex(random_bytes(31) . chr(random_int(1, 255)));
+}
+
+// Writes an HMAC-SHA1 challenge-response configuration with $seed (40 hex digits) to a slot, then checks that
+// the key answers as the secret says.
+function cv_yk_program($slot, $seed, $touch, $overwrite, &$error)
+{
+    $slot = cv_yk_slot($slot);
+    if (!$slot) { $error = 'Choose slot 1 or 2.'; return false; }
+    $seed = strtolower(preg_replace('/\s+/', '', (string)$seed));
+    if (!preg_match('/^[0-9a-f]{40}$/', $seed)) { $error = 'The secret must be 40 hex digits (20 bytes: 0-9, a-f).'; return false; }
+    $args = array('program', (string)$slot);
+    if ($touch) $args[] = '--touch';
+    if ($overwrite) $args[] = '--overwrite';
+    if (cv_yk_run($args, $seed . "\n", $error) === null) return false;
+    $ch = cv_yk_new_challenge();
+    $r = cv_yk_response($slot, $ch, $error);
+    if ($r === '') { $error = 'The slot was written, but the test failed: ' . $error; return false; }
+    if (function_exists('hash_hmac') && !hash_equals(hash_hmac('sha1', hex2bin($ch), hex2bin($seed)), $r)) {
+        $error = 'The slot was written, but the key does not answer as the secret says.';
+        return false;
+    }
+    return true;
+}
+
+// The app does not know whether a vault's password uses a YubiKey: the user says it each time by ticking a slot.
+// With a slot, the password is the key's response to the vault's challenge followed by the typed text (which may
+// be empty); without, it is the typed text.
+
+// The current password from the page: $in[$pwKey] typed, $in[$slotKey] 0, 1 or 2. null with $error.
+function cv_secret_now($v, $in, $pwKey, $slotKey, &$error)
+{
+    $error = '';
+    $typed = isset($in[$pwKey]) && is_string($in[$pwKey]) ? $in[$pwKey] : '';
+    $slot = cv_yk_slot(isset($in[$slotKey]) ? $in[$slotKey] : 0);
+    if (!$slot) return cv_password_ok($typed, $error) ? $typed : null;
+    if ($typed !== '' && !cv_password_ok($typed, $error)) return null;
+    $r = cv_yk_response($slot, $v['challenge'], $error);
+    return $r === '' ? null : $r . $typed;
+}
+
+// A new password from the page, for the challenge $challenge: $in[$slotKey] 0 (typed password only, at least
+// CV_MIN_PASSWORD characters) or 1/2 (the key's response, then the typed text, which may be empty). null with $error.
+function cv_secret_new($in, $pwKey, $slotKey, $challenge, &$error)
+{
+    $error = '';
+    $typed = isset($in[$pwKey]) && is_string($in[$pwKey]) ? $in[$pwKey] : '';
+    $slot = cv_yk_slot(isset($in[$slotKey]) ? $in[$slotKey] : 0);
+    if (!$slot) {
+        if (!cv_password_ok($typed, $error)) return null;
+        if (strlen($typed) < CV_MIN_PASSWORD) { $error = 'The password must have at least ' . CV_MIN_PASSWORD . ' characters.'; return null; }
+        return $typed;
+    }
+    if ($typed !== '' && !cv_password_ok($typed, $error)) return null;
+    $r = cv_yk_response($slot, $challenge, $error);
+    return $r === '' ? null : $r . $typed;
+}
+
+// ---------------------------------------------------------------------------------------------
 // Vault actions
 
 function cv_create($vaults, $in, &$result, &$error)
@@ -678,11 +815,8 @@ function cv_create($vaults, $in, &$result, &$error)
     $name = isset($in['name']) ? trim((string)$in['name']) : '';
     $parent = isset($in['parent']) ? (string)$in['parent'] : '';
     $user = isset($in['user']) ? (string)$in['user'] : '';
-    $pw = isset($in['password']) ? $in['password'] : '';
     if (!cv_valid_name($name) || cv_hidden_name($name)) { $error = 'Please choose another vault name (no / \\ : * ? " < > |).'; return false; }
     if (!isset($users[$user])) { $error = 'Choose the user the vault\'s files belong to.'; return false; }
-    if (!cv_password_ok($pw, $error)) return false;
-    if (strlen($pw) < CV_MIN_PASSWORD) { $error = 'The password must have at least ' . CV_MIN_PASSWORD . ' characters.'; return false; }
     $real = cv_allowed_folder($parent);
     if ($real === '') { $error = 'Choose where to store the vault (a folder in a share).'; return false; }
     $path = $real . '/' . $name;
@@ -690,6 +824,9 @@ function cv_create($vaults, $in, &$result, &$error)
 
     $v = cv_vault_defaults(array('id' => cv_new_id($vaults), 'name' => $name, 'path' => $path, 'user' => $user));
     if (!cv_apply_settings($vaults, $v, $in, $error)) return false;
+    $v['challenge'] = cv_yk_new_challenge();
+    $pw = cv_secret_new($in, 'password', 'yubikey_slot', $v['challenge'], $error);
+    if ($pw === null) return false;
 
     $args = array('create', '--password:stdin');
     if (!empty($in['recovery_key'])) $args[] = '--print-recovery-key';
@@ -788,7 +925,7 @@ function cv_add_existing($vaults, $in, &$id, &$error)
     }
     $user = isset($in['user']) ? (string)$in['user'] : '';
     if (!isset($users[$user])) { $error = 'Choose the user the vault\'s files belong to.'; return false; }
-    $v = cv_vault_defaults(array('id' => cv_new_id($vaults), 'name' => basename($path), 'path' => $path, 'user' => $user));
+    $v = cv_vault_defaults(array('id' => cv_new_id($vaults), 'name' => basename($path), 'path' => $path, 'user' => $user, 'challenge' => cv_yk_new_challenge()));
     if (!cv_apply_settings($vaults, $v, $in, $error)) return false;
     $vaults[$v['id']] = $v;
     if (!cv_vaults_save($vaults, $error)) return false;
@@ -928,7 +1065,6 @@ function cv_lock($vaults, $v, $force, &$error)
 function cv_change_password($v, $old, $new, &$error)
 {
     if (!cv_password_ok($old, $error) || !cv_password_ok($new, $error)) return false;
-    if (strlen($new) < CV_MIN_PASSWORD) { $error = 'The new password must have at least ' . CV_MIN_PASSWORD . ' characters.'; return false; }
     $out = '';
     return cv_cli($v['user'], array('change-password', '--password:stdin', '--new-password:stdin', $v['path']),
         $old . "\n" . $new . "\n", $out, $error) === 0;
@@ -950,7 +1086,6 @@ function cv_recover($v, $recoveryKey, $new, &$error)
     $words = preg_split('/\s+/', strtolower(trim((string)$recoveryKey)), -1, PREG_SPLIT_NO_EMPTY);
     if (count($words) !== 44 || preg_grep('/[^a-z]/', $words)) { $error = 'A recovery key has 44 words (letters only).'; return false; }
     if (!cv_password_ok($new, $error)) return false;
-    if (strlen($new) < CV_MIN_PASSWORD) { $error = 'The new password must have at least ' . CV_MIN_PASSWORD . ' characters.'; return false; }
     $out = '';
     return cv_cli($v['user'], array('recover', '--recovery-key:stdin', '--new-password:stdin', $v['path']),
         implode(' ', $words) . "\n" . $new . "\n", $out, $error) === 0;
@@ -1142,5 +1277,6 @@ function cv_status($user)
         'app_ok' => $cliOk,
         'root' => function_exists('posix_geteuid') ? posix_geteuid() === 0 : true,
         'min_password' => CV_MIN_PASSWORD,
+        'yubikey' => is_executable($p['cmyk']) && cv_yk_present(),
     );
 }

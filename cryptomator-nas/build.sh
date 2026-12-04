@@ -79,7 +79,7 @@ echo test | openssl bf-cbc -md sha256 -k test -out "$WORK/bf.test" 2>/dev/null &
 VERSION=$(sed -n 's/^Version:[[:space:]]*//p' "$SRC/apkg.rc" | tr -d '[:space:]')
 [ -n "$VERSION" ] || die "no Version in apkg.rc"
 grep -q "define('CV_VERSION', '$VERSION')" "$SRC/web/lib.php" || die "CV_VERSION in web/lib.php differs from apkg.rc ($VERSION)"
-CRLF=$(grep -l $'\r' "$SRC"/*.sh "$SRC/apkg.rc" "$SRC"/web/*.php "$HERE/helper/cm-run.c" 2>/dev/null || true)
+CRLF=$(grep -l $'\r' "$SRC"/*.sh "$SRC/apkg.rc" "$SRC"/web/*.php "$HERE"/helper/*.c 2>/dev/null || true)
 [ -z "$CRLF" ] || die "Windows line endings (CRLF) found in: $(echo "$CRLF" | tr '\n' ' ')- they would break on the NAS"
 for f in "$SRC"/web/*.php; do
     if command -v php >/dev/null 2>&1; then php -l "$f" >/dev/null || die "PHP syntax error in $f"; fi
@@ -96,13 +96,17 @@ mkdir -p "$WORK/$PKG/bin"
 "$CC" -Os -Wall -Wextra -Werror -static -Wl,-z,max-page-size=65536 -o "$WORK/$PKG/bin/cm-run" "$HERE/helper/cm-run.c"
 "${CC%gcc}strip" "$WORK/$PKG/bin/cm-run" 2>/dev/null || true
 file "$WORK/$PKG/bin/cm-run" 2>/dev/null | grep -q "ARM" || die "cm-run was not built for ARM"
+# cm-yk: the YubiKey helper (HMAC-SHA1 challenge-response), built the same way
+"$CC" -Os -Wall -Wextra -Werror -static -Wl,-z,max-page-size=65536 -o "$WORK/$PKG/bin/cm-yk" "$HERE/helper/cm-yk.c"
+"${CC%gcc}strip" "$WORK/$PKG/bin/cm-yk" 2>/dev/null || true
+file "$WORK/$PKG/bin/cm-yk" 2>/dev/null | grep -q "ARM" || die "cm-yk was not built for ARM"
 tar -xzf "$CLI_TARBALL" -C "$WORK/$PKG"
 [ -x "$WORK/$PKG/cryptomator-cli/cryptomator-cli" ] || die "$CLI_TARBALL does not contain cryptomator-cli/cryptomator-cli"
 unzip -l "$WORK/$PKG/cryptomator-cli/mods/"cryptomator-cli-*.jar 2>/dev/null | grep -q "org/cryptomator/cli/NasMount.class" \
     || die "$CLI_TARBALL has no nas-mount command - build it from YoNevelt/cryptomator-cli with build_linux_armv7.sh"
 CLI_VERSION=$(sed -n 's/.*-Dorg.cryptomator.cli.version=\([^ ]*\).*/\1/p' "$WORK/$PKG/cryptomator-cli/cryptomator-cli")
 rm -f "$WORK/$PKG/cryptomator-cli/app-cds.jsa"
-chmod 755 "$WORK/$PKG"/*.sh "$WORK/$PKG/bin/cm-run"
+chmod 755 "$WORK/$PKG"/*.sh "$WORK/$PKG/bin/cm-run" "$WORK/$PKG/bin/cm-yk"
 chmod 644 "$WORK/$PKG/apkg.rc" "$WORK/$PKG"/*.png "$WORK/$PKG"/web/*
 ( cd "$WORK/$PKG" && "$MKSAPKG" -E -s -m "$MODEL" ) > "$WORK/mksapkg.log" 2>&1 || { cat "$WORK/mksapkg.log"; die "mksapkg failed"; }
 
