@@ -5,7 +5,7 @@
 ini_set('display_errors', '0');
 require __DIR__ . '/lib.php';
 // PHP may still have older copies of these files in its cache right after an update: then drop them
-if (!defined('FB_BUILD') || FB_BUILD !== 20) {
+if (!defined('FB_BUILD') || FB_BUILD !== 21) {
     if (function_exists('opcache_invalidate')) foreach (glob(__DIR__ . '/*.php') ?: array() as $f) @opcache_invalidate($f, true);
     header('Cache-Control: no-store');
     echo '<div style="font:14px Arial;padding:20px">The File Browser was just updated. Please reload the page.</div>';
@@ -539,7 +539,8 @@ var FBX = (function () {
         var now = Date.now();
         if (now - KEEP.touch < 15000) return;
         KEEP.touch = now;
-        try { if (typeof window.restart_web_timeout === 'function') window.restart_web_timeout(); } catch (e) {}
+        // not while the dashboard holds its timer on purpose (stop_web_timeout(true), e.g. during a firmware update)
+        try { if (typeof window.restart_web_timeout === 'function' && !window.disable_click_event) window.restart_web_timeout(); } catch (e) {}
     }
     function activity() {
         touch();
