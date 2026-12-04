@@ -2,7 +2,7 @@
 // Cryptomator Vaults (package "cryptomator") - functions shared by the page (index.php) and its API (api.php).
 // Compatible with PHP 7.0+ (OS 5 firmware ships PHP 7.4).
 
-define('CV_VERSION', '1.07');
+define('CV_VERSION', '1.08');
 define('CV_NAME', 'Cryptomator Vaults');
 define('CV_PKG', 'cryptomator');
 define('CV_ADMIN_GROUP', 'administrators');
@@ -721,15 +721,25 @@ function cv_yk_run($args, $input, &$error, $timeout = 45)
 }
 
 // Is a YubiKey plugged in? (only looks at the USB devices, does not talk to the key)
+// How many YubiKeys are plugged in (only looks at the USB devices, does not talk to the keys)
 function cv_yk_present()
 {
     $e = '';
-    return cv_yk_run(array('find'), '', $e, 10) !== null;
+    $j = cv_yk_run(array('find'), '', $e, 10);
+    return $j !== null && isset($j['count']) ? (int)$j['count'] : 0;
 }
 
-function cv_yk_status(&$error)
+// Every key plugged in, each with its status: id (USB port), product, version, serial, slot1, slot2 - or error
+function cv_yk_list(&$error)
 {
-    return cv_yk_run(array('status'), '', $error);
+    $j = cv_yk_run(array('list'), '', $error);
+    return $j !== null && isset($j['keys']) && is_array($j['keys']) ? $j['keys'] : null;
+}
+
+// --key ID for cm-yk: the key the user chose (needed when more than one is plugged in)
+function cv_yk_key_args($key)
+{
+    return is_string($key) && preg_match('/^[A-Za-z0-9.:-]{1,32}$/', $key) ? array('--key', $key) : array();
 }
 
 function cv_yk_slot($slot)
@@ -739,9 +749,9 @@ function cv_yk_slot($slot)
 }
 
 // The key's response (hex) to a challenge (hex); '' with $error
-function cv_yk_response($slot, $challenge, &$error)
+function cv_yk_response($slot, $challenge, $key, &$error)
 {
-    $j = cv_yk_run(array('chal', (string)$slot), $challenge . "\n", $error, 60);
+    $j = cv_yk_run(array_merge(array('chal', (string)$slot), cv_yk_key_args($key)), $challenge . "\n", $error, 60);
     return $j !== null && isset($j['response']) && preg_match('/^[0-9a-f]{40}$/', $j['response']) ? $j['response'] : '';
 }
 
@@ -753,18 +763,18 @@ function cv_yk_new_challenge()
 
 // Writes an HMAC-SHA1 challenge-response configuration with $seed (40 hex digits) to a slot, then checks that
 // the key answers as the secret says.
-function cv_yk_program($slot, $seed, $touch, $overwrite, &$error)
+function cv_yk_program($slot, $seed, $touch, $overwrite, $key, &$error)
 {
     $slot = cv_yk_slot($slot);
     if (!$slot) { $error = 'Choose slot 1 or 2.'; return false; }
     $seed = strtolower(preg_replace('/\s+/', '', (string)$seed));
     if (!preg_match('/^[0-9a-f]{40}$/', $seed)) { $error = 'The secret must be 40 hex digits (20 bytes: 0-9, a-f).'; return false; }
-    $args = array('program', (string)$slot);
+    $args = array_merge(array('program', (string)$slot), cv_yk_key_args($key));
     if ($touch) $args[] = '--touch';
     if ($overwrite) $args[] = '--overwrite';
     if (cv_yk_run($args, $seed . "\n", $error) === null) return false;
     $ch = cv_yk_new_challenge();
-    $r = cv_yk_response($slot, $ch, $error);
+    $r = cv_yk_response($slot, $ch, $key, $error);
     if ($r === '') { $error = 'The slot was written, but the test failed: ' . $error; return false; }
     if (function_exists('hash_hmac') && !hash_equals(hash_hmac('sha1', hex2bin($ch), hex2bin($seed)), $r)) {
         $error = 'The slot was written, but the key does not answer as the secret says.';
@@ -777,7 +787,15 @@ function cv_yk_program($slot, $seed, $touch, $overwrite, &$error)
 // With a slot, the password is the key's response to the vault's challenge followed by the typed text (which may
 // be empty); without, it is the typed text.
 
-// The current password from the page: $in[$pwKey] typed, $in[$slotKey] 0, 1 or 2. null with $error.
+// The key the page chose: $in[<prefix>yubikey_key] for $in[<prefix>yubikey_slot]
+function cv_yk_key_of($in, $slotKey)
+{
+    $k = substr($slotKey, 0, -4) . 'key';
+    return isset($in[$k]) && is_string($in[$k]) ? $in[$k] : '';
+}
+
+// The current password from the page: $in[$pwKey] typed, $in[$slotKey] 0, 1 or 2 (and the key, see above).
+// null with $error.
 function cv_secret_now($v, $in, $pwKey, $slotKey, &$error)
 {
     $error = '';
@@ -785,7 +803,7 @@ function cv_secret_now($v, $in, $pwKey, $slotKey, &$error)
     $slot = cv_yk_slot(isset($in[$slotKey]) ? $in[$slotKey] : 0);
     if (!$slot) return cv_password_ok($typed, $error) ? $typed : null;
     if ($typed !== '' && !cv_password_ok($typed, $error)) return null;
-    $r = cv_yk_response($slot, $v['challenge'], $error);
+    $r = cv_yk_response($slot, $v['challenge'], cv_yk_key_of($in, $slotKey), $error);
     return $r === '' ? null : $r . $typed;
 }
 
@@ -802,7 +820,7 @@ function cv_secret_new($in, $pwKey, $slotKey, $challenge, &$error)
         return $typed;
     }
     if ($typed !== '' && !cv_password_ok($typed, $error)) return null;
-    $r = cv_yk_response($slot, $challenge, $error);
+    $r = cv_yk_response($slot, $challenge, cv_yk_key_of($in, $slotKey), $error);
     return $r === '' ? null : $r . $typed;
 }
 
@@ -1308,7 +1326,7 @@ function cv_status($user)
         'app_ok' => $cliOk,
         'root' => function_exists('posix_geteuid') ? posix_geteuid() === 0 : true,
         'min_password' => CV_MIN_PASSWORD,
-        'yubikey' => is_executable($p['cmyk']) && cv_yk_present(),
+        'yubikey' => is_executable($p['cmyk']) ? cv_yk_present() : 0,    // how many keys are plugged in
     );
 }
 

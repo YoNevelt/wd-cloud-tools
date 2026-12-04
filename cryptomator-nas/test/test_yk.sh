@@ -29,24 +29,36 @@ CH=5f3c1e88a7d24c3b9e0f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f
 echo "== finding the key (fake sysfs)"
 S="$T/sys"
 check "nothing plugged in" 'CMYK_SYS="$S" yk find | grep -q "no YubiKey is plugged into the NAS"'
-mkdir -p "$S/class/hidraw/hidraw3/device" "$S/bus/usb/devices/1-1/1-1:1.0" "$S/bus/usb/devices/1-1/1-1:1.1"
-printf 'DRIVER=hid-generic\nHID_ID=0003:00001050:00000407\nHID_NAME=Yubico YubiKey OTP+FIDO+CCID\n' > "$S/class/hidraw/hidraw3/device/uevent"
-printf '\x05\x01\x09\x06\xa1\x01\x05\x07' > "$S/class/hidraw/hidraw3/device/report_descriptor"     # keyboard
+usbdev() { # name devnum: a YubiKey 5 (keyboard + FIDO interfaces) on that USB port
+    local d="$S/bus/usb/devices/$1"
+    mkdir -p "$d/$1:1.0" "$d/$1:1.1"
+    echo 1050 > "$d/idVendor"; echo 0407 > "$d/idProduct"; echo "YubiKey OTP+FIDO+CCID" > "$d/product"
+    echo 1 > "$d/busnum"; echo "$2" > "$d/devnum"; echo "189:$2" > "$d/dev"; echo 1 > "$d/bConfigurationValue"
+    echo 03 > "$d/$1:1.0/bInterfaceClass"; echo 01 > "$d/$1:1.0/bInterfaceProtocol"
+    echo 03 > "$d/$1:1.1/bInterfaceClass"; echo 00 > "$d/$1:1.1/bInterfaceProtocol"
+}
+usbdev 1-1 4
+H="$S/bus/usb/devices/1-1/1-1:1.0/0003:1050:0407.0001"          # the keyboard interface's HID device, as hidraw3
+mkdir -p "$H" "$S/class/hidraw/hidraw3"
+ln -s "$H" "$S/class/hidraw/hidraw3/device"
+printf 'DRIVER=hid-generic\nHID_ID=0003:00001050:00000407\nHID_NAME=Yubico YubiKey OTP+FIDO+CCID\n' > "$H/uevent"
+printf '\x05\x01\x09\x06\xa1\x01\x05\x07' > "$H/report_descriptor"     # keyboard
 echo 247:3 > "$S/class/hidraw/hidraw3/dev"
-echo 1050 > "$S/bus/usb/devices/1-1/idVendor"; echo 0407 > "$S/bus/usb/devices/1-1/idProduct"
-echo 1 > "$S/bus/usb/devices/1-1/busnum"; echo 4 > "$S/bus/usb/devices/1-1/devnum"; echo 189:3 > "$S/bus/usb/devices/1-1/dev"
-echo 1 > "$S/bus/usb/devices/1-1/bConfigurationValue"
-echo 03 > "$S/bus/usb/devices/1-1/1-1:1.0/bInterfaceClass"; echo 01 > "$S/bus/usb/devices/1-1/1-1:1.0/bInterfaceProtocol"
-echo 03 > "$S/bus/usb/devices/1-1/1-1:1.1/bInterfaceClass"; echo 00 > "$S/bus/usb/devices/1-1/1-1:1.1/bInterfaceProtocol"
-check "hidraw: the keyboard interface" '[ "$(CMYK_SYS="$S" CMYK_DEV=/devx yk find | json "(d[\"transport\"], d[\"device\"], d[\"pid\"])")" = "('"'"'hidraw'"'"', '"'"'/devx/hidraw3'"'"', 1031)" ]'
-printf '\x06\xd0\xf1\x09\x01\xa1\x01' > "$S/class/hidraw/hidraw3/device/report_descriptor"         # FIDO
-check "hidraw of the FIDO interface ignored: usbfs, interface 0" '[ "$(CMYK_SYS="$S" CMYK_DEV=/devx yk find | json "(d[\"transport\"], d[\"device\"], d[\"interface\"])")" = "('"'"'usbfs'"'"', '"'"'/devx/bus/usb/001/004'"'"', 0)" ]'
+check "hidraw: the keyboard interface" '[ "$(CMYK_SYS="$S" CMYK_DEV=/devx yk find | json "(d[\"count\"], d[\"keys\"][0][\"id\"], d[\"keys\"][0][\"product\"], d[\"keys\"][0][\"transport\"], d[\"keys\"][0][\"device\"], d[\"keys\"][0][\"pid\"])")" = "(1, '"'"'1-1'"'"', '"'"'YubiKey OTP+FIDO+CCID'"'"', '"'"'hidraw'"'"', '"'"'/devx/hidraw3'"'"', 1031)" ]'
+printf '\x06\xd0\xf1\x09\x01\xa1\x01' > "$H/report_descriptor"         # FIDO
+check "hidraw of the FIDO interface ignored: usbfs, interface 0" '[ "$(CMYK_SYS="$S" CMYK_DEV=/devx yk find | json "(d[\"keys\"][0][\"transport\"], d[\"keys\"][0][\"device\"], d[\"keys\"][0][\"interface\"])")" = "('"'"'usbfs'"'"', '"'"'/devx/bus/usb/001/004'"'"', 0)" ]'
+usbdev 1-2.1 7
+check "two keys: both, in port order" '[ "$(CMYK_SYS="$S" CMYK_DEV=/devx yk find | json "(d[\"count\"], [k[\"id\"] for k in d[\"keys\"]])")" = "(2, ['"'"'1-1'"'"', '"'"'1-2.1'"'"'])" ]'
+check "... no choosing for the user: status/chal/program without --key refused" 'CMYK_SYS="$S" yk status | grep -q "2 YubiKeys are plugged in - choose one" && echo 00 | CMYK_SYS="$S" yk chal 2 | grep -q "choose one"'
+check "... a key that is gone: says so" 'CMYK_SYS="$S" yk status --key 1-9 | grep -q "USB port 1-9) is not plugged in any more"'
+check "bad key id refused" 'CMYK_SYS="$S" yk status --key "../x" >/dev/null 2>&1; [ $? = 2 ]'
+rm -rf "$S/bus/usb/devices/1-2.1"
 echo 00 > "$S/bus/usb/devices/1-1/1-1:1.0/bInterfaceProtocol"
 check "a key without an OTP interface: says so" 'CMYK_SYS="$S" yk find | grep -q "no OTP (keyboard) interface"'
 
 echo "== status, program, challenge-response (simulated key)"
 start_sim
-check "plugged in: the simulator" 'yk find | grep -q "\"transport\":\"simulator\""'
+check "plugged in: the simulator" 'yk find | grep -q "\"count\":1,.*\"transport\":\"simulator\""'
 check "status: firmware, serial, empty slots" '[ "$(yk status | json "(d[\"version\"], d[\"serial\"], d[\"slot1\"][\"configured\"], d[\"slot2\"][\"configured\"])")" = "('"'"'5.4.3'"'"', 12345678, False, False)" ]'
 check "empty slot: no answer, says why" 'echo $CH | yk chal 2 | grep -q "slot 2 did not answer - it is empty or not set up for HMAC-SHA1"'
 rm -f "$T/log"
@@ -68,6 +80,16 @@ check "overwrite when confirmed" 'echo $SEED2 | yk program 2 --overwrite | grep 
 check "wrong seed length refused" 'echo 0123 | yk program 1 | grep -q "20 bytes"'
 check "no challenge, or 64 bytes, refused" 'echo | yk chal 2 | grep -q "1 to 63 bytes" && printf "aa%.0s" $(seq 64) | yk chal 2 | grep -q "1 to 63 bytes"'
 check "usage" 'yk chal 3 >/dev/null 2>&1; [ $? = 2 ]'
+
+echo "== two keys (simulated)"
+start_sim
+python3 "$HERE/test/yk_sim.py" "$SOCK.2" --serial 10300555 > /dev/null 2>&1 & SIM2=$!
+for _ in $(seq 50); do [ -S "$SOCK.2" ] && break; sleep 0.1; done
+check "list: both, each with its status" '[ "$(yk list | json "[(k[\"id\"], k[\"serial\"], k[\"version\"]) for k in d[\"keys\"]]")" = "[('"'"'sim1'"'"', 12345678, '"'"'5.4.3'"'"'), ('"'"'sim2'"'"', 10300555, '"'"'5.4.3'"'"')]" ]'
+check "without --key: refused" 'echo $SEED | yk program 2 | grep -q "2 YubiKeys are plugged in - choose one"'
+check "program the second key only" 'echo $SEED | yk program 2 --key sim2 | grep -q "\"ok\":true" && [ "$(yk status --key sim1 | json "d[\"slot2\"][\"configured\"]")" = False ] && [ "$(yk status --key sim2 | json "(d[\"id\"], d[\"slot2\"][\"configured\"])")" = "('"'"'sim2'"'"', True)" ]'
+check "challenge-response with the chosen key" '[ "$(echo $CH | yk chal 2 --key sim2 | json "d[\"response\"]")" = "$(hm $SEED $CH)" ] && echo $CH | yk chal 2 --key sim1 | grep -q "slot 2 did not answer"'
+kill $SIM2 2>/dev/null; wait $SIM2 2>/dev/null; rm -f "$SOCK.2"
 
 echo "== touch, factory slot 1"
 start_sim --slot1 otp
