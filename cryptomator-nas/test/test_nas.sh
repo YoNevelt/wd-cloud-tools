@@ -127,9 +127,13 @@ wait "$BUSY"   # not a plain "wait": that would also wait for the web server
 check "lock" 'api "{\"action\":\"lock\",\"id\":\"$ID\"}" | grep -q "\"ok\":true" && ! grep -q "TV$$" /etc/samba/smb.conf && [ ! -e "$MP" ]'
 
 echo "== password, recovery key, settings"
-check "change password" 'api "{\"action\":\"change_password\",\"id\":\"$ID\",\"old\":\"test password 1\",\"new\":\"test password 2\"}" | grep -q "\"ok\":true"'
+check "change password (the old masterkey backup offered for deleting)" 'api "{\"action\":\"change_password\",\"id\":\"$ID\",\"old\":\"test password 1\",\"new\":\"test password 2\"}" | grep -q "\"ok\":true.*\"backups\":1"'
 check "same recovery key" '[ "$(api "{\"action\":\"recovery_key\",\"id\":\"$ID\",\"password\":\"test password 2\"}" | json "d[\"recovery_key\"]")" = "$KEY" ]'
-check "recover with the key" 'api "{\"action\":\"recover\",\"id\":\"$ID\",\"recovery_key\":\"$KEY\",\"new\":\"test password 3\"}" | grep -q "\"ok\":true"'
+check "recover with the key" 'api "{\"action\":\"recover\",\"id\":\"$ID\",\"recovery_key\":\"$KEY\",\"new\":\"test password 3\"}" | grep -q "\"ok\":true.*\"backups\":2"'
+VDIR=$(api '{"action":"status"}' | json "[v['path'] for v in d['status']['vaults'] if v['id']=='$ID'][0]")
+cp "$VDIR/masterkey.cryptomator" "$VDIR/masterkey.cryptomator.CAFE0001.bkup"      # a copy of the current one: harmless, stays
+check "delete the old masterkey backups: only those that open with an old key go" 'api "{\"action\":\"delete_key_backups\",\"id\":\"$ID\"}" | grep -q "Deleted 2 old masterkey backups" && [ "$(ls "$VDIR"/masterkey.cryptomator.*.bkup)" = "$VDIR/masterkey.cryptomator.CAFE0001.bkup" ] && [ -s "$VDIR/masterkey.cryptomator" ]'
+check "... nothing left to delete" 'api "{\"action\":\"delete_key_backups\",\"id\":\"$ID\"}" | grep -q "There is no old masterkey backup"'
 mkdir -p "/mnt/HD/HD_a2/Private/Plain$$" && chmod 777 "/mnt/HD/HD_a2/Private/Plain$$"
 check "custom mount point" 'api "{\"action\":\"save\",\"id\":\"$ID\",\"mount\":{\"mode\":\"custom\",\"path\":\"/mnt/HD/HD_a2/Private/Plain$$\"}}" | grep -q "\"ok\":true"'
 check "unlock there, data still there" 'api "{\"action\":\"unlock\",\"id\":\"$ID\",\"password\":\"test password 3\"}" | grep -q unlocked && [ "$(cat "/mnt/HD/HD_a2/Private/Plain$$/smb.txt")" = hello ]'
@@ -180,6 +184,7 @@ check "key unplugged: says so" '[ "$(api "{\"action\":\"yk_present\"}" | json "d
 check "recover: plain password, a new challenge" 'api "{\"action\":\"recover\",\"id\":\"$YID\",\"recovery_key\":\"$YKEY\",\"new\":\"plain password 9\"}" | grep -q "\"ok\":true" && [ "$(yk_chal "$YID")" != "$CHAL2" ] && [ "$(api "{\"action\":\"recovery_key\",\"id\":\"$YID\",\"password\":\"plain password 9\"}" | json "d[\"recovery_key\"]")" = "$YKEY" ]'
 python3 "$HERE/test/yk_sim.py" "$YKS" > /dev/null 2>&1 & YKSIM=$!     # plugged in again (blank) for the browser test
 for _ in $(seq 50); do [ -S "$YKS" ] && break; sleep 0.1; done
+check "keepalive: the dashboard's login session gets a new time (once a minute), unchanged" 'touch -d "-5 minutes" "$S/sess_adminsession1"; c=$(cat "$S/sess_adminsession1"); api "{\"action\":\"keepalive\"}" >/dev/null; [ $(( $(date +%s) - $(stat -c %Y "$S/sess_adminsession1") )) -lt 30 ] && [ "$(cat "$S/sess_adminsession1")" = "$c" ]'
 check "no PHP errors" '! grep -qiE "PHP (Warning|Notice|Fatal|Deprecated)" /tmp/cv-www.log'
 
 if command -v node >/dev/null && [ -d "${PW_DIR:-/nonexistent}/node_modules/playwright" ]; then

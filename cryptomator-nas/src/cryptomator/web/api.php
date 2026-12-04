@@ -41,7 +41,7 @@ if (!is_array($in) || !isset($in['action']) || !is_string($in['action'])) {
 $paths = cv_paths();
 if (!is_dir($paths['run'])) @mkdir($paths['run'], 0700, true);
 $lock = @fopen($paths['run'] . '/api.lock', 'c');
-$readOnly = in_array($in['action'], array('status', 'browse', 'log', 'wait', 'yk_present', 'yk_status', 'yk_seed'), true);
+$readOnly = in_array($in['action'], array('keepalive', 'status', 'browse', 'log', 'wait', 'yk_present', 'yk_status', 'yk_seed'), true);
 if ($lock && !$readOnly) flock($lock, LOCK_EX);
 
 $vaults = cv_vaults();
@@ -60,6 +60,9 @@ function cv_need($v)
 $pw = function ($k) use ($in) { return isset($in[$k]) && is_string($in[$k]) ? $in[$k] : ''; };
 
 switch ($in['action']) {
+    case 'keepalive':                    // the page reports work in it: the login was refreshed above
+        cv_reply(array('ok' => true));
+
     case 'status':
         cv_reply(array('ok' => true, 'status' => cv_status($user)));
 
@@ -178,8 +181,9 @@ switch ($in['action']) {
         $v['challenge'] = $chal;      // a new challenge with every new password
         $vaults[$v['id']] = $v;
         if (!cv_vaults_save($vaults, $error)) cv_result(false, '', 'The password was changed, but the vault list could not be saved: ' . $error);
-        cv_result(true, 'Key changed. The old masterkey file is kept as a backup in the vault folder (masterkey.cryptomator.*.bkup) - '
-            . 'it still opens with the OLD password; delete it if that password was compromised.', '');
+        $old = count(cv_old_key_backups($v));
+        cv_result(true, 'Key changed.' . ($old ? ' The old masterkey file is kept as a backup in the vault folder (masterkey.cryptomator.*.bkup) - '
+            . 'it still opens with the OLD key; delete it if that key was compromised.' : ''), '', array('backups' => $old));
 
     case 'recovery_key':
         cv_need($v);
@@ -201,7 +205,16 @@ switch ($in['action']) {
         $v['challenge'] = $chal;
         $vaults[$v['id']] = $v;
         if (!cv_vaults_save($vaults, $error)) cv_result(false, '', 'The new password is set, but the vault list could not be saved: ' . $error);
-        cv_result(true, 'A new password is set. The old masterkey file is kept as a backup in the vault folder.', '');
+        $old = count(cv_old_key_backups($v));
+        cv_result(true, 'A new key is set.' . ($old ? ' The old masterkey file is kept as a backup in the vault folder (masterkey.cryptomator.*.bkup) - '
+            . 'it still opens with the OLD key; delete it if that key was compromised.' : ''), '', array('backups' => $old));
+
+    case 'delete_key_backups':
+        cv_need($v);
+        $n = 0;
+        $ok = cv_delete_old_key_backups($v, $n, $error);
+        cv_result($ok, $n ? 'Deleted ' . $n . ' old masterkey backup' . ($n > 1 ? 's' : '') . '. Only the current key and the recovery key open the vault now.'
+            : 'There is no old masterkey backup in the vault folder.', $error);
 
     // --- YubiKey (HMAC-SHA1 challenge-response) ---
     case 'yk_present':

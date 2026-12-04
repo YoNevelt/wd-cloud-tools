@@ -114,6 +114,7 @@ api() { # session action [json]
 jq_() { python3 -c "import json,sys; d=json.load(sys.stdin); print(eval(sys.argv[1]))" "$1"; }
 
 echo "API"
+check "keepalive: the dashboard's login session gets a new time (once a minute), unchanged" 'touch -d "-5 minutes" "$S/sess_cnadmin1"; c=$(cat "$S/sess_cnadmin1"); api cnadmin1 keepalive >/dev/null; [ $(( $(date +%s) - $(stat -c %Y "$S/sess_cnadmin1") )) -lt 30 ] && [ "$(cat "$S/sess_cnadmin1")" = "$c" ]'
 check "no login: refused" 'curl -s -o /dev/null -w "%{http_code}" -X POST -H "X-CustomNotify: 1" "$B/apps/customnotify/api.php" | grep -q 403'
 check "not an administrator: refused" '[ "$(api cnuser1 status | jq_ "d[\"ok\"]")" = False ]'
 check "no X-CustomNotify header: refused" 'curl -s -b PHPSESSID=cnadmin1 -d "{\"action\":\"status\"}" "$B/apps/customnotify/api.php" | grep -q "Request refused"'

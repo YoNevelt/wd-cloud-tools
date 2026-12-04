@@ -27,6 +27,9 @@ if (!is_array($in) || !isset($in['action']) || !is_string($in['action'])) cn_rep
 $error = '';
 
 switch ($in['action']) {
+    case 'keepalive':                    // the page reports work in it: the login was refreshed above
+        cn_reply(array('ok' => true));
+
     case 'status':
         cn_reply(array('ok' => true, 'status' => cn_status()));
 

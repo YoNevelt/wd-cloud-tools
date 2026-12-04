@@ -2,7 +2,7 @@
 // My Cloud Upgrade (package "mycloudupgrade") - functions shared by the settings page (index.php)
 // and its API (api.php). Compatible with PHP 7.0+ (OS 5 firmware ships PHP 7.4).
 
-define('MCU_VERSION', '4.00');
+define('MCU_VERSION', '4.01');
 define('MCU_NAME', 'My Cloud Upgrade');
 define('MCU_OLD_NAME', 'bootrestore');    // package name up to version 3.x
 define('MCU_DEFAULT_SOURCE', 'custom/persist/sbin');
@@ -146,6 +146,7 @@ function mcu_check_admin(&$user)
             return 'Please log in to the NAS dashboard first, then open this page again.';
         }
         session_start(array('read_and_close' => true));
+        mcu_dashboard_touch();          // working here keeps the dashboard login alive
         if (isset($_SESSION['username']) && is_string($_SESSION['username'])) {
             $user = $_SESSION['username'];
         }
@@ -989,4 +990,22 @@ function mcu_run_now(&$error)
     }
     sleep(1);   // let quick persist.d scripts write to the log
     return true;
+}
+
+// The dashboard's login is a PHP session; its file only gets a new time when the dashboard itself asks the NAS
+// something, so while only this app is used it could look idle. Opening and closing it (no change) gives it
+// the time of now again, at most once a minute.
+function mcu_dashboard_touch()
+{
+    $name = session_name();
+    if (!isset($_COOKIE[$name]) || !preg_match('/^[A-Za-z0-9,-]{1,128}$/', $_COOKIE[$name])) return;
+    if (ini_get('session.save_handler') === 'files') {
+        $dir = (string)session_save_path();
+        if (strpos($dir, ';') !== false) $dir = substr($dir, strrpos($dir, ';') + 1);
+        if ($dir === '') $dir = sys_get_temp_dir();
+        $f = rtrim($dir, '/') . '/sess_' . $_COOKIE[$name];
+        if (!is_file($f) || time() - (int)@filemtime($f) < 60) return;
+    }
+    if (session_status() === PHP_SESSION_ACTIVE) return;
+    if (@session_start()) @session_write_close();
 }

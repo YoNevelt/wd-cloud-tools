@@ -17,6 +17,20 @@ const assert = (cond, what) => { if (!cond) throw new Error('FAILED: ' + what); 
   const dmsg = async () => (await p.locator('#cmv_dbody .cmv_msg').last().textContent()).trim();
   const name = 'UI Vault ' + Date.now();
 
+  // working in the app keeps the dashboard login alive
+  {
+    const asks = [];
+    p.on('request', r => { if (r.method() === 'POST' && /"action":"keepalive"/.test(r.postData() || '')) asks.push(1); });
+    await p.evaluate(() => { window.RESTARTS = 0; window.restart_web_timeout = () => { window.RESTARTS++; }; window.disable_click_event = false; CMV.lastTouch = 0; CMV.lastAsk = 0; });
+    await p.dispatchEvent('#cmv', 'keydown'); await p.dispatchEvent('#cmv', 'mousedown'); await p.dispatchEvent('#cmv', 'wheel');
+    await p.waitForTimeout(800);
+    assert(await p.evaluate(() => window.RESTARTS) === 1 && asks.length === 1, 'working in the app restarts the dashboard\'s idle timer and refreshes the login on the NAS (once): ' + asks.length);
+    await p.evaluate(() => { CMV.lastTouch = 0; window.disable_click_event = true; });
+    await p.dispatchEvent('#cmv', 'keydown');
+    assert(await p.evaluate(() => window.RESTARTS) === 1, '... not while the dashboard holds its timer');
+    await p.evaluate(() => { window.disable_click_event = false; });
+  }
+
   // Create New Vault wizard
   await p.click('#cmv_add');
   assert(await p.isVisible('#cmv_menu div[data-do=create]'), '+ opens the menu');
@@ -169,6 +183,18 @@ const assert = (cond, what) => { if (!cond) throw new Error('FAILED: ' + what); 
   assert(!(await p.isVisible('.cmv_yk_cmd')), 'how to open a vault on a computer: hidden until "Info"');
   await p.click('.cmv_yk_infobtn');
   assert(await p.isVisible('.cmv_yk_cmd') && /ykman otp calculate SLOT [0-9a-f]{64}/.test(await p.textContent('.cmv_yk_cmd')), '"Info": how to open a vault on a computer (for every vault)');
+  await p.check('.cmv_yk_now .cmv_yk_slot[data-slot="2"]'); await p.fill('.cmv_yk_now .cmv_yk_pw', 'ui');
+  { const n = p.locator('.cmv_yk_new input[type=password]'); await n.nth(0).fill('ui new password 9'); await n.nth(1).fill('ui new password 9'); }
+  await p.locator('#cmv_dbody button', { hasText: 'Change Key' }).click();
+  await p.waitForSelector('.cmv_bknow', { timeout: 180000 });
+  assert(/OLD key/.test(await p.textContent('#cmv_dbody')) && /cmv_danger/.test(await p.getAttribute('.cmv_bknow', 'class')), 'key changed: the old masterkey backup, red "Delete now"');
+  await p.click('.cmv_bknow');
+  assert(/the old masterkey backup of .* cannot be undone/.test(await p.textContent('.cmv_bkq')) && await p.isVisible('.cmv_bkq svg'), 'asks first, with a warning');
+  await p.locator('.cmv_bkq button', { hasText: 'Cancel' }).click();
+  assert(await p.isVisible('.cmv_bknow') && !(await p.isVisible('.cmv_bkq')), 'Cancel: nothing deleted');
+  await p.click('.cmv_bknow'); await p.click('.cmv_bkdel');
+  await p.waitForFunction(() => /Deleted 1 old masterkey backup\./.test(document.querySelector('.cmv_bkups').textContent), null, { timeout: 30000 });
+  assert(true, 'Delete: the old masterkey backup is gone');
   await p.click('.cmv_tabs span[data-t=recovery]');
   assert(/^Key/.test(await p.textContent('.cmv_yk_now .cmv_frame_t')) && await p.isVisible('.cmv_yk_now label.cmv_l') && await p.getAttribute('.cmv_showrk', 'class') === 'cmv_danger cmv_showrk'
     && (await p.locator('#cmv_dbody button', { hasText: /^Reset password$/ }).count()) === 1, 'Recovery Key tab: "Key" frame, "Password" label, red "Display Recovery Key", "Reset password"');
@@ -189,6 +215,12 @@ const assert = (cond, what) => { if (!cond) throw new Error('FAILED: ' + what); 
   await p.click('#cmv_remove');
   await p.waitForFunction((n) => !document.querySelector('#cmv_vaults').textContent.includes(n), name);
   assert(/files were not touched/.test(await p.textContent('#cmv_msg')), '- removes the ticked vault from the list only');
+  // the dashboard takes the page away (another page, logging out): the dialogs go too
+  await p.click('#cmv_add'); await p.click('#cmv_menu div[data-do=create]');
+  await p.waitForSelector('#cmv_overlay', { state: 'visible' });
+  await p.evaluate(() => { document.getElementById('cmv').remove(); });
+  await p.waitForFunction(() => !document.querySelector('.cmv_dlgwrap'), null, { timeout: 3000 });
+  assert(true, 'page taken away by the dashboard: no dialog left behind');
   assert(errors.length === 0, 'no JavaScript errors (' + errors.join('; ') + ')');
   await b.close();
   console.log('UI OK');

@@ -224,20 +224,26 @@ var MCU = {
     sel: { mcu_listing: {}, mcu_scripts: {} },
     lastTouch: 0,
 
-    // The dashboard logs out after its idle time and only counts clicks on links and pointer-cursor
-    // elements as activity. Anything done on this page restarts its timer (at most every 15 s).
+    // Working in this app keeps the dashboard login alive, as working in the dashboard does: the dashboard's idle
+    // timer is restarted (at most every 15 s; not while the dashboard holds it, e.g. during a firmware update),
+    // and after a minute without a request to the NAS a short one refreshes the login there too - the dashboard
+    // checks that every 4 minutes and logs out when it has expired.
+    lastAsk: 0,
     touch: function () {
         var now = new Date().getTime();
         if (now - MCU.lastTouch < 15000) return;
         MCU.lastTouch = now;
-        try {
-            if (typeof restart_web_timeout === 'function' && !window.disable_click_event) restart_web_timeout();
-        } catch (e) {}
+        try { if (typeof restart_web_timeout === 'function' && !window.disable_click_event) restart_web_timeout(); } catch (e) {}
+    },
+    activity: function () {
+        MCU.touch();
+        if (new Date().getTime() - MCU.lastAsk >= 60000) MCU.call('keepalive', {}, function () {});
     },
 
     call: function (action, data, done) {
         data = data || {};
         data.action = action;
+        MCU.lastAsk = new Date().getTime();
         MCU.touch();
         $.ajax({
             url: MCU.api, type: 'POST', cache: false, dataType: 'json',
@@ -598,6 +604,7 @@ var MCU = {
         var send = function () {
             var end = Math.min(off + MCU.chunk, total);
             MCU.lastTouch = 0;
+            MCU.lastAsk = new Date().getTime();
             MCU.touch();
             $.ajax({
                 url: MCU.api + '?action=upload&path=' + encodeURIComponent(path) + '&name=' + encodeURIComponent(file.name)
@@ -654,7 +661,7 @@ var MCU = {
         });
 
         // activity here keeps the dashboard login alive
-        $('#mcu').on('click keydown input change', function () { MCU.touch(); });
+        $('#mcu').on('mousedown keydown wheel input change touchstart', function () { MCU.activity(); });
 
         // selectable rows
         $('#mcu').on('click', 'table.mcu_sel tbody tr', function (e) {

@@ -211,15 +211,25 @@ var CNF = {
         form: { label: 'Any service taking a form POST', url: 'https://example.com/send', args1: 'key=YOUR-KEY&to=RECIPIENT&message=', space: '%20' }
     },
 
+    // Working in this app keeps the dashboard login alive, as working in the dashboard does: the dashboard's idle
+    // timer is restarted (at most every 15 s; not while the dashboard holds it, e.g. during a firmware update),
+    // and after a minute without a request to the NAS a short one refreshes the login there too - the dashboard
+    // checks that every 4 minutes and logs out when it has expired.
+    lastAsk: 0,
     touch: function () {
         var now = new Date().getTime();
         if (now - CNF.lastTouch < 15000) return;
         CNF.lastTouch = now;
         try { if (typeof restart_web_timeout === 'function' && !window.disable_click_event) restart_web_timeout(); } catch (e) {}
     },
+    activity: function () {
+        CNF.touch();
+        if (new Date().getTime() - CNF.lastAsk >= 60000) CNF.call('keepalive', {}, function () {});
+    },
     call: function (action, data, done) {
         data = data || {};
         data.action = action;
+        CNF.lastAsk = new Date().getTime();
         CNF.touch();
         $.ajax({ url: CNF.api, type: 'POST', cache: false, dataType: 'json', timeout: 150000, contentType: 'application/json',
             data: JSON.stringify(data), headers: { 'X-CustomNotify': '1' },
@@ -430,7 +440,7 @@ var CNF = {
         $('<option value="">(your own)</option>').appendTo('#cnf_cu_preset');
         CNF.sw.init();
         CNF.reload(true);
-        $('#cnf').on('click keydown input change', function () { CNF.touch(); });
+        $('#cnf').on('mousedown keydown wheel input change touchstart', function () { CNF.activity(); });
         $('#cnf_sms_box input').on('input change', function () { CNF.showMode(); });
         $('#cnf_sm_show').on('change', function () { $('#cnf_sm_pass').attr('type', this.checked ? 'text' : 'password'); });
         $('input[name=cnf_mode]').on('change', CNF.showMode);

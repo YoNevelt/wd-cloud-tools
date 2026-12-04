@@ -8,7 +8,7 @@
 // when set), where <alert> is '<message>\nYour <NAS name>' with each run of spaces replaced by special_char.
 // Nothing else on the NAS is changed.
 
-define('CN_VERSION', '1.00');
+define('CN_VERSION', '1.01');
 define('CN_NAME', 'Custom Notification');
 define('CN_PKG', 'customnotify');
 define('CN_ADMIN_GROUP', 'administrators');
@@ -97,6 +97,7 @@ function cn_check_admin(&$user)
             return 'Please log in to the NAS dashboard first, then open this page again.';
         }
         session_start(array('read_and_close' => true));
+        cn_dashboard_touch();          // working here keeps the dashboard login alive
         if (isset($_SESSION['username']) && is_string($_SESSION['username'])) $user = $_SESSION['username'];
         if ($user === '') return 'Your dashboard login has expired. Please log in again, then reload this page.';
     }
@@ -789,4 +790,22 @@ function cn_status()
     $st['log'] = cn_log_tail(60);
     $st['version'] = CN_VERSION;
     return $st;
+}
+
+// The dashboard's login is a PHP session; its file only gets a new time when the dashboard itself asks the NAS
+// something, so while only this app is used it could look idle. Opening and closing it (no change) gives it
+// the time of now again, at most once a minute.
+function cn_dashboard_touch()
+{
+    $name = session_name();
+    if (!isset($_COOKIE[$name]) || !preg_match('/^[A-Za-z0-9,-]{1,128}$/', $_COOKIE[$name])) return;
+    if (ini_get('session.save_handler') === 'files') {
+        $dir = (string)session_save_path();
+        if (strpos($dir, ';') !== false) $dir = substr($dir, strrpos($dir, ';') + 1);
+        if ($dir === '') $dir = sys_get_temp_dir();
+        $f = rtrim($dir, '/') . '/sess_' . $_COOKIE[$name];
+        if (!is_file($f) || time() - (int)@filemtime($f) < 60) return;
+    }
+    if (session_status() === PHP_SESSION_ACTIVE) return;
+    if (@session_start()) @session_write_close();
 }
