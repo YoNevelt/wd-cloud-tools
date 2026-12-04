@@ -66,7 +66,7 @@ $cv_denied = cv_check_admin($cv_user);
 .cmv_root .cmv_overlay { position: fixed; left: 0; top: 0; right: 0; bottom: 0; background: rgba(0,0,0,.35); z-index: 10000; display: none; }
 .cmv_root .cmv_dialog { position: absolute; left: 50%; top: 6%; transform: translateX(-50%); width: 640px; max-width: 96%; max-height: 88%;
     overflow-y: auto; background: #fff; border-radius: 4px; box-shadow: 0 6px 30px rgba(0,0,0,.35); }
-.cmv_root .cmv_dtitle { font-size: 18px; padding: 16px 22px; border-bottom: 1px solid #e4e4e4; }
+.cmv_root .cmv_dtitle { font-size: 18px; padding: 16px 22px; border-bottom: 1px solid #e4e4e4; cursor: move; user-select: none; }
 .cmv_root .cmv_dbody { padding: 16px 22px; min-height: 160px; }
 .cmv_root .cmv_dbuttons { padding: 12px 22px; border-top: 1px solid #e4e4e4; text-align: right; }
 .cmv_root .cmv_dbuttons button { margin-left: 8px; min-width: 90px; }
@@ -79,8 +79,8 @@ $cv_denied = cv_check_admin($cv_user);
     width: 100%; padding: 6px; border: 1px solid #ccc; font-size: 14px; }
 .cmv_root .cmv_field textarea { font-family: monospace; height: 110px; resize: vertical; }
 .cmv_root label.cmv_radio { display: block; margin: 6px 0; cursor: pointer; }
-.cmv_root fieldset.cmv_frame { border: 1px solid #ccc; padding: 4px 14px 8px 14px; margin: 10px 0; }
-.cmv_root fieldset.cmv_frame legend { padding: 0 6px; color: #555; }
+.cmv_root .cmv_frame { position: relative; border: 1px solid #ccc; border-radius: 3px; padding: 14px 14px 4px 14px; margin: 18px 0 12px 0; }
+.cmv_root .cmv_frame_t { position: absolute; top: -11px; left: 10px; padding: 0 6px; background: #fff; color: #555; line-height: 20px; }
 .cmv_root .cmv_sub { margin-left: 24px; }
 .cmv_root .cmv_meter { height: 6px; background: #e6e6e6; margin-top: 6px; }
 .cmv_root .cmv_meter div { height: 6px; width: 0; }
@@ -471,7 +471,22 @@ var CMV = {
             btn.on('click', function () { if (def.close) CMV.closeDialog(); else if (def.click) def.click(); });
             b.append(btn);
         });
+        if (!$('#cmv_overlay').is(':visible')) $('.cmv_dialog').css({ left: '', top: '', transform: '' });   // a new dialog opens in the middle
         $('#cmv_overlay').show();
+    },
+    // dialogs move with their title bar, and stay on the screen
+    dragInit: function () {
+        $('#cmv_dtitle').on('mousedown', function (e) {
+            if (e.which !== 1) return;
+            var d = $('.cmv_dialog'), r = d[0].getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+            d.css({ left: r.left + 'px', top: r.top + 'px', transform: 'none' });
+            var move = function (ev) {
+                var w = window.innerWidth, h = window.innerHeight;
+                d.css({ left: Math.max(0, Math.min(w - r.width, ev.clientX - dx)) + 'px', top: Math.max(0, Math.min(h - 40, ev.clientY - dy)) + 'px' });
+            };
+            $(document).on('mousemove.cmvdrag', move).on('mouseup.cmvdrag', function () { $(document).off('.cmvdrag'); });
+            e.preventDefault();
+        });
     },
     closeDialog: function () { $('#cmv_overlay').hide(); $('#cmv_dbody').empty(); CMV.busy(false); CMV.ykStop(); },
     busy: function (on, out, text) {
@@ -753,10 +768,9 @@ var CMV = {
     // for every vault - the app does not know which vaults use a key. A ticked slot's response comes first, then the
     // typed text (which may then be empty). get() returns { password, slot } or { error }
     ykNowForm: function (v, legend) {
-        var w = $('<fieldset class="cmv_frame cmv_yk_now">').append($('<legend>').text(legend || 'Password'));
+        var w = $('<div class="cmv_frame cmv_yk_now">').append($('<div class="cmv_frame_t">').text(legend || 'Password'));
         var ykBox = $('<div>').appendTo(w);
         var f = $('<div class="cmv_field">').appendTo(w);
-        $('<label class="cmv_l">').text(legend || 'Password').appendTo(f);
         var input = $('<input type="password" autocomplete="off" class="cmv_yk_pw">').appendTo(f);
         var st = { slot: 0 }, onEnter = null;
         input.on('keydown', function (e) { if (e.keyCode === 13 && onEnter) onEnter(); });
@@ -788,7 +802,7 @@ var CMV = {
     // its current setup or a new configuration) and/or "Use password" (password + confirmation). Both: the response,
     // then the password. get() returns { password, slot } or { error }
     ykNewForm: function (legend) {
-        var w = $('<fieldset class="cmv_frame cmv_yk_new">').append($('<legend>').text(legend || 'New password'));
+        var w = $('<div class="cmv_frame cmv_yk_new">').append($('<div class="cmv_frame_t">').text(legend || 'New password'));
         var head = $('<div>').appendTo(w), box = $('<div class="cmv_sub cmv_yk_box">').appendTo(w);
         var pwHead = $('<div>').appendTo(w);
         var plain = CMV.passwordForm(legend || 'New password');
@@ -1253,6 +1267,7 @@ var CMV = {
         $('#cmv .cmv_dlgwrap').appendTo('body');
         CMV.reload();
         $('#cmv, .cmv_dlgwrap').on('click keydown input change', function () { CMV.touch(); });
+        CMV.dragInit();
         $('#cmv_overlay').on('keydown', function (e) { if (e.keyCode === 27 && !$('#cmv_dbuttons button:disabled').length) CMV.closeDialog(); });
 
         // vault list: click = show, Space / tick box = tick, header = sort

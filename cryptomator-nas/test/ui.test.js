@@ -118,6 +118,18 @@ const assert = (cond, what) => { if (!cond) throw new Error('FAILED: ' + what); 
   await p.locator('#cmv_detail button', { hasText: 'Unlock' }).click();
   await p.waitForSelector('#cmv_dbody .cmv_yk_slot');
   assert((await p.locator('#cmv_dbody .cmv_yk_slot').count()) === 2 && !(await p.isChecked('.cmv_yk_slot[data-slot="2"]')), 'unlock: slot 1 and slot 2 offered, none ticked');
+  {
+    const fr = await p.locator('#cmv_dbody .cmv_yk_now').boundingBox(), cb = await p.locator('.cmv_yk_slot[data-slot="2"]').boundingBox(), pw = await p.locator('#cmv_dbody .cmv_yk_pw').boundingBox();
+    const lab = await p.locator('#cmv_dbody .cmv_yk_now label.cmv_check').first().boundingBox();
+    assert(cb.y > fr.y && pw.y + pw.height <= fr.y + fr.height && pw.y > cb.y && lab.height < 30, 'unlock: the slots and the password box sit inside the "Password" frame, each slot on one line');
+    const t = await p.locator('#cmv_dtitle').boundingBox(), d0 = await p.locator('.cmv_dialog').boundingBox();
+    await p.mouse.move(t.x + 40, t.y + 10); await p.mouse.down(); await p.mouse.move(t.x - 100, t.y + 90, { steps: 5 }); await p.mouse.up();
+    const d1 = await p.locator('.cmv_dialog').boundingBox();
+    assert(Math.round(d1.x - d0.x) === -140 && Math.round(d1.y - d0.y) === 80, 'the dialog moves with its title bar (' + Math.round(d1.x - d0.x) + ', ' + Math.round(d1.y - d0.y) + ')');
+    await p.mouse.move(t.x - 100, t.y + 90); await p.mouse.down(); await p.mouse.move(-500, -500, { steps: 5 }); await p.mouse.up();
+    const d2 = await p.locator('.cmv_dialog').boundingBox();
+    assert(d2.x === 0 && d2.y === 0, 'and stays on the screen');
+  }
   await p.check('.cmv_yk_slot[data-slot="1"]'); await p.check('.cmv_yk_slot[data-slot="2"]');
   assert(!(await p.isChecked('.cmv_yk_slot[data-slot="1"]')), 'one slot at most');
   await p.fill('#cmv_dbody .cmv_yk_pw', 'not it');
@@ -130,7 +142,7 @@ const assert = (cond, what) => { if (!cond) throw new Error('FAILED: ' + what); 
   assert(true, 'unlocked with slot 2 + password');
   await p.locator('#cmv_detail button', { hasText: 'Vault Options' }).click();
   await p.click('.cmv_tabs span[data-t=password]');
-  assert(await p.isVisible('.cmv_yk_now legend') && /Current password/.test(await p.textContent('.cmv_yk_now legend')) && /New password/.test(await p.textContent('.cmv_yk_new legend')),
+  assert(/Current password/.test(await p.textContent('.cmv_yk_now .cmv_frame_t')) && /New password/.test(await p.textContent('.cmv_yk_new .cmv_frame_t')),
     'Password tab: "Current password" and "New password" frames');
   assert(/ykman otp calculate SLOT [0-9a-f]{64}/.test(await p.textContent('.cmv_yk_cmd')), 'Password tab: how to open a vault on a computer (for every vault)');
   await btn('Close').click();
