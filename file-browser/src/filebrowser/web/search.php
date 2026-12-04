@@ -59,6 +59,8 @@ if ($q['text'] !== '') {
 function fbs_contains($p)
 {
     global $q, $needle, $textRe;
+    global $job;
+    if (!fb_unix_here($job['user'], $p, 'r')) return null;
     $fh = @fopen($p, 'rb');
     if (!$fh) return null;
     $keep = $textRe !== null ? 4096 : max(0, strlen($needle) - 1);
@@ -122,6 +124,7 @@ try {
         $real = realpath($dir);
         if ($real === false || isset($visited[$real])) continue;            // a link back up: not twice
         $visited[$real] = 1;
+        if (!$admin && !fb_unix_here($job['user'], $dir, 'rx')) continue;           // Linux does not let the user look inside
         $h = @opendir($dir);
         if (!$h) continue;
         $job['dirs']++;

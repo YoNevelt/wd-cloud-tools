@@ -7,6 +7,7 @@ set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 APP="$HERE/src/filebrowser"
 T=$(mktemp -d)
+chmod 755 "$T"                                          # like /mnt on the NAS: every account may pass
 WEB=
 trap '[ -n "$WEB" ] && kill $WEB 2>/dev/null; rm -rf "$T"' EXIT
 # a small web server for wget
@@ -18,7 +19,7 @@ cat > "$T/www/auth.php" <<'PHPEOF'
 if (($_SERVER['PHP_AUTH_USER'] ?? '') !== 'joe' || ($_SERVER['PHP_AUTH_PW'] ?? '') !== 'p@ss:w') { header('WWW-Authenticate: Basic realm="x"'); http_response_code(401); exit; }
 echo 'secret ' . ($_SERVER['HTTP_X_TEST'] ?? '');
 PHPEOF
-php -S 127.0.0.1:8097 -t "$T/www" > /dev/null 2>&1 & WEB=$!
+php -S 127.0.0.1:8097 -t "$T/www" "$HERE/test/ai_fake.php" > /dev/null 2>&1 & WEB=$!
 printf '#!/bin/sh\nexec busybox wget "$@"\n' > "$T/bbwget"; chmod 755 "$T/bbwget"
 sleep 0.5
 R="$T/root"
@@ -108,12 +109,16 @@ echo "t" > "$V/test/t.txt"
 ln -s "$V/Private/secret.txt" "$V/Public/escape-link"
 ln -s "Docs/notes.txt" "$V/Public/inside-link"
 printf '\x00\x01binary' > "$V/Public/blob.dat"
+chmod -R a+rwX "$V"                                     # as Samba keeps the shares (0777)
+chmod 755 "$R" "$R/mnt" "$R/mnt/HD" "$V"
 
 cat > "$T/t.php" <<'EOF'
 <?php
+umask(0);                                               // new files 0666 / folders 0777, as Samba makes them on the NAS
 require getenv('APP') . '/web/lib.php';
 $fails = 0;
 function ok($c, $what) { global $fails; echo ($c ? "  ok    " : "  FAIL  ") . $what . "\n"; if (!$c) $fails++; }
+function fake_bytes_t($seed, $n) { $out = ''; $h = $seed; while (strlen($out) < $n) { $h = md5($h, true); $out .= $h; } return substr($out, 0, $n); }
 $e = '';
 $V = getenv('V');
 $root = function_exists('posix_geteuid') && posix_geteuid() === 0;
@@ -146,6 +151,7 @@ ok(fb_share_access('nobody', 'test') === '' && fb_share_access('nopass', 'test')
 ok(fb_share_access('fbtest', 'fbtest') === 'rw' && fb_share_access('fbtest2', 'fbtest') === '', 'own share read/write; others denied (invalid users)');
 ok(fb_share_access('fbtest2', 'Public') === 'rw', 'Public (guest ok, writable): read/write');
 ok(fb_smb_list('"@users","fbtest2", fbtest +grp') === array('@users', 'fbtest2', 'fbtest', '+grp'), 'list parsing');
+fb_save_app_config(array('others' => 'shares'));              // the tests up to "Linux rights" expect shares only
 $l = fb_locations('fbtest2');
 ok(array_keys($l) === array('s:Public', 's:test'), 'fbtest2 sees Public and test only');
 ok(array_keys(fb_locations('yonevelt')) === array('r:', 'v:HD_a2', 's:fbtest', 's:Public', 's:test') && fb_locations('yonevelt')['v:HD_a2']['label'] === 'Volume_1', 'administrator: Root, Volume_1 and every share');
@@ -278,7 +284,7 @@ ok(fb_act_as('yonevelt', 'fbtest', $e) === 'fbtest' && fb_act_as('yonevelt', '',
 ok(fb_act_as('fbtest', 'yonevelt', $e) === '' && strpos($e, 'Only administrators') === 0, 'users cannot');
 ok(fb_act_as('yonevelt', 'root', $e) === '' && fb_act_as('yonevelt', 'nobody', $e) === '' && fb_act_as('yonevelt', 'ghost', $e) === '', 'not as root, system accounts or unknown users');
 ok(fb_sign_in_users() === array('admin', 'fbtest', 'fbtest2', 'nopass', 'yonevelt'), 'user list, without system accounts (messagebus): ' . implode(',', fb_sign_in_users()));
-ok(fb_user_level('fbtest') === array('admin' => false, 'rw' => 2, 'ro' => 1) && fb_user_level('yonevelt')['admin'], 'levels: fbtest 2 read/write, 1 read only; yonevelt administrator');
+ok(fb_user_level('fbtest') === array('admin' => false, 'rw' => 2, 'ro' => 1, 'fs' => 0) && fb_user_level('yonevelt')['admin'], 'levels: fbtest 2 read/write, 1 read only; yonevelt administrator');
 ok(fb_owner_choices()[0] === 'root' && in_array('fbtest2', fb_owner_choices(), true), 'owners an administrator can choose');
 
 echo "Root (the whole system)
@@ -411,6 +417,137 @@ ok(strpos($wg('yonevelt', array('url' => "$W/hello.txt", 'name' => 'x', 'loc' =>
 ok(strpos($wg('fbtest', array('url' => "$W/hello.txt", 'name' => 'o.txt', 'owner' => 'fbtest2')), 'Only administrators') !== false, 'users cannot choose the owner');
 if ($root) ok($wg('yonevelt', array('url' => "$W/hello.txt", 'name' => 'o.txt', 'owner' => 'fbtest2')) === 'done' && fileowner("$V/Public/own/o.txt") === 1008, 'administrator: for fbtest2');
 ok(!array_filter(fb_jobs('fbtest'), function ($j) { return isset($j['url']) || isset($j['args']); }), 'the jobs list does not show the address (a login could be in it)');
+$r = fb_wget_start('fbtest', array('loc' => 's:Public', 'path' => 'own', 'url' => "$W/hello.txt", 'name' => 'ca.txt'), $e);
+$j = fb_read_json(fb_job_file($r['id']));
+ok(in_array('--ca-certificate=' . dirname(getenv('APP') . '/web') . '/cacert.pem', $j['args'], true) && is_file(getenv('APP') . '/cacert.pem'), 'GNU Wget checks certificates with the app\'s own list (cacert.pem)');
+ok(strpos(fb_wget_why("Location: https://x/a404b [following]\nERROR: cannot verify hf.co's certificate, issued by 'CN=Amazon': Unable to locally verify the issuer's authority.", 'x'), 'certificate of hf.co') !== false
+    && fb_wget_why("HTTP request sent, awaiting response... 404 Not Found\n2026-12-03 ERROR 404: Not Found.", 'x') === 'Not found on the site.'
+    && strpos(fb_wget_why("wget: server returned error: HTTP/1.1 403 Forbidden", 'x'), 'refused') !== false, 'wget\'s errors told as they are (a 404 in an address is not "not found")');
+
+echo "Linux rights: users outside their shares\n";
+ok(fb_app_config()['others'] === 'shares' && !isset(fb_locations('fbtest2')['v:HD_a2']), 'only shares: no volume for users');
+fb_save_app_config(array('others' => 'volumes'));
+ok(array_keys(fb_locations('fbtest2')) === array('v:HD_a2', 's:Public', 's:test') && fb_user_level('fbtest2')['fs'] === 1, 'volumes: users also get the volume');
+if ($root) {
+    @mkdir("$V/priv7", 0700); chmod("$V/priv7", 0700); file_put_contents("$V/priv7/s.txt", 'secret');
+    @mkdir("$V/own2", 0755); chmod("$V/own2", 0755); chown("$V/own2", 1008); chgrp("$V/own2", 2003);
+    file_put_contents("$V/own2/mine.txt", 'only fbtest2'); chmod("$V/own2/mine.txt", 0600); chown("$V/own2/mine.txt", 1008);
+    file_put_contents("$V/own2/open.txt", 'for the group'); chmod("$V/own2/open.txt", 0640); chown("$V/own2/open.txt", 1008); chgrp("$V/own2/open.txt", 2003);
+    @mkdir("$V/sticky", 01777); chmod("$V/sticky", 01777);
+    file_put_contents("$V/sticky/theirs.txt", 'x'); chown("$V/sticky/theirs.txt", 1008); chmod("$V/sticky/theirs.txt", 0666);
+    $names = function ($u, $p) { $e = ''; $r = fb_list($u, 'v:HD_a2', $p, $e); return $r === null ? 'refused: ' . $e : implode(',', array_column($r['items'], 'n')); };
+    ok(strpos($names('fbtest2', ''), 'own2') !== false, 'the volume\'s folders listed');
+    $r = $names('fbtest2', 'priv7');
+    ok(strpos($r, 'refused: Linux does not let fbtest2') === 0 && strpos($r, 'drwx------ root') !== false, 'a folder Linux keeps from the user: refused, with the reason: ' . $r);
+    $srt = function ($t) { $a = explode(',', $t); sort($a); return implode(',', $a); };
+    ok($srt($names('fbtest2', 'own2')) === 'mine.txt,open.txt' && $srt($names('fbtest', 'own2')) === 'mine.txt,open.txt', 'the owner and the group may look inside: ' . $names('fbtest2', 'own2') . ' / ' . $names('fbtest', 'own2'));
+    ok(fb_mkdir('fbtest2', 'v:HD_a2', 'own2', 'new', $e) && !fb_mkdir('fbtest', 'v:HD_a2', 'own2', 'new2', $e) && strpos($e, 'nothing may be added') !== false, 'only the owner may add (drwxr-xr-x): ' . $e);
+    ok(fb_read_text('fbtest', 'v:HD_a2', 'own2', 'open.txt', 1 << 20, $e)['text'] === 'for the group' && fb_read_text('fbtest', 'v:HD_a2', 'own2', 'mine.txt', 1 << 20, $e) === null && strpos($e, 'may not be read') !== false, 'read by the group rights; a private file refused: ' . $e);
+    ok(fb_read_text('fbtest2', 'v:HD_a2', 'own2', 'mine.txt', 1 << 20, $e)['writable'] && !fb_read_text('fbtest', 'v:HD_a2', 'own2', 'open.txt', 1 << 20, $e)['writable'], 'editable only with write rights');
+    ok(!fb_rename('fbtest', 'v:HD_a2', 'sticky', 'theirs.txt', 'mine.txt', $e) && strpos($e, 'sticky') !== false && fb_rename('fbtest2', 'v:HD_a2', 'sticky', 'theirs.txt', 'theirs2.txt', $e), 'a sticky folder: only their own things: ' . $e);
+    $r = fb_job_start('fbtest', array('op' => 'copy', 'loc' => 'v:HD_a2', 'path' => '', 'names' => array('own2'), 'dest_loc' => 's:Public', 'dest_path' => 'own'), $e);
+    $j = $r ? fb_read_json(fb_job_file($r['id'])) : array('state' => $e, 'errors' => array());
+    ok($j['state'] === 'failed' && preg_grep('/mine\.txt: Linux does not let fbtest read it/', $j['errors']) && is_file("$V/Public/own/own2/open.txt") && !file_exists("$V/Public/own/own2/mine.txt"), 'a copy leaves out what the user may not read, and says so: ' . json_encode($j['errors']));
+    ok(fb_job_start('fbtest', array('op' => 'delete', 'loc' => 'v:HD_a2', 'path' => '', 'names' => array('own2')), $e) === null && strpos($e, 'Linux does not let') === 0, 'nothing removed from a folder the user may not change: ' . $e);
+    @mkdir("$V/fbtest", 0777); chmod("$V/fbtest", 0777); file_put_contents("$V/fbtest/only-fbtest.txt", 'x'); chmod("$V/fbtest/only-fbtest.txt", 0666);
+    @mkdir("$V/test", 0777); chmod("$V/test", 0777);
+    ok(strpos($names('fbtest2', 'fbtest'), 'refused: Not allowed: the share "fbtest" is not open to fbtest2') === 0 && $names('fbtest', 'fbtest') !== '', 'through the volume a share keeps Samba\'s rules: not open to fbtest2 (drwxrwxrwx or not)');
+    ok(!fb_mkdir('fbtest2', 'v:HD_a2', 'test', 'nope', $e) && strpos($e, 'read only for fbtest2') !== false && !is_dir("$V/test/nope"), '... and read only stays read only: ' . $e);
+    ok(fb_read_bytes('fbtest2', 'v:HD_a2', 'fbtest', 'only-fbtest.txt', 0, 1, $e) === null && !fb_job_start('fbtest2', array('op' => 'delete', 'loc' => 'v:HD_a2', 'path' => 'fbtest', 'names' => array('only-fbtest.txt')), $e), '... nor read or removed from there');
+    ok(fb_resolve_writable('fbtest', 'v:HD_a2', '', $e) === null, 'the volume\'s top: as Linux allows (root\'s, 0755): not for users to add to');
+    $t = fb_tar_size('fbtest', 'v:HD_a2', '', array('own2', 'priv7'), $e);
+    ok($t && $t['files'] === 1, 'a download as tar leaves out what the user may not read (' . json_encode($t) . ')');
+    $r = fb_search_start('fbtest', array('loc' => 'v:HD_a2', 'path' => '', 'mask' => '*.txt'), $e);
+    $found = $r ? implode(',', array_map(function ($l) { return json_decode($l, true)['n']; }, file(fb_paths()['jobs'] . '/' . $r['id'] . '.found', FILE_IGNORE_NEW_LINES))) : $e;
+    $r = fb_search_start('fbtest2', array('loc' => 'v:HD_a2', 'path' => '', 'mask' => '*.txt'), $e);
+    $found2 = $r ? implode(',', array_map(function ($l) { return json_decode($l, true)['n']; }, file(fb_paths()['jobs'] . '/' . $r['id'] . '.found', FILE_IGNORE_NEW_LINES))) : $e;
+    ok(!in_array('only-fbtest.txt', explode(',', $found2), true), 'a search does not look into a share the user may not open: ' . $found2);
+    ok(!in_array('s.txt', explode(',', $found), true) && in_array('open.txt', explode(',', $found), true), 'a search does not look where the user may not: ' . $found);
+}
+echo "unlocked Cryptomator vaults (/mnt/cryptomator)\n";
+@mkdir("$R/proc", 0755); @mkdir("$R/mnt/cryptomator/Local AI", 0777, true); @mkdir("$R/mnt/cryptomator/Theirs", 0700, true); @mkdir("$V/Public/Decrypted", 0777);
+chmod("$R/mnt/cryptomator/Local AI", 0777); chmod("$R/mnt/cryptomator/Theirs", 0700);
+file_put_contents("$R/mnt/cryptomator/Local AI/model.gguf", 'gguf');
+file_put_contents("$R/proc/mounts", "/dev/sda2 /mnt/HD/HD_a2 ext4 rw 0 0\ncryptomator:Local_AI /mnt/cryptomator/Local\\040AI fuse.cryptomator rw,nosuid,nodev,allow_other 0 0\n"
+    . "cryptomator:Theirs /mnt/cryptomator/Theirs fuse.cryptomator rw 0 0\ncryptomator:Dec /mnt/HD/HD_a2/Public/Decrypted fuse.cryptomator rw 0 0\nsshfs#x /mnt/other fuse.sshfs rw 0 0\n");
+$l = fb_locations('fbtest2');
+ok(isset($l['c:Local AI']) && $l['c:Local AI']['kind'] === 'vault' && !isset($l['c:Decrypted']), 'an unlocked vault on /mnt/cryptomator is a location (one inside a volume is reached there)');
+ok($root ? !isset($l['c:Theirs']) && isset(fb_locations('yonevelt')['c:Theirs']) : true, '... for users only if Linux lets them in (administrators: all)');
+$r = fb_list('fbtest2', 'c:Local AI', '', $e);
+ok($r && $r['items'][0]['n'] === 'model.gguf' && fb_mkdir('fbtest2', 'c:Local AI', '', 'new', $e), 'browse and change it as Linux allows: ' . $e);
+fb_save_app_config(array('others' => 'shares'));
+ok(!isset(fb_locations('fbtest2')['c:Local AI']), 'only shares: no vault locations for users');
+unlink("$R/proc/mounts");
+ok(!isset(fb_locations('yonevelt')['c:Local AI']), 'locked (not mounted): gone');
+fb_save_app_config(array('others' => 'system'));
+ok(isset(fb_locations('fbtest2')['r:']) && fb_list('fbtest2', 'r:', 'etc', $e) !== null, 'the whole system: Root too, as Linux allows');
+fb_save_app_config(array('others' => 'shares'));
+
+echo "local AI models (Hugging Face, Ollama)\n";
+$aq = function ($q) { $e = ''; $r = fb_ai_query('fbtest', $q, $e); return $r === null ? array('error' => $e) : $r; };
+$r = $aq(array('what' => 'hf_search', 'q' => 'qwen', 'filter' => 'gguf'));
+$ids = isset($r['models']) ? array_column($r['models'], 'id') : array();
+ok(in_array('acme/qwen-small', $ids, true) && in_array('acme/only-with-filter', $ids, true) && !in_array('../evil', $ids, true) && $r['models'][0]['downloads'] === 123456, 'Hugging Face: search with a filter, bad names dropped: ' . json_encode($ids));
+$r = $aq(array('what' => 'hf_files', 'id' => 'acme/tiny-gguf'));
+ok(isset($r['files']) && array_column($r['files'], 'path') === array('README.md', 'tiny-Q4.gguf', 'tiny-Q8.gguf', 'sub/config.json') && $r['files'][1]['size'] == 300000 && strlen($r['sha']) === 40, 'Hugging Face: a model\'s files with their sizes (not ../evil)');
+$r = $aq(array('what' => 'hf_files', 'id' => 'acme/gated'));
+ok(isset($r['error']) && strpos($r['error'], 'access token') !== false, 'a gated model without a token: told why');
+ok(isset($aq(array('what' => 'hf_files', 'id' => 'acme/gated', 'token' => 'hf_testtoken123'))['files']), '... with the token: its files');
+ok(isset($aq(array('what' => 'hf_files', 'id' => '../../etc'))['error']), 'Hugging Face: only owner/model names');
+$r = $aq(array('what' => 'ollama_search', 'q' => 'tiny', 'cap' => 'tools'));
+ok(isset($r['models']) && array_column($r['models'], 'id') === array('tinyllm', 'badllm', 'someone/custom-model') && $r['models'][0]['sizes'] === array('1b', '7b') && $r['models'][0]['pulls'] === '1.2M' && $r['models'][0]['desc'] === 'A tiny model for tests. & more', 'Ollama: the models of a search page: ' . json_encode($r));
+$r = $aq(array('what' => 'ollama_tags', 'id' => 'tinyllm'));
+ok(isset($r['tags']) && array_column($r['tags'], 'tag') === array('latest', '1b') && $r['tags'][0]['size'] === '4.7GB', 'Ollama: a model\'s tags (its own only): ' . json_encode($r));
+$r = $aq(array('what' => 'ollama_manifest', 'id' => 'tinyllm', 'tag' => 'latest'));
+ok(isset($r['parts']) && $r['parts'] === 3 && $r['size'] == 250000 + 23 + 20, 'Ollama: a tag\'s size from its manifest: ' . json_encode($r));
+$ai = function ($u, $q) use (&$e) {
+    $r = fb_ai_start($u, $q + array('loc' => 's:Public', 'path' => 'own'), $e);
+    if ($r === null) return 'refused: ' . $e;
+    $j = fb_read_json(fb_job_file($r['id']));
+    return $j['state'] . ($j['errors'] ? ': ' . implode(' / ', $j['errors']) : '');
+};
+$hf = function ($f) { return array('path' => $f, 'size' => $f === 'tiny-Q4.gguf' ? 300000 : ($f === 'README.md' ? 7 : 2000)); };
+$res = $ai('fbtest', array('service' => 'hf', 'id' => 'acme/tiny-gguf', 'rev' => str_repeat('ab', 20), 'sub' => 1, 'files' => array_map($hf, array('README.md', 'tiny-Q4.gguf', 'sub/config.json'))));
+ok($res === 'done' && file_get_contents("$V/Public/own/tiny-gguf/README.md") === "# tiny\n" && filesize("$V/Public/own/tiny-gguf/tiny-Q4.gguf") === 300000 && is_file("$V/Public/own/tiny-gguf/sub/config.json") && !file_exists("$V/Public/own/tiny-gguf/tiny-Q8.gguf"), 'Hugging Face: the ticked files, into a folder named after the model: ' . $res);
+ok(!glob("$V/Public/own/tiny-gguf/.*.fb-part") && !glob("$V/Public/own/tiny-gguf/sub/.*.fb-part"), '... no part files left');
+if ($root) ok(fileowner("$V/Public/own/tiny-gguf") === 1007 && fileowner("$V/Public/own/tiny-gguf/sub/config.json") === 1007, '... folders and files belong to fbtest');
+file_put_contents("$V/Public/own/tiny-gguf/.tiny-Q8.gguf.fb-part", substr(fake_bytes_t('hf:tiny-Q8.gguf', 2000), 0, 700));
+$res = $ai('fbtest', array('service' => 'hf', 'id' => 'acme/tiny-gguf', 'sub' => 1, 'files' => array($hf('tiny-Q8.gguf'), $hf('tiny-Q4.gguf'))));
+ok($res === 'done' && file_get_contents("$V/Public/own/tiny-gguf/tiny-Q8.gguf") === fake_bytes_t('hf:tiny-Q8.gguf', 2000), 'a stopped file is continued; one already there is skipped: ' . $res);
+$res = $ai('fbtest', array('service' => 'hf', 'id' => 'acme/gated', 'files' => array($hf('README.md'))));
+ok(strpos($res, 'failed') === 0 && strpos($res, 'access token') !== false && !file_exists("$V/Public/own/README.md"), 'a gated model without a token: failed, told why');
+ok($ai('fbtest', array('service' => 'hf', 'id' => 'acme/gated', 'token' => 'hf_testtoken123', 'files' => array($hf('README.md')))) === 'done' && is_file("$V/Public/own/README.md"), '... with the token: downloaded (no folder for the model when not asked)');
+ok(strpos($ai('fbtest', array('service' => 'hf', 'id' => 'acme/tiny-gguf', 'files' => array(array('path' => '../x', 'size' => 1)))), 'refused') === 0
+    && strpos($ai('fbtest', array('service' => 'hf', 'id' => 'acme/tiny-gguf', 'files' => array())), 'refused') === 0
+    && strpos($ai('fbtest', array('service' => 'hf', 'id' => 'acme/tiny-gguf', 'token' => 'bad token!', 'files' => array($hf('README.md')))), 'refused') === 0, 'bad file names, nothing ticked and a bad token refused');
+ok(strpos($ai('fbtest', array('service' => 'hf', 'id' => 'acme/tiny-gguf', 'files' => array($hf('README.md')), 'loc' => 's:test', 'path' => '')), 'refused: You can only read') === 0, 'not into a read-only share');
+$res = $ai('fbtest', array('service' => 'ollama', 'id' => 'tinyllm', 'tag' => 'latest', 'path' => 'own/ollama'));
+$blobs = glob("$V/Public/own/ollama/blobs/sha256-*");
+ok(strpos($res, 'refused') === 0, 'into a folder that is not there: refused');
+@mkdir("$V/Public/own/ollama", 0777);
+$res = $ai('fbtest', array('service' => 'ollama', 'id' => 'tinyllm', 'tag' => 'latest', 'path' => 'own/ollama'));
+$blobs = glob("$V/Public/own/ollama/blobs/sha256-*");
+$man = "$V/Public/own/ollama/manifests/registry.ollama.ai/library/tinyllm/latest";
+$okb = count($blobs) === 3;
+foreach ($blobs as $b) if (hash_file('sha256', $b) !== substr(basename($b), 7)) $okb = false;
+ok($res === 'done' && $okb && is_file($man) && json_decode(file_get_contents($man), true)['schemaVersion'] === 2, 'Ollama: the parts in blobs/sha256-..., the manifest in manifests/registry.ollama.ai/library/tinyllm/latest: ' . $res);
+$res = $ai('fbtest', array('service' => 'ollama', 'id' => 'badllm', 'tag' => 'latest', 'path' => 'own/ollama'));
+ok(strpos($res, 'failed') === 0 && strpos($res, 'damaged') !== false && !is_file("$V/Public/own/ollama/manifests/registry.ollama.ai/library/badllm/latest") && count(glob("$V/Public/own/ollama/blobs/sha256-*")) === 3, 'a damaged part: not kept (the shared ones stay), no manifest, told why: ' . $res);
+ok(!array_filter(fb_jobs('fbtest'), function ($j) { return isset($j['hdrs']) || isset($j['dl']); }) && !preg_grep('/hf_testtoken123/', array_map('file_get_contents', glob(fb_paths()['jobs'] . '/*.json'))), 'the access token is neither listed nor kept');
+
+if (getenv('FB_REAL_NET')) {
+    // the real sites, with no certificate authorities of the system (like the NAS's old list): only the app's own
+    echo "local AI models from the real Hugging Face and Ollama (FB_REAL_NET)\n";
+    putenv('FB_AI_HF'); putenv('FB_AI_OLLAMA'); putenv('FB_AI_REG');
+    $r = $aq(array('what' => 'hf_files', 'id' => 'Qwen/Qwen2.5-0.5B-Instruct-GGUF'));
+    ok(isset($r['files']) && count($r['files']) > 5, 'Hugging Face: a real model\'s files');
+    @mkdir("$V/Public/own/real", 0777);
+    $res = $ai('fbtest', array('service' => 'hf', 'id' => 'Qwen/Qwen2.5-0.5B-Instruct-GGUF', 'path' => 'own/real', 'sub' => 1, 'rev' => $r['sha'],
+        'files' => array_values(array_filter($r['files'], function ($f) { return in_array($f['path'], array('README.md', 'LICENSE'), true); }))));
+    ok($res === 'done' && strpos(file_get_contents("$V/Public/own/real/Qwen2.5-0.5B-Instruct-GGUF/README.md"), 'Qwen') !== false, 'Hugging Face: real files downloaded: ' . $res);
+    $res = $ai('fbtest', array('service' => 'ollama', 'id' => 'all-minilm', 'tag' => '22m', 'path' => 'own/real'));
+    ok($res === 'done' && is_file("$V/Public/own/real/manifests/registry.ollama.ai/library/all-minilm/22m"), 'Ollama: a real (small) model downloaded and checked: ' . $res);
+}
 
 echo "tabs and favourites in the settings\n";
 $s = fb_save_settings('fbtest', array('dual' => true, 'oneClick' => true, 'panels' => array(array('tabs' => array(array('loc' => 's:Public', 'path' => 'Docs', 'name' => 'mine', 'lock' => 'newtab'), array('loc' => 'evil', 'path' => 'x'), array('loc' => 'v:HD_a2', 'path' => '', 'lock' => 'bad')), 'tab' => 9)),
@@ -421,6 +558,7 @@ exit($fails ? 1 : 0);
 EOF
 
 export APP V R T FB_ROOT="$R" FB_NAS_PROG="$T/np" FB_JOB_SYNC=1
+export FB_AI_HF=http://127.0.0.1:8097/hf FB_AI_OLLAMA=http://127.0.0.1:8097/ollama FB_AI_REG=http://127.0.0.1:8097/reg
 # like the NAS's PHP, which is built without fnmatch(); the ctype extension may be missing too
 NASPHP="-d disable_functions=fnmatch,ctype_digit,ctype_alpha,ctype_alnum,mb_strlen,iconv"
 echo "server side (lib.php, job.php)"

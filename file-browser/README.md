@@ -6,7 +6,7 @@ that runs in the browser. It shows each user only what they are allowed to see:
 | Who | Sees | Signs in |
 |---|---|---|
 | **Administrators** (members of the `administrators` group) | the whole system (**Root**, `/`), every data volume (`Volume_1`, ...) and every share, read and write | in the dashboard: **Apps → File Browser → Configure** |
-| **Other NAS users** | only the shares they may use on the network, read only or read and write, the same as over SMB | on the app's own page, `http://<your-nas>/apps/filebrowser/`, with their NAS user name and password |
+| **Other NAS users** | the shares they may use on the network, read only or read and write, the same as over SMB - and, by default, the data volumes as far as their Linux account may go (see below) | on the app's own page, `http://<your-nas>/apps/filebrowser/`, with their NAS user name and password |
 
 The share rights are read from the NAS's Samba settings (`/etc/samba/smb.conf`), which the dashboard writes
 when you set **Full access / Read only / Deny access** for a user or group under **Shares**. So the File
@@ -14,13 +14,27 @@ Browser follows the dashboard: change a user's access there and the File Browser
 Files the NAS hides on the network (`.wdmc`, `Nas_Prog`, `lost+found`, `.DS_Store`, ...) are hidden from
 other users here as well, and nobody can leave a share by a `..` path or a link that points outside.
 
+**Outside their shares** a user sees what their own Linux account may see, as at a login of their own: every
+folder on the way must let them pass (x), a folder must let them read it to list it, a file to open or download
+it, and changes need write rights (in a sticky folder, such as `/tmp`, only on their own things). So a user with
+no share at all - or whose shares are switched off - can still reach the folders that belong to them. What Linux
+does not allow is refused with the reason, for example *Linux does not let secshare do this: "Vault" (drwx------
+root) may not be opened by secshare.* Copies, downloads as tar and Find leave out what the user may not read, and
+say so. Inside a share's folder Samba's rules for that share still hold, however it is reached: a share that is
+not open to the user stays closed, and a read-only share stays read only (the WD gives share folders
+`drwxrwxrwx`, so Linux alone would open them to everyone).
+
+An administrator chooses how far this goes in **Panel settings › Behaviour › Other users**: *only their shares*,
+*their shares and the volumes* (the default) or *their shares and the whole system*. The whole system also shows
+what every account may read there, such as the settings in `/etc` - choose it only if all users may see that.
+
 > Tested on a **My Cloud EX2 Ultra** (OS 5). Other OS 5 models should work the same way, but have not
 > been tested. Use at your own risk - WD does not support custom apps.
 
 
 ## Install
 
-1. Download `MyCloudEX2Ultra_filebrowser_1.15.bin` (the newest version) from the [Releases](../../releases) page (or `dist/`).
+1. Download `MyCloudEX2Ultra_filebrowser_1.21.bin` (the newest version) from the [Releases](../../releases) page (or `dist/`).
 2. In the NAS dashboard: **Apps → Install an app manually** → choose the `.bin` file.
 3. Click **Configure**.
 
@@ -31,8 +45,9 @@ checks the password against the NAS's own user list (`/etc/shadow`), so there is
 
 ## The panel
 
-* **Locations** on the left: volumes (administrators only) and shares. A lock marks a read-only share,
-  and a yellow note above the list says so too. With **Hidden files** on, administrators also get **Root** at
+* **Locations** on the left: volumes (for other users as far as Linux lets them, see above), unlocked
+  **Cryptomator vaults** mounted on `/mnt/cryptomator` (by the Cryptomator Vaults app; the same rule) and shares. A lock marks a read-only share,
+  and a yellow note above the list says so too. With **Hidden files** on, administrators (and other users, if allowed) also get **Root** at
   the top: the whole system from `/`. The top of the system itself (the folders directly in `/`, such as `lib`
   or `usr`) is protected even for administrators: there only View (F3), New folder (F7), Properties (Alt+Enter) and Download
   work - nothing in `/` is renamed, deleted, moved, edited, overwritten, uploaded into or has its rights changed.
@@ -174,11 +189,13 @@ Administrators can change the rights - tick Read / Write / Execute for owner, gr
 number (`0755`), plus Set user ID, Set group ID and Sticky - and the owner and group, also for everything inside
 a folder. Other users see the same information without changing it.
 
-### Download from a URL (wget)
+### Download from a URL (wget, local AI models)
 
-**Download from a URL (wget)...** in the right-click menu (also below the rows), or **Shift+click** on the
-**Download** button, downloads a file from the internet straight into the current folder - the NAS does it, so
-it carries on if you close the page. You give:
+**Download from URL** next to Find, **Download from a URL...** in the right-click menu (also below the rows), or
+**Shift+click** on the **Download** button downloads from the internet straight into the current folder - the NAS
+does it with its wget, so it carries on if you close the page. The window has two pages.
+
+**wget** - one file from any address. You give:
 
 * the **web address** (`http://`, `https://` or `ftp://`) and the name to **save as** (taken from the address;
   change it if you like), and what to do if the name exists: keep both, overwrite or skip;
@@ -194,6 +211,29 @@ A window shows the progress (percent, size, speed, time left) with **Cancel down
 running, and the line above the function keys still shows it with **Stop**. The file is downloaded to a hidden
 part file and gets its name, rights and owner when it is complete; a cancelled or failed download leaves nothing
 behind (a file being *continued* stays, so it can be continued again).
+
+**Local AI models** - choose **Hugging Face** or **Ollama**, search (empty: the most popular), and pick the model
+from the list:
+
+* **Hugging Face**: filters for the format (GGUF, safetensors, MLX, ONNX) and the order (most downloaded, most
+  liked, trending, recently updated). The model's files are listed with their sizes - sortable, ticked as you
+  like (Space ticks the file under the cursor); in a GGUF repository, which holds one model in many sizes, no
+  `.gguf` file is ticked at first, so you choose one. They are saved with their paths, into a folder named after
+  the model if you like. Gated or private models need an **access token** (`hf_...`, from your Hugging Face
+  settings, with the model's terms accepted on the site); it is used for this download only and not kept.
+* **Ollama**: filters for the kind (tools, vision, thinking, embedding) and newest first; the list shows the
+  sizes, pulls and kinds. Choose a **tag** (its size is shown). The model is saved the way Ollama keeps its
+  models - `blobs/sha256-...` and `manifests/registry.ollama.ai/library/<model>/<tag>` in the folder - so point
+  Ollama there (`OLLAMA_MODELS`) to use it. Every part is checked against its sha256 checksum before it is kept,
+  the manifest is written last (Ollama only sees complete models), and models in the same folder share parts.
+
+The NAS's own list of certificate authorities is old - Hugging Face's certificate cannot be checked with it - so
+the app brings Mozilla's list (`cacert.pem`, from the certifi package, MPL 2.0) and GNU Wget uses it for these
+downloads and for wget (unless *Do not check the server's certificate* is ticked).
+
+Each file is fetched into a hidden part file next to it; a stopped or failed download keeps it, so starting the
+same download again continues where it stopped, and files already there with the right size are skipped. The
+progress window shows which file of how many, the bytes, speed and time left.
 
 ### View and edit
 
@@ -268,7 +308,8 @@ Three pages, saved per user; the window takes the size of the page you are on:
   list also has the Windows system colours, such as Window or Menu Highlight; they follow the Windows theme, so
   they are not offered here.)
 * **Behaviour** - where to start (the last folder or a chosen location), what a double-click on a file does,
-  opening folders with one click, and **Warnings**: each warning with an ON / OFF switch - the read-only share
+  opening folders with one click, **Other users** (administrators only: what users who are not administrators may
+  browse besides their shares, for everyone) and **Warnings**: each warning with an ON / OFF switch - the read-only share
   note, the protected top of the system note, and the question before an archive download larger than 2 GB -
   and **All warnings** under them to switch them all off (or on) at once.
 
@@ -296,14 +337,16 @@ is why it only counts without an extension or for program extensions.
 ## Security
 
 * Only the user's own rights count: the app runs as root on the NAS, but checks every request against the
-  user's share rights first, resolves every path and refuses anything that leads outside the location.
+  user's share rights and their Linux rights (owner, group, others, the sticky bit) first, resolves every path
+  and refuses anything that leads outside the location.
 * The app's sign-in: the password is checked against `/etc/shadow` and is never stored. After 5 wrong tries
   the sign-in waits 30 seconds, doubling up to 15 minutes. A sign-in lasts until the browser is closed or
   12 hours without use; the cookie is HttpOnly and SameSite=Strict. Users without a password, locked users
   and system users cannot sign in.
-* Administrators use their dashboard login; the dashboard's 30-minute timeout is kept alive while you use
-  the panel. Only administrators can work as another user, change rights and owners, choose the owner of an
-  upload, or open Root.
+* Administrators use their dashboard login; the dashboard's **Web Access Timeout** is kept alive while you
+  work in the app (clicks, keys and scrolling restart the dashboard's timer, and the login's session on the NAS
+  is kept fresh). Only administrators can work as another user, change rights and owners, choose the owner of an
+  upload, or open Root (other users only if an administrator allows the whole system).
 * Every request must come from the page itself (a custom header and the same origin), so other web sites
   cannot use your sign-in.
 * Files are shown in the browser only for safe types (pictures, audio, video, PDF; text always as plain

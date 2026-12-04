@@ -5,7 +5,7 @@
 ini_set('display_errors', '0');
 require __DIR__ . '/lib.php';
 // PHP may still have older copies of these files in its cache right after an update: then drop them
-if (!defined('FB_BUILD') || FB_BUILD !== 15) {
+if (!defined('FB_BUILD') || FB_BUILD !== 21) {
     if (function_exists('opcache_invalidate')) foreach (glob(__DIR__ . '/*.php') ?: array() as $f) @opcache_invalidate($f, true);
     header('Cache-Control: no-store');
     echo '<div style="font:14px Arial;padding:20px">The File Browser was just updated. Please reload the page.</div>';
@@ -239,6 +239,9 @@ if (!$fragment) {
 #fbx-modal table.fbx-rwx { border-collapse: collapse; }
 #fbx-modal table.fbx-rwx th, #fbx-modal table.fbx-rwx td { padding: 3px 10px; text-align: center; font-weight: 400; }
 #fbx-modal table.fbx-rwx th:first-child, #fbx-modal table.fbx-rwx td:first-child { text-align: left; color: #5f6b73; padding-left: 0; }
+/* Read, Write and Execute: the same width each, so the boxes are evenly spaced */
+#fbx-modal table.fbx-rwx th:nth-last-child(-n+3), #fbx-modal table.fbx-rwx td:nth-last-child(-n+3),
+#fbx-modal #ff-rwx th:nth-last-child(-n+3), #fbx-modal #ff-rwx td:nth-last-child(-n+3) { width: 4.6em; min-width: 4.6em; padding-left: 0; padding-right: 0; text-align: center; white-space: nowrap; }
 #fbx-modal input.fbx-oct { width: 70px; font-family: Consolas, monospace; }
 #fbx-modal .fbx-switch { display: inline-flex; border: 1px solid #c9d2d8; border-radius: 3px; overflow: hidden; vertical-align: middle; }
 #fbx-modal .fbx-switch button { border: 0; background: #fff; padding: 3px 12px; cursor: pointer; }
@@ -270,13 +273,31 @@ if (!$fragment) {
 #fbx-modal .fbx-pair input, #fbx-modal .fbx-pair select, #fbx-modal .fbx-pair3 input, #fbx-modal .fbx-pair3 select { width: 100%; min-width: 0; }
 /* Find › Properties › Rights: "Rights" in the label column, on the line of Read / Write / Execute; the boxes under the fields */
 #fbx-modal .fbx-rrow { grid-column: 1 / -1; }
-#fbx-modal #ff-rwx th:first-child { width: 150px; padding: 3px 0; }
-#fbx-modal #ff-rwx td:first-child { padding-left: 16px; }
+#fbx-modal #ff-rwx { width: 100%; }
+#fbx-modal #ff-rwx th, #fbx-modal #ff-rwx td { padding: 3px 0 3px 18px; }
+#fbx-modal #ff-rwx th:first-child, #fbx-modal #ff-rwx td:first-child { width: 150px; padding: 3px 0; }
+#fbx-modal #ff-rwx td:nth-child(2) { padding-left: 0; text-align: left; color: #5f6b73; }
 #fbx-modal #ff-rwx + .fbx-hint { padding-left: 150px; }
 /* the Properties frame as tall as the three frames beside it */
 #fbx-modal .fbx-fcol > .fbx-box:only-child { flex: 1; }
 /* a tick box with its text is clickable only as wide as it is, not across the window */
 #fbx-modal label:has(> input[type=checkbox]), #fbx-modal label:has(> input[type=radio]) { width: fit-content; max-width: 100%; align-self: flex-start; justify-self: start; }
+#fbx-modal [hidden] { display: none !important; }
+/* Download from a URL › Local AI models */
+#fbx-modal .fbx-radios { display: flex; gap: 22px; align-items: center; }
+#fbx-modal .fbx-radios label { display: inline-flex; gap: 6px; align-items: center; }
+#fbx-modal .fbx-aifiles { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+#fbx-modal .fbx-alist { height: 260px; }
+#fbx-modal .fbx-arow { display: grid; grid-template-columns: 34px minmax(0, 1fr) 110px; align-items: center; min-height: 26px; padding-right: 8px; border-bottom: 1px solid #eef1f3; cursor: default; }
+#fbx-modal .fbx-arow > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#fbx-modal .fbx-arow .fbx-tk { display: flex; justify-content: center; }
+#fbx-modal .fbx-arow .fbx-r { text-align: right; justify-self: end; }
+#fbx-modal .fbx-arow.fbx-tick { background: #e3f1fb; }
+#fbx-modal .fbx-arow.fbx-cur { box-shadow: inset 0 1px 0 #0067a6, inset 0 -1px 0 #0067a6; }
+#fbx-modal .fbx-ahead { position: sticky; top: 0; z-index: 1; background: #eef2f4; border-bottom: 1px solid #c9d2d8; font-weight: 600; }
+#fbx-modal .fbx-ahead button { border: 0; background: none; height: 26px; padding: 0 8px; font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+#fbx-modal .fbx-ahead button.fbx-tk { justify-content: center; padding: 0; }
+#fbx-modal .fbx-lnk { border: 0; background: none; padding: 0 2px; color: #0067a6; text-decoration: underline; cursor: pointer; font: inherit; }
 /* the folder chooser */
 #fbx-modal .fbx-fpath { padding: 4px 2px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #fbx-modal .fbx-flist { height: 300px; overflow-y: scroll; border: 1px solid #dde3e7; border-radius: 3px; outline: none; }
@@ -393,6 +414,7 @@ if (!$fragment) {
         <div class="fbx-main">
             <div class="fbx-gbar">
                 <button type="button" class="fbx-tbtn" id="fbx-find" title="Find files (Alt+F7)"></button>
+                <button type="button" class="fbx-tbtn" id="fbx-wgetb" title="Download from a URL (wget) or a local AI model (Hugging Face, Ollama) into the folder (Shift+click on Download)"></button>
                 <span style="flex:1"></span>
                 <div class="fbx-seg" role="group" aria-label="Panels" id="fbx-pmode"><button type="button" data-pm="single" aria-pressed="true">Single</button><button type="button" data-pm="dual" aria-pressed="false">Dual</button></div>
                 <button type="button" class="fbx-tbtn" id="fbx-hidden" aria-pressed="false">Hidden files</button>
@@ -439,6 +461,7 @@ var FBX = (function () {
         refresh: '<path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/>',
         gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
         vol: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18"/>',
+        vault: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="12" cy="12" r="3.5"/><path d="M12 8.5v-1M12 16.5v-1M15.5 12h1M7.5 12h1M6 20v1.5M18 20v1.5"/>',
         share: '<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
         lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
         upload: '<path d="M12 16V4M6 10l6-6 6 6M4 20h16"/>', download: '<path d="M12 4v12M6 10l6 6 6-6M4 20h16"/>',
@@ -508,17 +531,27 @@ var FBX = (function () {
     }
 
     // --- server ---------------------------------------------------------------------------------------
+    // The dashboard logs out after its "Web Access Timeout" unless it sees activity. Working in this app is
+    // activity: the dashboard's timer is restarted (at most every 15 s), and when the app has not asked the NAS
+    // anything for a minute, a short request keeps the login's session fresh on the NAS too.
+    var KEEP = { touch: 0, ask: 0 };
     function touch() {
         var now = Date.now();
-        if (now - S.lastTouch < 15000) return;
-        S.lastTouch = now;
-        try { if (typeof restart_web_timeout === 'function' && !window.disable_click_event) restart_web_timeout(); } catch (e) {}
+        if (now - KEEP.touch < 15000) return;
+        KEEP.touch = now;
+        // not while the dashboard holds its timer on purpose (stop_web_timeout(true), e.g. during a firmware update)
+        try { if (typeof window.restart_web_timeout === 'function' && !window.disable_click_event) window.restart_web_timeout(); } catch (e) {}
+    }
+    function activity() {
+        touch();
+        if (S.me && S.me.how === 'dashboard' && Date.now() - KEEP.ask > 60000) api('keepalive');
     }
     function api(action, data) {
         data = data || {};
         data.action = action;
         if (S.as) data.as = S.as;
         touch();
+        KEEP.ask = Date.now();
         return fetch(BASE + 'api.php', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-FileBrowser': '1' }, body: JSON.stringify(data) })
             .then(function (r) {
                 return r.text().then(function (t) {
@@ -604,15 +637,18 @@ var FBX = (function () {
     }
     function drawLocs() {
         var aloc = st(S.act).loc;
-        $('fbx-locs-h').textContent = S.me.admin ? 'NAS' : 'Your shares';
+        var fs = S.locs.some(function (l) { return l.kind !== 'share'; });
+        $('fbx-locs-h').textContent = S.me.admin || fs ? 'NAS' : 'Your shares';
         var h = '';
         S.locs.forEach(function (l) {
             if (l.kind === 'root' && !S.set.hidden && !(aloc && aloc.id === l.id)) return;
-            var sub = l.kind === 'root' ? '/ · the whole system' : l.kind === 'volume' ? 'whole volume' : (l.access === 'ro' ? 'share · read only' : 'share');
-            h += '<button type="button" class="fbx-loc' + (aloc && aloc.id === l.id ? ' fbx-on' : '') + '" data-id="' + esc(l.id) + '">' + (l.kind === 'root' ? svg('root', 16, '#5f6b73') : l.kind === 'volume' ? svg('vol', 16, '#5f6b73') : FOLDER) +
+            var sub = l.kind === 'root' ? '/ · the whole system' + (S.me.admin ? '' : ', as Linux allows') : l.kind === 'volume' ? (S.me.admin ? 'whole volume' : 'volume · as Linux allows') :
+                l.kind === 'vault' ? 'unlocked vault' + (S.me.admin ? '' : ' · as Linux allows') : (l.access === 'ro' ? 'share · read only' : 'share');
+            h += '<button type="button" class="fbx-loc' + (aloc && aloc.id === l.id ? ' fbx-on' : '') + '" data-id="' + esc(l.id) + '">' + (l.kind === 'root' ? svg('root', 16, '#5f6b73') : l.kind === 'volume' ? svg('vol', 16, '#5f6b73') : l.kind === 'vault' ? svg('vault', 16, '#5f6b73') : FOLDER) +
                 '<span>' + esc(l.label) + '<small>' + sub + '</small></span>' + (l.access === 'ro' ? svg('lock', 13, '#5f6b73') : '') + '</button>';
         });
-        $('fbx-locs').innerHTML = h || '<div class="fbx-empty">You have no shares on this NAS.</div>';
+        $('fbx-locs').innerHTML = h || '<div class="fbx-empty">' + (S.as ? esc(S.as) + ' has' : 'You have') + ' no shares on this NAS' +
+            (S.me.realAdmin && S.me.others === 'shares' ? ' (other users may only use their shares: Panel settings › Behaviour)' : '') + '.</div>';
         var favs = (S.set.favs || []).filter(function (f) { return locById(f.loc); });
         $('fbx-favs').innerHTML = favs.length ? '<h3 class="fbx-favh">Favourites</h3>' + favs.map(function (f, i) {
             var name = f.path ? f.path.split('/').pop() : locById(f.loc).label;
@@ -961,7 +997,7 @@ var FBX = (function () {
         ['cut', 'Cut', 'cut', 'Ctrl+X'], ['copyc', 'Copy', 'copy', 'Ctrl+C'], ['paste', 'Paste', 'paste', 'Ctrl+V'], '-',
         ['copy', 'Copy to...', 'copyto', 'F5'], ['move', 'Move to...', 'moveto', 'F6'], '-',
         ['delete', 'Delete', 'trash', 'F8'], ['rename', 'Rename', 'rename', 'F2'], '-',
-        ['download', 'Download', 'download', 'Ctrl+D'], ['wget', 'Download from a URL (wget)...', 'globe', 'Shift+Download'], ['cpath', 'Copy full path', 'pathc', 'Ctrl+Shift+C'], '-',
+        ['download', 'Download', 'download', 'Ctrl+D'], ['wget', 'Download from a URL...', 'globe', 'Shift+Download'], ['cpath', 'Copy full path', 'pathc', 'Ctrl+Shift+C'], '-',
         ['info', 'Properties', 'info', 'Alt+Enter']];
     // the file menu: only what can run here
     function ctxMenu(x, y, noItem) {
@@ -1269,11 +1305,17 @@ var FBX = (function () {
         };
         var onKey = function (e) {
             if (!top()) return;                                         // a window over this one has the keys
+            var asked = false;
+            if (e.key === 'Enter' && o.onKey) {                         // the window may use Enter itself (a search box)
+                asked = true;
+                o.onKey(e);
+                if (e.defaultPrevented) { e.stopPropagation(); return; }
+            }
             if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (!o.beforeClose || o.beforeClose()) close(null); }
             else if (e.key === 'Enter' && o.enter !== false && e.target.tagName !== 'TEXTAREA' && e.target.tagName !== 'BUTTON') {
                 var pri = (o.buttons || []).findIndex(function (b) { return b.cls && b.cls.indexOf('fbx-pri') >= 0 || b.cls === 'fbx-danger'; });
                 if (pri >= 0) { e.preventDefault(); m.querySelector('[data-b="' + pri + '"]').click(); }
-            } else if (o.onKey) o.onKey(e);
+            } else if (o.onKey && !asked) o.onKey(e);
             e.stopPropagation();
         };
         document.addEventListener('keydown', onKey, true);
@@ -1657,18 +1699,17 @@ var FBX = (function () {
         try { var x = new URL(u); n = decodeURIComponent(x.pathname.split('/').pop() || '') || (x.hostname ? 'index.html' : ''); } catch (e) {}
         return n.replace(/[\/\x00-\x1f]/g, '_').replace(/^\.+$/, '').slice(0, 200);
     }
-    function wgetDlg() {
+    function wgetDlg(page) {
         var w = S.me.wget, loc = S.loc.id, path = S.path, f = S.lastWget || { nocert: false, agent: false, cont: false, timeout: '', tries: '', rate: '', policy: 'rename' };
         if (!w) return alertBox('Download from a URL', 'This NAS has no wget.');
         var named = false;
         var chk = function (id, on, label, hint, off) { return '<label' + (off ? ' style="color:#9aa5ac" title="Not in ' + esc(w.name) + '"' : '') + '><input type="checkbox" id="' + id + '"' + (on && !off ? ' checked' : '') + (off ? ' disabled' : '') + '> ' + label + (hint ? ' <span class="fbx-hint">' + hint + '</span>' : '') + '</label>'; };
         var pol = function (v, l) { return '<option value="' + v + '"' + (f.policy === v ? ' selected' : '') + '>' + l + '</option>'; };
-        modal({ title: 'Download from a URL (wget)', size: 'mid',
-            body: '<label class="fbx-field"><span>Web address</span><input type="text" id="fbx-w-url" placeholder="https://..." spellcheck="false" autocomplete="off" autofocus></label>' +
+        var opt = function (v, l) { return '<option value="' + esc(v) + '">' + esc(l) + '</option>'; };
+        var pWget = '<div data-fp="wget" class="fbx-fpage">' +
+                '<label class="fbx-field"><span>Web address</span><input type="text" id="fbx-w-url" placeholder="https://..." spellcheck="false" autocomplete="off" autofocus></label>' +
                 '<label class="fbx-field"><span>Save as</span><input type="text" id="fbx-w-name" spellcheck="false" autocomplete="off"></label>' +
-                '<div class="fbx-field"><span>Into</span><div>' + esc(placeLabel(loc, path)) + '</div></div>' +
                 '<label class="fbx-field"><span>If the name exists</span><select id="fbx-w-pol" style="justify-self:start">' + pol('rename', 'Keep both (rename the new one)') + pol('overwrite', 'Overwrite') + pol('skip', 'Skip') + '</select></label>' +
-                ownerField('copy').replace('Owner of the copies', 'Owner of the file') +
                 '<div class="fbx-sec">Options</div>' +
                 chk('fbx-w-cont', f.cont, 'Continue a partly downloaded file', '(-c: when the name exists, add the rest to it)') +
                 chk('fbx-w-nocert', f.nocert, 'Do not check the server\'s certificate', '(--no-check-certificate)') +
@@ -1681,33 +1722,209 @@ var FBX = (function () {
                 '<span>Retries</span><div><input type="number" id="fbx-w-tries" min="0" max="100" value="' + esc(f.tries) + '" style="width:6em"' + (w.gnu ? '' : ' disabled') + '> <span class="fbx-hint">(-t)' + (w.gnu ? '' : ' not in ' + esc(w.name)) + '</span></div>' +
                 '<span>Speed limit</span><div><input type="text" id="fbx-w-rate" value="' + esc(f.rate) + '" placeholder="like 500k or 2m" style="width:11em"' + (w.gnu ? '' : ' disabled') + '> <span class="fbx-hint">(--limit-rate)' + (w.gnu ? '' : ' not in ' + esc(w.name)) + '</span></div>' +
                 '</div>' +
-                '<div class="fbx-hint">The NAS downloads it with ' + esc(w.name) + ', so it carries on if you close this page. A login is sent as part of the address.</div>' +
+                '<div class="fbx-hint">A login is sent as part of the address.</div></div>';
+        var a = S.lastAi || { svc: 'hf', q: '', filter: 'gguf', sort: 'downloads', cap: '', osort: '', sub: true };
+        var pAi = '<div data-fp="ai" class="fbx-fpage fbx-off">' +
+                '<div class="fbx-field"><span>From</span><div class="fbx-radios" id="ai-svc">' +
+                    '<label><input type="radio" name="ai-svc" value="hf"' + (a.svc === 'hf' ? ' checked' : '') + '> Hugging Face</label>' +
+                    '<label><input type="radio" name="ai-svc" value="ollama"' + (a.svc === 'ollama' ? ' checked' : '') + '> Ollama</label></div>' +
+                '<span>Search</span><div class="fbx-row2"><input type="text" id="ai-q" value="' + esc(a.q) + '" placeholder="a model\'s name, like qwen or llama (empty: the most popular)" spellcheck="false" style="flex:1">' +
+                    '<select id="ai-filter" data-for="hf">' + opt('', 'any format') + opt('gguf', 'GGUF') + opt('safetensors', 'safetensors') + opt('mlx', 'MLX') + opt('onnx', 'ONNX') + '</select>' +
+                    '<select id="ai-sort" data-for="hf">' + opt('downloads', 'most downloaded') + opt('likes', 'most liked') + opt('trendingScore', 'trending') + opt('lastModified', 'recently updated') + '</select>' +
+                    '<select id="ai-cap" data-for="ollama">' + opt('', 'any kind') + opt('tools', 'tools') + opt('vision', 'vision') + opt('thinking', 'thinking') + opt('embedding', 'embedding') + '</select>' +
+                    '<select id="ai-osort" data-for="ollama">' + opt('', 'popular') + opt('newest', 'newest') + '</select>' +
+                    '<button type="button" class="fbx-btn" id="ai-go">Search</button></div>' +
+                '<span>Model</span><select id="ai-model"><option value="">(search first)</option></select>' +
+                '<span data-for="hf">Access token</span><input data-for="hf" type="password" id="ai-token" placeholder="only for gated or private models (hf_...); not saved" autocomplete="new-password" data-lpignore="true" spellcheck="false">' +
+                '<span data-for="ollama">Tag</span><div data-for="ollama" class="fbx-row2"><select id="ai-tag" style="flex:1"></select><span id="ai-msize" class="fbx-hint"></span></div>' +
+                '</div>' +
+                '<div data-for="hf" class="fbx-aifiles"><div class="fbx-row2" style="justify-content:space-between"><b>Files</b><span class="fbx-hint" id="ai-sel"></span></div>' +
+                    '<div class="fbx-flist fbx-alist" id="ai-files" tabindex="0" role="grid"></div>' +
+                    '<label><input type="checkbox" id="ai-sub"' + (a.sub ? ' checked' : '') + '> Into a folder named after the model</label></div>' +
+                '<div data-for="ollama" class="fbx-hint">Saved the way Ollama keeps its models: <b>blobs</b> and <b>manifests</b> in the folder below. ' +
+                    'Point Ollama there (OLLAMA_MODELS) to use them; models already there share their parts.</div>' +
+                '</div>';
+        var d = modal({ title: 'Download from a URL', size: 'find',
+            body: '<div class="fbx-ftabs" role="tablist"><button type="button" data-ft="wget" aria-pressed="true">wget</button><button type="button" data-ft="ai" aria-pressed="false">Local AI models</button></div>' +
+                '<div class="fbx-fpages">' + pWget + pAi + '</div>' +
+                '<div class="fbx-field"><span>Into</span><div>' + esc(placeLabel(loc, path)) + '</div></div>' +
+                ownerField('copy').replace('Owner of the copies', 'Owner of the files') +
+                '<div class="fbx-hint">The NAS downloads with ' + esc(w.name) + ', so it carries on if you close this page.</div>' +
                 '<div class="fbx-err" id="fbx-w-err"></div>',
-            buttons: [{ label: 'Cancel', value: null }, { label: 'Start', cls: 'fbx-pri', action: function (m) {
-                var q = function (id) { return m.querySelector('#' + id); }, err = q('fbx-w-err');
-                var url = q('fbx-w-url').value.trim(), name = q('fbx-w-name').value.trim();
-                if (!/^(https?|ftp):\/\/\S+$/i.test(url)) { err.textContent = 'Give a web address that starts with http://, https:// or ftp://.'; return false; }
-                var ne = nameCheck(name);
-                if (ne) { err.textContent = ne; return false; }
-                f = { nocert: q('fbx-w-nocert').checked, agent: q('fbx-w-agent').checked, cont: q('fbx-w-cont').checked, timeout: q('fbx-w-to').value, tries: q('fbx-w-tries').value,
-                    rate: q('fbx-w-rate').value.trim(), policy: q('fbx-w-pol').value };
-                S.lastWget = f;
-                var req = { loc: loc, path: path, url: url, name: name, policy: f.policy, cont: f.cont, nocert: f.nocert, agent: f.agent, login: q('fbx-w-login').value,
-                    password: q('fbx-w-pass').value, header: q('fbx-w-hdr').value.trim(), timeout: f.timeout, tries: f.tries, rate: f.rate, owner: ownerValue(m) };
-                err.textContent = 'Starting...';
-                api('wget', req).then(function (r) {
-                    if (!r.ok) { err.textContent = r.error; return; }
-                    S.wgetDlgClose();
-                    wgetProgress(r.id, name);
-                });
-                return false;
-            } }],
-            init: function (m) {
-                var u = m.querySelector('#fbx-w-url'), nm = m.querySelector('#fbx-w-name');
-                u.addEventListener('input', function () { if (!named) nm.value = urlName(u.value.trim()); });
-                nm.addEventListener('input', function () { named = nm.value !== ''; });
+            buttons: [{ label: 'Cancel', value: null }, { label: 'Start', cls: 'fbx-pri', action: function (m) { return onPage() === 'ai' ? startAi(m) : startWget(m); } }],
+            onClick: function (e) {
+                var t = e.target.closest('[data-ft]');
+                if (t) showPage(t.getAttribute('data-ft'));
+                if (e.target.id === 'ai-go') search();
+                var h = e.target.closest('[data-asort]');
+                if (h) { var k = h.getAttribute('data-asort'); ai.sort = ai.sort.k === k ? { k: k, d: -ai.sort.d } : { k: k, d: k === 'size' ? -1 : 1 }; sortFiles(); drawFiles(); }
+                var r = e.target.closest('[data-ai]');
+                if (r) {
+                    ai.cur = +r.getAttribute('data-ai');
+                    if (e.target.closest('.fbx-tk') || e.target.type === 'checkbox') ai.files[ai.cur].on = !ai.files[ai.cur].on;
+                    drawFiles();
+                    d.el.querySelector('#ai-files').focus();
+                }
+                if (e.target.id === 'ai-all' || e.target.id === 'ai-none') { ai.files.forEach(function (x) { x.on = e.target.id === 'ai-all'; }); drawFiles(); }
+            },
+            onKey: function (e) {
+                if (e.target.id === 'ai-q' && e.key === 'Enter') { e.preventDefault(); search(); return; }
+                if (e.target.id !== 'ai-files' || !ai.files.length) return;
+                var n = ai.files.length;
+                if (e.key === 'ArrowDown') ai.cur = Math.min(n - 1, ai.cur + 1);
+                else if (e.key === 'ArrowUp') ai.cur = Math.max(0, ai.cur - 1);
+                else if (e.key === ' ' || e.key === 'Insert') { if (ai.cur < 0) ai.cur = 0; ai.files[ai.cur].on = !ai.files[ai.cur].on; if (e.key === 'Insert') ai.cur = Math.min(n - 1, ai.cur + 1); }
+                else return;
+                e.preventDefault();
+                drawFiles();
             } });
-        S.wgetDlgClose = function () { var c = modalStack[modalStack.length - 1]; if (c) c(1); };
+        var m = d.el, q = function (id) { return m.querySelector('#' + id); }, err = q('fbx-w-err');
+        var ai = { files: [], cur: -1, sort: { k: '', d: 1 }, models: [], searched: false };
+        q('ai-filter').value = a.filter; q('ai-sort').value = a.sort; q('ai-cap').value = a.cap; q('ai-osort').value = a.osort;
+        var u = q('fbx-w-url'), nm = q('fbx-w-name');
+        u.addEventListener('input', function () { if (!named) nm.value = urlName(u.value.trim()); });
+        nm.addEventListener('input', function () { named = nm.value !== ''; });
+        function onPage() { return m.querySelector('[data-ft=ai]').getAttribute('aria-pressed') === 'true' ? 'ai' : 'wget'; }
+        function showPage(k) {
+            m.querySelectorAll('[data-ft]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-ft') === k)); });
+            m.querySelectorAll('[data-fp]').forEach(function (p) { p.classList.toggle('fbx-off', p.getAttribute('data-fp') !== k); });
+            err.textContent = '';
+            if (k === 'ai') { if (!ai.searched) search(); q('ai-q').focus(); } else u.focus();
+        }
+        function svc() { return m.querySelector('input[name=ai-svc]:checked').value; }
+        function svcState() {
+            var s = svc();
+            m.querySelectorAll('[data-for]').forEach(function (x) { x.hidden = x.getAttribute('data-for') !== s; });
+        }
+        m.querySelectorAll('input[name=ai-svc]').forEach(function (r) { r.addEventListener('change', function () { svcState(); ai.models = []; ai.files = []; drawFiles(); search(); }); });
+        q('ai-model').addEventListener('change', modelPicked);
+        q('ai-tag').addEventListener('change', tagPicked);
+        q('ai-token').addEventListener('change', function () { if (svc() === 'hf' && q('ai-model').value) modelPicked(); });
+        svcState();
+        drawFiles();
+        function count(n) { return n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n); }
+        function search() {
+            ai.searched = true;
+            var s = svc(), sel = q('ai-model');
+            err.textContent = 'Searching...';
+            sel.innerHTML = '<option value="">searching...</option>';
+            var req = s === 'hf' ? { what: 'hf_search', q: q('ai-q').value.trim(), filter: q('ai-filter').value, sort: q('ai-sort').value, token: q('ai-token').value.trim() }
+                : { what: 'ollama_search', q: q('ai-q').value.trim(), cap: q('ai-cap').value, sort: q('ai-osort').value };
+            api('ai_query', req).then(function (r) {
+                if (svc() !== s) return;
+                if (!r.ok) { err.textContent = r.error; sel.innerHTML = '<option value="">(nothing)</option>'; return; }
+                err.textContent = r.models.length ? '' : 'No model matches the search.';
+                ai.models = r.models;
+                sel.innerHTML = r.models.length ? '<option value="">(' + r.models.length + ' models - choose one)</option>' + r.models.map(function (x) {
+                    var info = s === 'hf' ? count(x.downloads) + ' downloads' + (x.task ? ' · ' + x.task : '') :
+                        [x.sizes.join(', '), x.pulls ? x.pulls + ' pulls' : '', x.caps.join(', ')].filter(Boolean).join(' · ');
+                    return '<option value="' + esc(x.id) + '" title="' + esc(x.desc || '') + '">' + esc(x.id + (info ? '  —  ' + info : '')) + '</option>';
+                }).join('') : '<option value="">(nothing)</option>';
+                ai.files = []; drawFiles();
+                q('ai-tag').innerHTML = ''; q('ai-msize').textContent = '';
+            });
+        }
+        function modelPicked() {
+            var id = q('ai-model').value, s = svc();
+            ai.files = []; drawFiles();
+            q('ai-tag').innerHTML = ''; q('ai-msize').textContent = '';
+            if (!id) return;
+            err.textContent = 'Asking ' + (s === 'hf' ? 'Hugging Face' : 'Ollama') + '...';
+            if (s === 'hf') {
+                api('ai_query', { what: 'hf_files', id: id, token: q('ai-token').value.trim() }).then(function (r) {
+                    if (q('ai-model').value !== id) return;
+                    if (!r.ok) { err.textContent = r.error; return; }
+                    err.textContent = r.gated ? 'A gated model: accept its terms on huggingface.co and give an access token.' : '';
+                    ai.rev = r.sha;
+                    var gguf = r.files.filter(function (x) { return /\.gguf$/i.test(x.path); }).length;
+                    // a GGUF repository holds one model in many sizes: none ticked, so one can be chosen
+                    ai.files = r.files.map(function (x) { return { path: x.path, size: x.size, on: gguf < 2 || !/\.gguf$/i.test(x.path) }; });
+                    ai.cur = -1;
+                    sortFiles(); drawFiles();
+                });
+            } else {
+                api('ai_query', { what: 'ollama_tags', id: id }).then(function (r) {
+                    if (q('ai-model').value !== id) return;
+                    if (!r.ok) { err.textContent = r.error; return; }
+                    err.textContent = '';
+                    var tags = r.tags.length ? r.tags : [{ tag: 'latest', size: '' }];
+                    q('ai-tag').innerHTML = tags.map(function (t) { return '<option value="' + esc(t.tag) + '"' + (t.tag === 'latest' ? ' selected' : '') + '>' + esc(t.tag + (t.size ? '  —  ' + t.size : '')) + '</option>'; }).join('');
+                    tagPicked();
+                });
+            }
+        }
+        function tagPicked() {
+            var id = q('ai-model').value, tag = q('ai-tag').value;
+            q('ai-msize').textContent = 'checking...';
+            api('ai_query', { what: 'ollama_manifest', id: id, tag: tag }).then(function (r) {
+                if (q('ai-tag').value !== tag) return;
+                q('ai-msize').textContent = r.ok ? fmtSize(r.size, false) + ' in ' + r.parts + ' parts' : r.error;
+            });
+        }
+        function sortFiles() {
+            var k = ai.sort.k, dd = ai.sort.d;
+            if (!k) return;
+            ai.files.sort(function (x, y) {
+                var a1 = k === 'size' ? x.size : k === 'on' ? (x.on ? 0 : 1) : x.path.toLowerCase(), b1 = k === 'size' ? y.size : k === 'on' ? (y.on ? 0 : 1) : y.path.toLowerCase();
+                return (a1 < b1 ? -1 : a1 > b1 ? 1 : 0) * dd;
+            });
+        }
+        function drawFiles() {
+            var box = q('ai-files'), on = ai.files.filter(function (x) { return x.on; });
+            var arrow = function (k) { return ai.sort.k === k ? (ai.sort.d > 0 ? ' ▲' : ' ▼') : ''; };
+            box.innerHTML = '<div class="fbx-arow fbx-ahead"><button type="button" class="fbx-tk" data-asort="on" title="Sort by ticked">✓' + arrow('on') + '</button>' +
+                '<button type="button" data-asort="path">Name' + arrow('path') + '</button><button type="button" data-asort="size" class="fbx-r">Size' + arrow('size') + '</button></div>' +
+                (ai.files.length ? ai.files.map(function (x, i) {
+                    return '<div class="fbx-arow' + (i === ai.cur ? ' fbx-cur' : '') + (x.on ? ' fbx-tick' : '') + '" data-ai="' + i + '"><span class="fbx-tk"><input type="checkbox" tabindex="-1"' + (x.on ? ' checked' : '') + '></span>' +
+                        '<span>' + esc(x.path) + '</span><span class="fbx-r">' + fmtSize(x.size, false) + '</span></div>';
+                }).join('') : '<div class="fbx-empty">' + (q('ai-model').value ? '' : 'Choose a model to see its files.') + '</div>');
+            var c = box.querySelector('.fbx-cur');
+            if (c) { if (c.offsetTop - 28 < box.scrollTop) box.scrollTop = c.offsetTop - 28; else if (c.offsetTop + c.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = c.offsetTop + c.offsetHeight - box.clientHeight; }
+            q('ai-sel').innerHTML = ai.files.length ? on.length + ' of ' + ai.files.length + ' ticked · ' + fmtSize(on.reduce(function (s, x) { return s + x.size; }, 0), false) +
+                ' · <button type="button" class="fbx-lnk" id="ai-all">all</button> <button type="button" class="fbx-lnk" id="ai-none">none</button>' : '';
+        }
+        function startWget() {
+            var url = u.value.trim(), name = nm.value.trim();
+            if (!/^(https?|ftp):\/\/\S+$/i.test(url)) { err.textContent = 'Give a web address that starts with http://, https:// or ftp://.'; return false; }
+            var ne = nameCheck(name);
+            if (ne) { err.textContent = ne; return false; }
+            f = { nocert: q('fbx-w-nocert').checked, agent: q('fbx-w-agent').checked, cont: q('fbx-w-cont').checked, timeout: q('fbx-w-to').value, tries: q('fbx-w-tries').value,
+                rate: q('fbx-w-rate').value.trim(), policy: q('fbx-w-pol').value };
+            S.lastWget = f;
+            var req = { loc: loc, path: path, url: url, name: name, policy: f.policy, cont: f.cont, nocert: f.nocert, agent: f.agent, login: q('fbx-w-login').value,
+                password: q('fbx-w-pass').value, header: q('fbx-w-hdr').value.trim(), timeout: f.timeout, tries: f.tries, rate: f.rate, owner: ownerValue(m) };
+            err.textContent = 'Starting...';
+            api('wget', req).then(function (r) {
+                if (!r.ok) { err.textContent = r.error; return; }
+                d.close(1);
+                wgetProgress(r.id, name);
+            });
+            return false;
+        }
+        function startAi() {
+            var s = svc(), id = q('ai-model').value;
+            if (!id) { err.textContent = 'Choose a model.'; return false; }
+            S.lastAi = { svc: s, q: q('ai-q').value.trim(), filter: q('ai-filter').value, sort: q('ai-sort').value, cap: q('ai-cap').value, osort: q('ai-osort').value, sub: q('ai-sub').checked };
+            var req = { service: s, id: id, loc: loc, path: path, owner: ownerValue(m) };
+            if (s === 'hf') {
+                var on = ai.files.filter(function (x) { return x.on; });
+                if (!on.length) { err.textContent = 'Tick the files to download.'; return false; }
+                req.files = on.map(function (x) { return { path: x.path, size: x.size }; });
+                req.sub = q('ai-sub').checked;
+                req.token = q('ai-token').value.trim();
+                req.rev = ai.rev || '';
+            } else {
+                req.tag = q('ai-tag').value || 'latest';
+            }
+            err.textContent = 'Starting...';
+            api('ai_start', req).then(function (r) {
+                if (!r.ok) { err.textContent = r.error; return; }
+                d.close(1);
+                wgetProgress(r.id, s === 'hf' ? id : id + ':' + req.tag);
+            });
+            return false;
+        }
+        if (page === 'ai') showPage('ai');
     }
     // the progress of a download, with Cancel (Hide leaves it running; the line above the keys still shows it)
     function wgetProgress(id, name) {
@@ -1730,7 +1947,8 @@ var FBX = (function () {
                 var pct = j.bytes ? Math.min(100, Math.floor(j.bytesDone * 100 / j.bytes)) : 0;
                 bar.style.width = (j.bytes ? pct : 0) + '%';
                 var left = j.speed > 0 && j.bytes ? Math.round((j.bytes - j.bytesDone) / j.speed) : -1;
-                txt.textContent = (j.bytes ? pct + '% · ' + fmtSize(j.bytesDone, false) + ' of ' + fmtSize(j.bytes, false) : fmtSize(j.bytesDone, false) + ' so far') +
+                txt.textContent = (j.files > 1 ? 'File ' + Math.min(j.files, j.filesDone + 1) + ' of ' + j.files + (j.current ? ' (' + j.current + ')' : '') + ' · ' : '') +
+                    (j.bytes ? pct + '% · ' + fmtSize(j.bytesDone, false) + ' of ' + fmtSize(j.bytes, false) : fmtSize(j.bytesDone, false) + ' so far') +
                     (j.speed > 0 ? ' · ' + fmtSize(j.speed, false) + '/s' : '') + (left >= 0 ? ' · about ' + (left >= 60 ? Math.round(left / 60) + ' min' : left + ' s') + ' left' : '');
                 if (j.state === 'done') { d.close(); flash('Downloaded: ' + (j.current || name)); refreshAll(); pollJobs(); return; }
                 if (j.state === 'failed') { d.close(); alertBox('Download from a URL', (j.errors || []).join('\n') || 'wget stopped with an error.'); refreshAll(); return; }
@@ -2127,7 +2345,7 @@ var FBX = (function () {
             (docked() ? '<div class="fbx-hint">In the dashboard pane only Name and Ext are shown, as it is narrow. The other columns show in Floating and Full screen.</div>' : '') +
             '<div class="fbx-hint">Drag the edge of a column header to change its width. <button type="button" class="fbx-btn fbx-left" id="fbx-rw" style="height:auto">Reset widths</button></div>' +
             '<div class="fbx-sec">Files</div>' +
-            '<label><input type="checkbox" id="fbx-s-hidden"' + (s.hidden ? ' checked' : '') + '> Show hidden files (names starting with a dot' + (S.me.admin ? '; and Root, the whole system' : '') + ')</label>' +
+            '<label><input type="checkbox" id="fbx-s-hidden"' + (s.hidden ? ' checked' : '') + '> Show hidden files (names starting with a dot' + (S.locs.some(function (l) { return l.kind === 'root'; }) ? '; and Root, the whole system' : '') + ')</label>' +
             '<label><input type="checkbox" id="fbx-s-ff"' + (s.foldersFirst ? ' checked' : '') + '> Folders first</label></div>';
         var box = function (title, body, id, right) { return '<div class="fbx-box"' + (id ? ' id="' + id + '"' : '') + '><div class="fbx-boxt">' + title + '</div>' + (right ? '<div class="fbx-boxr">' + right + '</div>' : '') + body + '</div>'; };
         var pStyle = '<div data-fp="style" class="fbx-fpage fbx-off">' +
@@ -2167,6 +2385,12 @@ var FBX = (function () {
             box('Warnings',
                 WARNS.map(function (w) { var on = !(s.warn && s.warn[w[0]] === false); return '<div class="fbx-wrow"><span>' + esc(w[1]) + '</span>' + sw('w-' + w[0], on) + '</div>'; }).join('') +
                 '<div class="fbx-wrow fbx-wall"><span><b>All warnings</b></span>' + sw('w-all', s.warnAll !== false) + '</div>', 'fbx-s-warns') +
+            (S.me.realAdmin ? box('Other users (not administrators)',
+                '<div class="fbx-field"><span>May browse</span><select id="fbx-s-others" style="justify-self:start">' +
+                    opt('shares', S.me.others, 'only their shares') + opt('volumes', S.me.others, 'their shares and the volumes, as Linux allows') +
+                    opt('system', S.me.others, 'their shares and the whole system, as Linux allows') + '</select></div>' +
+                '<div class="fbx-hint">Outside their shares they see what their Linux account may see: folders they may not enter or files they may not read are refused with the reason, ' +
+                    'as at a login of their own. The whole system also shows files every account may read (such as settings in /etc). For everyone, saved on the NAS.</div>', 'fbx-s-others-box') : '') +
             '</div>';
         var pages = [['cols', 'Columns'], ['style', 'Style'], ['beh', 'Behaviour']];
         var d = modal({ title: 'Panel settings', size: 'set',
@@ -2191,6 +2415,8 @@ var FBX = (function () {
                 s.warn = {};
                 WARNS.forEach(function (w) { if (!swOn(m, 'w-' + w[0])) s.warn[w[0]] = false; });
                 s.warnAll = swOn(m, 'w-all');
+                var oth = m.querySelector('#fbx-s-others');
+                if (oth && oth.value !== S.me.others) api('app_config', { others: oth.value }).then(function (r) { if (r.ok) { S.me.others = r.others; flash('Other users may now browse: ' + oth.options[oth.selectedIndex].text); if (S.as) start(true); } });
                 saveSettings(true);
                 $('fbx-hidden').setAttribute('aria-pressed', String(!!s.hidden));
                 applyTheme();
@@ -2425,8 +2651,8 @@ var FBX = (function () {
         // rights as in Properties, each box with three states: any (a dash), set (ticked), not set (empty)
         var rightsBoxes = function (pat) {
             var who = ['Owner', 'Group', 'Others'], letters = 'rwxrwxrwx';
-            return '<table class="fbx-rwx" id="ff-rwx"><tr><th>Rights</th><th>Read</th><th>Write</th><th>Execute</th></tr>' + who.map(function (w, r) {
-                return '<tr><td>' + w + '</td>' + [0, 1, 2].map(function (c) {
+            return '<table class="fbx-rwx" id="ff-rwx"><tr><th>Rights</th><th></th><th>Read</th><th>Write</th><th>Execute</th></tr>' + who.map(function (w, r) {
+                return '<tr><td></td><td>' + w + '</td>' + [0, 1, 2].map(function (c) {
                     var i = r * 3 + c, ch = (pat || '').charAt(i + 1), st = ch === letters.charAt(i) ? 'y' : ch === '-' ? 'n' : '?';
                     return '<td><input type="checkbox" data-rb="' + i + '" data-st="' + st + '"' + (st === 'y' ? ' checked' : '') + ' aria-label="' + w + ' ' + ['read', 'write', 'execute'][c] + '"></td>';
                 }).join('') + '</tr>';
@@ -3010,6 +3236,8 @@ var FBX = (function () {
         $('fbx-refresh').innerHTML = svg('refresh'); $('fbx-settings').innerHTML = svg('gear');
         $('fbx-find').innerHTML = svg('find', 15) + 'Find <span class="fbx-hint">Alt+F7</span>';
         $('fbx-find').onclick = function () { findDlg(); };
+        $('fbx-wgetb').innerHTML = svg('globe', 15) + 'Download from URL';
+        $('fbx-wgetb').onclick = function () { cmd('wget'); };
         $('fbx-refresh').onclick = function () { refreshAll(); pollJobs(); };
         $('fbx-settings').onclick = function () { settingsDlg(); };
         $('fbx-hidden').onclick = function () { S.set.hidden = !S.set.hidden; saveSettings(); drawLocs(); renderAll(); $('fbx-hidden').setAttribute('aria-pressed', String(!!S.set.hidden)); };
@@ -3056,7 +3284,11 @@ var FBX = (function () {
                 && !S.qf && document.activeElement.closest && !document.activeElement.closest('.fbx-panel')) setWindow('docked');
         });
         window.addEventListener('beforeunload', function (e) { if (S.uploads) { e.preventDefault(); e.returnValue = ''; } });
-        var inFb = function (e) { LASTIN = !!(e.target && e.target.closest && e.target.closest('#fbx, #fbx-modal, .fbx-ctx')); };
+        var inFb = function (e) {
+            LASTIN = !!(e.target && e.target.closest && e.target.closest('#fbx, #fbx-modal, .fbx-ctx'));
+            if (LASTIN || modalStack.length) activity();
+        };
+        document.addEventListener('wheel', inFb, { capture: true, passive: true });
         document.addEventListener('mousedown', inFb, true);
         document.addEventListener('keydown', inFb, true);
         // leaving the page with a save still waiting (a column dragged a moment ago): send it on the way out
@@ -3106,10 +3338,10 @@ var FBX = (function () {
     function levelText(u) {
         if (u.admin) return 'administrator · full access';
         var n = u.rw + u.ro, a = [];
-        if (!n) return 'no shares';
         if (u.rw) a.push(u.rw + ' read/write');
         if (u.ro) a.push(u.ro + ' read only');
-        return n + ' share' + (n === 1 ? '' : 's') + ': ' + a.join(', ');
+        var shares = n ? n + ' share' + (n === 1 ? '' : 's') + ': ' + a.join(', ') : 'no shares';
+        return u.fs ? shares + ' · elsewhere as Linux allows' : shares;
     }
     function drawUser() {
         var r = S.me, acting = r.user !== r.real;
@@ -3117,7 +3349,7 @@ var FBX = (function () {
         var ro = S.locs.filter(function (l) { return l.kind === 'share' && l.access !== 'rw'; }).length;
         $('fbx-user').classList.toggle('fbx-as', acting);
         $('fbx-who').innerHTML = acting ? 'working as <b>' + esc(r.user) + '</b>' : '<b>' + esc(r.user) + '</b>';
-        $('fbx-badge').textContent = levelText({ admin: r.admin, rw: rw, ro: ro });
+        $('fbx-badge').textContent = levelText({ admin: r.admin, rw: rw, ro: ro, fs: S.locs.filter(function (l) { return l.kind !== 'share'; }).length });
         $('fbx-badge').className = 'fbx-badge' + (r.admin ? ' fbx-admin' : '');
         $('fbx-userbtn').disabled = !r.realAdmin;
         $('fbx-userbtn').title = r.realAdmin ? 'Work as another NAS user, with their rights' : '';
@@ -3172,7 +3404,8 @@ var FBX = (function () {
                 setActive(0);
                 drawLocs();
                 S.list = null; S.items = []; S.view = []; S.loc = null;
-                $('fbx-grid').innerHTML = '<div class="fbx-empty" style="grid-column:1/-1">' + (S.as ? esc(S.as) + ' has no access to any share on this NAS.' : 'You have no access to any share on this NAS.') + '</div>';
+                $('fbx-grid').innerHTML = '<div class="fbx-empty" style="grid-column:1/-1">' + (S.as ? esc(S.as) + ' has' : 'You have') + ' no share on this NAS' +
+                    (S.me.others === 'shares' ? ', and other users may only use their shares (Panel settings › Behaviour).' : ', and no volume Linux lets ' + (S.as ? 'them' : 'you') + ' into.') + '</div>';
                 $('fbx-path').innerHTML = ''; $('fbx-tabs').innerHTML = ''; $('fbx-note').hidden = true; drawKeys();
                 return;
             }

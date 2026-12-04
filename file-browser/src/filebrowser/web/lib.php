@@ -12,8 +12,8 @@
 // The web server runs PHP as root, so every path is checked here: it must stay inside the location after
 // resolving links. New files and folders are given to the signed-in user, as Samba does.
 
-define('FB_VERSION', '1.15');
-define('FB_BUILD', 15);                 // the same number in api.php, dl.php and index.php: all files from one package
+define('FB_VERSION', '1.21');
+define('FB_BUILD', 21);                 // the same number in api.php, dl.php and index.php: all files from one package
 define('FB_NAME', 'File Browser');
 define('FB_PKG', 'filebrowser');
 define('FB_ADMIN_GROUP', 'administrators');
@@ -25,7 +25,7 @@ define('FB_LIST_MAX', 20000);
 
 function fb_test_env($name)
 {
-    if (PHP_SAPI !== 'cli') return false;    // test hooks: command line (tests) only
+    if (PHP_SAPI !== 'cli' && PHP_SAPI !== 'cli-server') return false;    // test hooks: the tests only (never php-fpm on the NAS)
     $v = getenv($name);
     return ($v === false || $v === '') ? false : $v;
 }
@@ -52,6 +52,8 @@ function fb_paths()
         'passwd'   => $root . '/etc/passwd',
         'group'    => $root . '/etc/group',
         'shadow'   => $root . '/etc/shadow',
+        'root'     => $root,
+        'mounts'   => $root . '/proc/mounts',
     );
     return $p;
 }
@@ -174,6 +176,24 @@ function fb_dashboard_user()
     return fb_valid_user_name($u) ? $u : '';
 }
 
+// The dashboard's login is a PHP session; its file only gets a new time when the dashboard itself asks the NAS
+// something, so while only this app is used it could look idle. Opening and closing it (no change) gives it
+// the time of now again, at most once a minute.
+function fb_dashboard_touch()
+{
+    $name = session_name();
+    if (!isset($_COOKIE[$name]) || !preg_match('/^[A-Za-z0-9,-]{1,128}$/', $_COOKIE[$name])) return;
+    if (ini_get('session.save_handler') === 'files') {
+        $dir = (string)session_save_path();
+        if (strpos($dir, ';') !== false) $dir = substr($dir, strrpos($dir, ';') + 1);
+        if ($dir === '') $dir = sys_get_temp_dir();
+        $f = rtrim($dir, '/') . '/sess_' . $_COOKIE[$name];
+        if (!is_file($f) || time() - (int)@filemtime($f) < 60) return;
+    }
+    if (session_status() === PHP_SESSION_ACTIVE) return;
+    if (@session_start()) @session_write_close();
+}
+
 function fb_session_file($token)
 {
     return fb_paths()['sessions'] . '/' . hash('sha256', $token);
@@ -240,10 +260,10 @@ function fb_sign_in_users()
 // what a user can reach: administrator, or how many shares read/write and read only
 function fb_user_level($user)
 {
-    if (fb_user_is_admin($user)) return array('admin' => true, 'rw' => 0, 'ro' => 0);
-    $rw = 0; $ro = 0;
-    foreach (fb_locations($user) as $l) { if ($l['access'] === 'rw') $rw++; else $ro++; }
-    return array('admin' => false, 'rw' => $rw, 'ro' => $ro);
+    if (fb_user_is_admin($user)) return array('admin' => true, 'rw' => 0, 'ro' => 0, 'fs' => 0);
+    $rw = 0; $ro = 0; $fs = 0;
+    foreach (fb_locations($user) as $l) { if ($l['kind'] !== 'share') $fs++; elseif ($l['access'] === 'rw') $rw++; else $ro++; }
+    return array('admin' => false, 'rw' => $rw, 'ro' => $ro, 'fs' => $fs);
 }
 
 // who an administrator may give a new file to
@@ -489,16 +509,187 @@ function fb_volumes()
     return $out;
 }
 
+// Unlocked Cryptomator vaults (Cryptomator Vaults app): mounted as fuse.cryptomator, usually on
+// /mnt/cryptomator/<vault> - outside the volumes, so they get locations of their own. Those mounted into a folder
+// of a volume (a custom mount point) are reached there.
+function fb_vault_mounts()
+{
+    $p = fb_paths();
+    $out = array();
+    $vols = fb_volumes();
+    foreach (fb_lines($p['mounts']) as $line) {
+        $f = explode(' ', $line);
+        if (count($f) < 3) continue;
+        if ($f[2] !== 'fuse.cryptomator' && strpos($f[0], 'cryptomator:') !== 0) continue;
+        $mp = preg_replace_callback('/\\\\([0-7]{3})/', function ($m) { return chr(octdec($m[1])); }, $f[1]);
+        $real = realpath($p['root'] . $mp);
+        if ($real === false || !is_dir($real)) continue;
+        foreach ($vols as $v) if (fb_inside($real, $v['path'])) continue 2;
+        $name = basename($real);
+        if (!fb_valid_name($name) || isset($out['c:' . $name])) continue;
+        $out['c:' . $name] = array('label' => $name, 'path' => $real, 'kind' => 'vault', 'access' => 'rw');
+    }
+    uksort($out, 'strcasecmp');
+    return $out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Linux rights. The app runs as root, so for everyone but administrators it checks what Linux would let that
+// user do - as Samba does inside a share, and as the user's own login would outside one: traverse (x) every
+// folder on the way, read (r) / write (w) the thing itself, and the sticky bit of /tmp-like folders.
+
+// uid and every gid of a user (main group and the groups listing them)
+function fb_unix_ids($user)
+{
+    static $c = array();
+    if (isset($c[$user])) return $c[$user];
+    $ids = fb_user_ids($user);
+    if ($ids === null) return $c[$user] = null;
+    $g = array($ids[1] => true);
+    foreach (fb_groups() as $name => $grp) if (in_array($user, $grp[1], true)) $g[$grp[0]] = true;
+    return $c[$user] = array($ids[0], $g);
+}
+
+// may the user do $bits ("r", "w", "x", any mix) to $st (a stat array)?
+function fb_unix_bits($st, $ids, $bits)
+{
+    if ($ids[0] === 0) return true;
+    $m = $st['mode'];
+    $shift = $st['uid'] === $ids[0] ? 6 : (isset($ids[1][$st['gid']]) ? 3 : 0);
+    foreach (str_split($bits) as $b) {
+        $need = $b === 'r' ? 4 : ($b === 'w' ? 2 : 1);
+        if (!(($m >> $shift) & $need)) return false;
+    }
+    return true;
+}
+
+// Inside a share's folder Samba's rules for that share hold too, however it is reached (the WD makes share
+// folders drwxrwxrwx, so Linux alone would open every share to everyone): no access, or read only.
+function fb_share_rule($user, $path, $bits, &$why = null)
+{
+    static $c = array();
+    if (!isset($c[$user])) {
+        $list = array();
+        foreach (fb_shares() as $n => $s) if ($s['path'] !== '/') $list[$s['path']] = array($n, fb_share_access($user, $n));
+        uksort($list, function ($a, $b) { return strlen($b) - strlen($a); });   // the innermost share decides
+        $c[$user] = $list;
+    }
+    foreach ($c[$user] as $p => $na) {
+        if (!fb_inside($path, $p)) continue;
+        if ($na[1] === '') { $why = 'the share "' . $na[0] . '" is not open to ' . $user; return false; }
+        if ($na[1] === 'ro' && strpos($bits, 'w') !== false) { $why = 'the share "' . $na[0] . '" is read only for ' . $user; return false; }
+        return true;
+    }
+    return true;
+}
+
+// $user may reach $path (x on every folder above it) and do $bits to it; administrators always may.
+// $why: what stopped it, for the message.
+function fb_unix_can($user, $path, $bits, &$why = null)
+{
+    if (fb_user_is_admin($user)) return true;
+    if (!fb_share_rule($user, $path, $bits, $why)) return false;
+    $ids = fb_unix_ids($user);
+    if ($ids === null) { $why = 'no such Linux user'; return false; }
+    static $dirOk = array();
+    $parts = explode('/', trim($path, '/'));
+    $name = array_pop($parts);
+    $d = '';
+    foreach ($parts as $seg) {
+        $d .= '/' . $seg;
+        $k = $user . "\0" . $d;
+        if (!isset($dirOk[$k])) { $st = @stat($d); $dirOk[$k] = $st && fb_unix_bits($st, $ids, 'x'); }
+        if (!$dirOk[$k]) { $why = 'the folder "' . basename($d) . '" (' . fb_unix_desc($d) . ') may not be passed'; return false; }
+    }
+    if ($bits === '') return true;
+    $st = @stat($path);
+    if (!$st) { $why = 'it is not there'; return false; }
+    if (!fb_unix_bits($st, $ids, $bits)) {
+        $what = array('r' => 'read', 'w' => 'changed', 'x' => (is_dir($path) ? 'opened' : 'run'));
+        $why = '"' . ($name === '' ? '/' : $name) . '" (' . fb_unix_desc($path) . ') may not be ' . $what[substr($bits, -1)] . ' by ' . $user;
+        if ($bits === 'rx' || $bits === 'xr') $why = '"' . $name . '" (' . fb_unix_desc($path) . ') may not be opened by ' . $user;
+        if ($bits === 'wx') $why = 'nothing may be added to or removed from "' . $name . '" (' . fb_unix_desc($path) . ') by ' . $user;
+        return false;
+    }
+    return true;
+}
+
+// "drwx------ root" - the rights and owner, for messages
+function fb_unix_desc($p)
+{
+    $st = @stat($p);
+    if (!$st) return '?';
+    $names = fb_uid_names();
+    return fb_perms($st['mode']) . ' ' . (isset($names[$st['uid']]) ? $names[$st['uid']] : $st['uid']);
+}
+
+// may the user remove or rename $entry inside $dir? (w+x on the folder; in a sticky folder only their own things)
+function fb_unix_may_remove($user, $dir, $entry, &$why = null)
+{
+    if (!fb_unix_can($user, $dir, 'wx', $why)) return false;
+    if (fb_user_is_admin($user)) return true;
+    $ds = @stat($dir);
+    $es = @lstat($entry);
+    $ids = fb_unix_ids($user);
+    if ($ds && ($ds['mode'] & 01000) && $es && $es['uid'] !== $ids[0] && $ds['uid'] !== $ids[0]) {
+        $why = '"' . basename($dir) . '" lets everyone remove only their own things (sticky), and "' . basename($entry) . '" is not ' . $user . '\'s';
+        return false;
+    }
+    return true;
+}
+
+// the same for one thing found while walking a tree (the folders above it were checked already)
+function fb_unix_here($user, $path, $bits, &$why = null)
+{
+    if (fb_user_is_admin($user)) return true;
+    $why = null;
+    if (!fb_share_rule($user, $path, $bits, $why)) return false;
+    $ids = fb_unix_ids($user);
+    $st = @stat($path);
+    return $ids !== null && $st && fb_unix_bits($st, $ids, $bits);
+}
+
+function fb_unix_msg($user, $why)
+{
+    if (strpos($why, 'the share "') === 0) return 'Not allowed: ' . $why . '.';
+    return 'Linux does not let ' . $user . ' do this: ' . $why . '.';
+}
+
+// What users who are not administrators may browse besides their shares (an administrator sets it):
+// 'shares' (only their shares), 'volumes' (also the volumes, as far as Linux lets them) or 'system' (also Root).
+function fb_app_config()
+{
+    $c = fb_read_json(fb_paths()['data'] . '/config.json');
+    $c = is_array($c) ? $c : array();
+    if (!isset($c['others']) || !in_array($c['others'], array('shares', 'volumes', 'system'), true)) $c['others'] = 'volumes';
+    return $c;
+}
+
+function fb_save_app_config($in)
+{
+    $c = fb_app_config();
+    if (isset($in['others']) && in_array($in['others'], array('shares', 'volumes', 'system'), true)) $c['others'] = $in['others'];
+    $p = fb_paths();
+    fb_mkdir_private($p['data']);
+    fb_write_file($p['data'] . '/config.json', json_encode($c));
+    return $c;
+}
+
 // id => array(label, path, kind, access) for $user
 function fb_locations($user)
 {
     $admin = fb_user_is_admin($user);
     $locs = array();
-    if ($admin) {
+    $others = $admin ? 'system' : fb_app_config()['others'];
+    if ($others === 'system') {
         $r = fb_test_env('FB_ROOT');
         $real = realpath($r !== false ? $r : '/');
         if ($real !== false) $locs['r:'] = array('label' => 'Root', 'path' => $real, 'kind' => 'root', 'access' => 'rw');
-        $locs += fb_volumes();
+    }
+    // for users the volumes they can reach; inside, Linux's rights decide (as for their own login)
+    if ($others !== 'shares') {
+        foreach (fb_volumes() as $id => $v) if ($admin || fb_unix_can($user, $v['path'], 'x')) $locs[$id] = $v;
+        foreach (fb_vault_mounts() as $id => $v) if ($admin || fb_unix_can($user, $v['path'], 'x')) $locs[$id] = $v;
     }
     foreach (fb_shares() as $name => $s) {
         $a = fb_share_access($user, $name);
@@ -551,6 +742,8 @@ function fb_resolve($user, $locId, $rel, &$error, &$loc = null)
     $real = realpath($loc['path'] . ($parts ? '/' . implode('/', $parts) : ''));
     if ($real === false) { $error = 'Not found: ' . ($parts ? implode('/', $parts) : $loc['label']); return null; }
     if (!fb_inside($real, $loc['path'])) { $error = 'This path leads outside ' . $loc['label'] . '.'; return null; }
+    $why = '';
+    if (!fb_unix_can($user, $real, is_dir($real) ? 'x' : '', $why)) { $error = fb_unix_msg($user, $why); return null; }
     return $real;
 }
 
@@ -560,6 +753,8 @@ function fb_resolve_writable($user, $locId, $rel, &$error, &$loc = null)
     $real = fb_resolve($user, $locId, $rel, $error, $loc);
     if ($real === null) return null;
     if ($loc['access'] !== 'rw') { $error = 'You can only read "' . $loc['label'] . '".'; return null; }
+    $why = '';
+    if (!fb_unix_can($user, $real, 'wx', $why)) { $error = fb_unix_msg($user, $why); return null; }
     return $real;
 }
 
@@ -621,6 +816,8 @@ function fb_list($user, $locId, $rel, &$error)
     $dir = fb_resolve($user, $locId, $rel, $error, $loc);
     if ($dir === null) return null;
     if (!is_dir($dir)) { $error = 'Not a folder.'; return null; }
+    $why = '';
+    if (!fb_unix_can($user, $dir, 'r', $why)) { $error = fb_unix_msg($user, $why); return null; }
     $dh = @opendir($dir);
     if (!$dh) { $error = 'This folder cannot be read.'; return null; }
     $admin = fb_user_is_admin($user);
@@ -693,6 +890,8 @@ function fb_rename($user, $locId, $rel, $from, $to, &$error)
     if ($b === null) return false;
     if (!file_exists($a) && !is_link($a)) { $error = '"' . $from . '" is not there any more.'; return false; }
     if ($from === $to) return true;
+    $why = '';
+    if (!fb_unix_may_remove($user, $dir, $a, $why)) { $error = fb_unix_msg($user, $why); return false; }
     if ((file_exists($b) || is_link($b)) && strcasecmp($from, $to) !== 0) { $error = '"' . $to . '" already exists.'; return false; }
     if (!@rename($a, $b)) { $error = 'It could not be renamed.'; return false; }
     return true;
@@ -711,6 +910,8 @@ function fb_read_text($user, $locId, $rel, $name, $max, &$error)
     $p = fb_child($user, $dir, $name, $loc, $error);
     if ($p === null) return null;
     if (!is_file($p)) { $error = 'Not a file.'; return null; }
+    $why = '';
+    if (!fb_unix_can($user, $p, 'r', $why)) { $error = fb_unix_msg($user, $why); return null; }
     $size = filesize($p);
     if ($size > $max) { $error = 'The file is larger than ' . round($max / 1048576) . ' MB.'; return null; }
     $s = @file_get_contents($p, false, null, 0, $max + 1);
@@ -719,7 +920,7 @@ function fb_read_text($user, $locId, $rel, $name, $max, &$error)
     if (fb_is_binary($s)) { $error = 'This is not a text file.'; return null; }
     if (!preg_match('//u', $s)) $s = utf8_encode_fallback($s);
     clearstatcache(true, $p);
-    return array('text' => $s, 'mtime' => filemtime($p), 'size' => $size, 'writable' => $loc['access'] === 'rw');
+    return array('text' => $s, 'mtime' => filemtime($p), 'size' => $size, 'writable' => $loc['access'] === 'rw' && fb_unix_can($user, $p, 'w') && fb_unix_can($user, $dir, 'wx'));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -735,29 +936,30 @@ function fb_tar_size($user, $locId, $rel, $names, &$error)
     $loc = null;
     $dir = fb_resolve($user, $locId, $rel, $error, $loc);
     if ($dir === null) return null;
-    $admin = fb_user_is_admin($user);
     $r = array('size' => 1024, 'files' => 0, 'partial' => false);
     $end = microtime(true) + 15;
     foreach ((array)$names as $n) {
         $p = fb_child($user, $dir, (string)$n, $loc, $error);
         if ($p === null) return null;
-        if (!fb_tar_size_walk($p, (string)$n, $admin, $r, $end)) { $r['partial'] = true; break; }
+        if (!fb_tar_size_walk($p, (string)$n, $user, $r, $end)) { $r['partial'] = true; break; }
     }
     return $r;
 }
 
-function fb_tar_size_walk($p, $name, $admin, &$r, $end)
+function fb_tar_size_walk($p, $name, $user, &$r, $end)
 {
     if (microtime(true) > $end) return false;
+    $admin = fb_user_is_admin($user);
     if (!$admin && fb_is_vetoed(basename($p))) return true;
     $l = @lstat($p);
     if ($l === false) return true;
+    if (!$admin && ($l['mode'] & 0170000) !== 0120000 && !fb_unix_here($user, $p, ($l['mode'] & 0170000) === 0040000 ? 'rx' : 'r')) return true;
     $t = $l['mode'] & 0170000;
     if ($t === 0120000) { $r['size'] += fb_tar_long_size($name) + fb_tar_long_size((string)@readlink($p)) + 512; return true; }
     if ($t === 0040000) {
         $r['size'] += fb_tar_long_size($name . '/') + 512;
         $d = @scandir($p);
-        if ($d) foreach ($d as $e) if ($e !== '.' && $e !== '..' && !fb_tar_size_walk($p . '/' . $e, $name . '/' . $e, $admin, $r, $end)) return false;
+        if ($d) foreach ($d as $e) if ($e !== '.' && $e !== '..' && !fb_tar_size_walk($p . '/' . $e, $name . '/' . $e, $user, $r, $end)) return false;
         return true;
     }
     if ($t !== 0100000) return true;
@@ -775,6 +977,8 @@ function fb_read_bytes($user, $locId, $rel, $name, $offset, $length, &$error)
     $p = fb_child($user, $dir, $name, $loc, $error);
     if ($p === null) return null;
     if (!is_file($p)) { $error = 'Not a file.'; return null; }
+    $why = '';
+    if (!fb_unix_can($user, $p, 'r', $why)) { $error = fb_unix_msg($user, $why); return null; }
     $size = filesize($p);
     $offset = max(0, (int)$offset);
     $length = max(0, min(262144, (int)$length));
@@ -812,6 +1016,8 @@ function fb_save_text($user, $locId, $rel, $name, $text, $mtime, &$error)
     if (fb_root_top($loc, $dir)) { $error = FB_ROOT_TOP; return false; }
     if (!is_string($text) || strlen($text) > FB_TEXT_EDIT_MAX) { $error = 'The text is larger than 1 MB.'; return false; }
     $exists = is_file($p);
+    $why = '';
+    if ($exists && !fb_unix_can($user, $p, 'w', $why)) { $error = fb_unix_msg($user, $why); return false; }
     if ($exists) {
         clearstatcache(true, $p);
         if ($mtime !== null && (int)$mtime !== filemtime($p)) { $error = 'The file was changed by someone else since you opened it. Close it and open it again.'; return false; }
@@ -1240,6 +1446,9 @@ function fb_job_start($user, $in, &$error)
         $p = fb_child($user, $srcDir, $n, $loc, $error);
         if ($p === null) return null;
         if (!file_exists($p) && !is_link($p)) { $error = '"' . $n . '" is not there any more.'; return null; }
+        $why = '';
+        if ($op === 'copy' && !is_link($p) && !fb_unix_can($user, $p, is_dir($p) ? 'rx' : 'r', $why)) { $error = fb_unix_msg($user, $why); return null; }
+        if ($op !== 'copy' && !fb_unix_may_remove($user, $srcDir, $p, $why)) { $error = fb_unix_msg($user, $why); return null; }
         $items[] = $p;
     }
     $dest = '';
@@ -1296,15 +1505,17 @@ function fb_needed_functions()
         . 'connection_aborted count crypt decoct define defined dirname disk_free_space disk_total_space end '
         . 'error_get_last escapeshellarg exec explode fclose feof file file_exists file_get_contents file_put_contents '
         . 'filemtime filesize floor flush fopen fread fseek fwrite getenv gethostname getmypid glob gmdate hash '
-        . 'hash_equals header headers_sent hex2bin htmlspecialchars http_response_code ignore_user_abort implode in_array '
-        . 'ini_get ini_set is_array is_dir is_executable is_file is_int is_link is_resource is_scalar is_string '
-        . 'is_uploaded_file json_decode json_encode lchgrp lchown lstat ltrim max microtime min mkdir mt_rand natcasesort '
-        . 'ob_end_flush ob_get_level octdec opendir ord parse_url pathinfo pow preg_match preg_match_all preg_quote '
-        . 'preg_replace preg_split proc_close proc_get_status proc_open proc_terminate random_bytes rawurlencode readdir '
-        . 'readlink realpath register_shutdown_function rename rmdir round rsort rtrim scandir session_name session_start '
-        . 'session_status set_time_limit setcookie sleep sort stat str_ireplace str_pad str_repeat str_replace strcasecmp '
-        . 'stream_copy_to_stream stripos strlen strpbrk strpos strrpos strtolower substr substr_replace symlink time '
-        . 'touch trim ucfirst uksort unlink usleep usort'));
+        . 'hash_equals hash_final hash_init hash_update header headers_sent hex2bin html_entity_decode htmlspecialchars '
+        . 'http_response_code ignore_user_abort implode in_array ini_get ini_set is_array is_dir is_executable is_file '
+        . 'is_int is_link is_resource is_scalar is_string is_uploaded_file json_decode json_encode lchgrp lchown lstat '
+        . 'ltrim max microtime min mkdir mt_rand natcasesort ob_end_flush ob_get_level octdec opendir ord parse_url '
+        . 'pathinfo pow preg_match preg_match_all preg_quote preg_replace preg_replace_callback preg_split proc_close '
+        . 'proc_get_status proc_open proc_terminate random_bytes rawurlencode readdir readlink realpath '
+        . 'register_shutdown_function rename rmdir round rsort rtrim scandir session_name session_save_path session_start '
+        . 'session_status session_write_close set_time_limit setcookie sleep sort stat str_ireplace str_pad str_repeat '
+        . 'str_replace str_split strcasecmp stream_copy_to_stream stream_select stream_set_blocking strip_tags stripos '
+        . 'strlen strpbrk strpos strrpos strtolower strtoupper substr substr_replace symlink sys_get_temp_dir time touch '
+        . 'trim ucfirst uksort unlink usleep usort'));
 }
 
 function fb_missing_functions()
@@ -1344,7 +1555,7 @@ function fb_jobs($user)
         $running = in_array($j['state'], array('queued', 'running'), true);
         if (!$running && time() - (int)@filemtime($f) > 3600) continue;
         if ($j['state'] === 'running' && time() - (int)@filemtime($f) > 120) $j['state'] = 'stalled';
-        unset($j['items'], $j['args'], $j['url']);
+        unset($j['items'], $j['args'], $j['url'], $j['hdrs'], $j['dl'], $j['wget']);
         $j['dest'] = '';
         $out[] = $j;
     }
@@ -1373,6 +1584,15 @@ function fb_wget_info()
         break;
     }
     return $c;
+}
+
+// The NAS's own list of certificate authorities is old: some sites (Hugging Face, behind Amazon's) cannot be
+// checked with it. The app brings Mozilla's list (cacert.pem, from the certifi package) for GNU Wget;
+// BusyBox's wget does not check certificates at all.
+function fb_wget_ca($w)
+{
+    $f = dirname(__DIR__) . '/cacert.pem';
+    return !empty($w['gnu']) && is_file($f) ? array('--ca-certificate=' . $f) : array();
 }
 
 function fb_can_proc()
@@ -1413,6 +1633,7 @@ function fb_wget_start($user, $in, &$error)
     }
     $args = array($w['path']);
     if (!empty($in['nocert'])) $args[] = '--no-check-certificate';
+    else $args = array_merge($args, fb_wget_ca($w));
     if (!empty($in['agent'])) { $args[] = '-U'; $args[] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0'; }
     $hdr = $g('header');
     if ($hdr !== '') {
@@ -1452,6 +1673,285 @@ function fb_wget_start($user, $in, &$error)
         'dir' => $dir, 'final' => $final, 'name' => $name, 'policy' => $policy, 'cont' => $cont, 'own' => $own, 'mode' => fb_new_mode($loc, false),
         'state' => 'queued', 'started' => time(), 'files' => 1, 'filesDone' => 0, 'bytes' => 0, 'bytesDone' => 0, 'speed' => 0,
         'current' => $name, 'errors' => array(), 'items' => array());
+    if (!fb_write_file(fb_job_file($id), json_encode($job))) { $error = 'The download could not be started.'; return null; }
+    fb_job_spawn($id);
+    return array('id' => $id);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Local AI models: Hugging Face (a model's files) and Ollama (a model in Ollama's own layout), looked up and
+// downloaded by the NAS with its wget. Only these sites are asked, never an address from the page.
+
+function fb_ai_base($k)
+{
+    $d = array('hf' => 'https://huggingface.co', 'ollama' => 'https://ollama.com', 'reg' => 'https://registry.ollama.ai');
+    $t = fb_test_env('FB_AI_' . strtoupper($k));
+    return $t !== false ? rtrim($t, '/') : $d[$k];
+}
+
+// a short request with wget, the answer in memory (at most $max bytes); null when it failed
+function fb_fetch($url, $headers, $max, &$error)
+{
+    $w = fb_wget_info();
+    if ($w === null) { $error = 'This NAS has no wget.'; return null; }
+    if (!fb_can_proc()) { $error = 'This NAS\'s PHP is not allowed to start programs, so wget cannot run.'; return null; }
+    $args = array_merge(array($w['path'], empty($w['gnu']) ? '-q' : '-nv', '-O', '-', '-T', '25'), fb_wget_ca($w));     // errors (like 401) still told
+    if (!empty($w['gnu'])) { $args[] = '-t'; $args[] = '2'; }
+    foreach ($headers as $h) { $args[] = '--header'; $args[] = $h; }
+    $args[] = '--';
+    $args[] = $url;
+    $p = @proc_open($args, array(0 => array('file', '/dev/null', 'r'), 1 => array('pipe', 'w'), 2 => array('pipe', 'w')), $pipes);
+    if (!is_resource($p)) { $error = 'wget could not be started.'; return null; }
+    $out = '';
+    $end = time() + 40;
+    stream_set_blocking($pipes[1], false);
+    stream_set_blocking($pipes[2], false);
+    $errText = '';
+    while (!feof($pipes[1]) && time() < $end && strlen($out) <= $max) {
+        $r = array($pipes[1]); $wr = null; $ex = null;
+        if (@stream_select($r, $wr, $ex, 1) > 0) $out .= (string)fread($pipes[1], 65536);
+        $errText .= (string)fread($pipes[2], 8192);
+    }
+    $errText .= (string)fread($pipes[2], 8192);
+    fclose($pipes[1]); fclose($pipes[2]);
+    $st = proc_get_status($p);
+    if ($st['running']) @proc_terminate($p, 9);
+    $code = proc_close($p);
+    if ($st['running'] === false && isset($st['exitcode']) && $st['exitcode'] >= 0) $code = $st['exitcode'];
+    if (strlen($out) > $max) { $error = 'The answer was too long.'; return null; }
+    if ($code !== 0 && $out === '') {
+        $e = trim(preg_replace('/\s+/', ' ', $errText));
+        $error = fb_wget_why($e, 'The site did not answer');
+        return null;
+    }
+    return $out;
+}
+
+// what went wrong, from wget's own words: a certificate, an HTTP status (GNU: "ERROR 404" / "... 404 Not Found",
+// BusyBox: "server returned error: HTTP/1.1 404") - never digits that only happen to be in an address
+function fb_wget_why($text, $lead)
+{
+    if (preg_match('/cannot verify ([^\s\']+)\'s certificate[^:]*: ?([^.]*)/', $text, $m)) return 'The certificate of ' . $m[1] . ' could not be checked (' . trim($m[2]) . ').';
+    $code = 0;
+    if (preg_match_all('/(?:ERROR |response\.\.\. |returned error: HTTP\/[\d.]+ )(\d{3})\b/', $text, $m)) $code = (int)end($m[1]);
+    elseif (preg_match('/Authentication Failed/i', $text)) $code = 401;
+    if ($code === 401 || $code === 403) return 'The site refused it (a gated or private model needs an access token, with its terms accepted on the site).';
+    if ($code === 404) return 'Not found on the site.';
+    $lines = array_slice(array_values(array_filter(array_map('trim', preg_split('/[\r\n]+/', $text)), function ($l) {
+        return $l !== '' && !preg_match('/^(\d+K|\s*\d+%|Saving to|Length:|Resolving|Connecting|HTTP request sent|Proxy request sent|Location:|--\d{4}-)/', $l) && strpos($l, '...') === false;
+    })), -2);
+    $t = $lines ? implode(' / ', $lines) : trim($text);
+    return $lead . ($t !== '' ? ': ' . substr($t, 0, 240) : '.');
+}
+
+function fb_ai_name_ok($s, $ns)
+{
+    return is_string($s) && strlen($s) <= 200 && ($ns ? preg_match('#^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$#', $s) : preg_match('#^([a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*$#', $s));
+}
+
+// Ollama's web pages: the models of a search (name, description, pulls, sizes, capabilities)
+function fb_ollama_parse_search($html)
+{
+    $out = array();
+    $parts = preg_split('#<a [^>]*href="/(library/[a-z0-9._-]+|[a-z0-9_-]+/[a-z0-9._-]+)"#i', $html, -1, PREG_SPLIT_DELIM_CAPTURE);
+    for ($i = 1; $i + 1 < count($parts); $i += 2) {
+        $path = $parts[$i];
+        if (!preg_match('#^library/#', $path) && preg_match('#^(library|search|blog|download|models|signin|signup|public|docs|cloud|pricing|api|settings)/#', $path)) continue;
+        $name = preg_replace('#^library/#', '', $path);
+        $b = substr($parts[$i + 1], 0, 6000);
+        if (!preg_match('/x-test-(search-response-title|model-title)|<h2/i', $b)) continue;
+        if (isset($out[$name])) continue;
+        $desc = preg_match('#<p[^>]*>(.*?)</p>#s', $b, $m) ? trim(html_entity_decode(strip_tags($m[1]), ENT_QUOTES, 'UTF-8')) : '';
+        // the page's own markers when it has them; otherwise by what the texts look like
+        $pulls = preg_match('#x-test-pull-count[^>]*>([^<]+)<#', $b, $m) ? trim($m[1])
+            : (preg_match('#title="[\d,]+ (?:downloads|pulls)".*?<span[^>]*>\s*([\d.]+[KMB]?)\s*</span>#s', $b, $m) ? $m[1] : '');
+        $sizes = preg_match_all('#x-test-size[^>]*>([^<]+)<#', $b, $m) ? array_map('trim', $m[1])
+            : (preg_match_all('#>\s*((?:e)?\d+(?:\.\d+)?[mb]|\d+x\d+(?:\.\d+)?b)\s*</span>#', $b, $m) ? array_values(array_unique($m[1])) : array());
+        $caps = preg_match_all('#x-test-capability[^>]*>([^<]+)<#', $b, $m) ? array_map('trim', $m[1])
+            : (preg_match_all('#>\s*(vision|tools|thinking|embedding|audio|cloud)\s*</span>#', $b, $m) ? array_values(array_unique($m[1])) : array());
+        $out[$name] = array('id' => $name, 'desc' => substr($desc, 0, 300), 'pulls' => $pulls, 'sizes' => $sizes, 'caps' => $caps);
+        if (count($out) >= 60) break;
+    }
+    return array_values($out);
+}
+
+// a model's tags from its tags page: name:tag (with the size when it is shown)
+function fb_ollama_parse_tags($html, $name)
+{
+    $out = array();
+    $q = preg_quote(preg_replace('#^library/#', '', $name), '#');
+    if (preg_match_all('#href="/(?:library/)?' . $q . ':([A-Za-z0-9._-]+)"#', $html, $m, PREG_OFFSET_CAPTURE)) {
+        foreach ($m[1] as $hit) {
+            $tag = $hit[0];
+            if (isset($out[$tag])) continue;
+            $near = substr($html, $hit[1], 1500);
+            $size = preg_match('#\b(\d+(?:\.\d+)?\s?[KMGT]B)\b#', strip_tags($near), $s) ? $s[1] : '';
+            $out[$tag] = array('tag' => $tag, 'size' => $size);
+            if (count($out) >= 300) break;
+        }
+    }
+    return array_values($out);
+}
+
+function fb_ollama_ref($name)
+{
+    return strpos($name, '/') === false ? 'library/' . $name : $name;
+}
+
+function fb_ai_query($user, $in, &$error)
+{
+    $g = function ($k, $d = '') use ($in) { return isset($in[$k]) && is_scalar($in[$k]) ? trim((string)$in[$k]) : $d; };
+    $what = $g('what');
+    $tok = $g('token');
+    $auth = $tok !== '' && preg_match('/^[A-Za-z0-9_.-]{8,200}$/', $tok) ? array('Authorization: Bearer ' . $tok) : array();
+    if ($what === 'hf_search') {
+        $q = substr($g('q'), 0, 100);
+        $sort = in_array($g('sort'), array('downloads', 'likes', 'lastModified', 'trendingScore'), true) ? $g('sort') : 'downloads';
+        $url = fb_ai_base('hf') . '/api/models?limit=50&direction=-1&sort=' . $sort . ($q !== '' ? '&search=' . rawurlencode($q) : '');
+        $f = $g('filter');
+        if (in_array($f, array('gguf', 'safetensors', 'mlx', 'onnx', 'transformers'), true)) $url .= '&filter=' . $f;
+        $t = fb_fetch($url, $auth, 4 << 20, $error);
+        if ($t === null) return null;
+        $j = json_decode($t, true);
+        if (!is_array($j)) { $error = 'Hugging Face answered with something unexpected.'; return null; }
+        $out = array();
+        foreach ($j as $m) {
+            if (!isset($m['id']) || !fb_ai_name_ok($m['id'], true)) continue;
+            $out[] = array('id' => $m['id'], 'downloads' => isset($m['downloads']) ? (int)$m['downloads'] : 0, 'likes' => isset($m['likes']) ? (int)$m['likes'] : 0,
+                'task' => isset($m['pipeline_tag']) ? (string)$m['pipeline_tag'] : '');
+        }
+        return array('models' => $out);
+    }
+    if ($what === 'hf_files') {
+        $id = $g('id');
+        if (!fb_ai_name_ok($id, true)) { $error = 'Not a Hugging Face model name (owner/model).'; return null; }
+        $t = fb_fetch(fb_ai_base('hf') . '/api/models/' . $id . '?blobs=true', $auth, 8 << 20, $error);
+        if ($t === null) return null;
+        $j = json_decode($t, true);
+        if (!is_array($j) || !isset($j['siblings']) || !is_array($j['siblings'])) { $error = 'Hugging Face answered with something unexpected.'; return null; }
+        $files = array();
+        foreach ($j['siblings'] as $s) {
+            if (!isset($s['rfilename']) || !fb_ai_path_ok($s['rfilename'])) continue;
+            $files[] = array('path' => $s['rfilename'], 'size' => isset($s['size']) ? (float)$s['size'] : (isset($s['lfs']['size']) ? (float)$s['lfs']['size'] : 0));
+        }
+        return array('files' => $files, 'gated' => !empty($j['gated']), 'sha' => isset($j['sha']) && preg_match('/^[0-9a-f]{40}$/', $j['sha']) ? $j['sha'] : '');
+    }
+    if ($what === 'ollama_search') {
+        $q = substr($g('q'), 0, 100);
+        $url = fb_ai_base('ollama') . '/search?q=' . rawurlencode($q);
+        if (in_array($g('cap'), array('tools', 'vision', 'embedding', 'thinking'), true)) $url .= '&c=' . $g('cap');
+        if ($g('sort') === 'newest') $url .= '&o=newest';
+        $t = fb_fetch($url, array(), 4 << 20, $error);
+        if ($t === null) return null;
+        return array('models' => fb_ollama_parse_search($t));
+    }
+    if ($what === 'ollama_tags') {
+        $name = strtolower($g('id'));
+        if (!fb_ai_name_ok($name, false)) { $error = 'Not an Ollama model name.'; return null; }
+        $t = fb_fetch(fb_ai_base('ollama') . '/' . fb_ollama_ref($name) . '/tags', array(), 4 << 20, $error);
+        if ($t === null) return null;
+        return array('tags' => fb_ollama_parse_tags($t, $name));
+    }
+    if ($what === 'ollama_manifest') {
+        $name = strtolower($g('id'));
+        $tag = $g('tag', 'latest');
+        if (!fb_ai_name_ok($name, false) || !preg_match('/^[A-Za-z0-9._-]{1,128}$/', $tag)) { $error = 'Not an Ollama model name and tag.'; return null; }
+        $m = fb_ollama_manifest($name, $tag, $error);
+        if ($m === null) return null;
+        $size = 0;
+        foreach ($m['blobs'] as $b) $size += $b['size'];
+        return array('parts' => count($m['blobs']), 'size' => $size);
+    }
+    $error = 'Unknown question.';
+    return null;
+}
+
+// a file path inside a model: plain names, no "..", no leading "/"
+function fb_ai_path_ok($p)
+{
+    if (!is_string($p) || $p === '' || strlen($p) > 1000 || $p[0] === '/' || preg_match('/[\x00-\x1f\\\\]/', $p)) return false;
+    foreach (explode('/', $p) as $seg) if (!fb_valid_name($seg)) return false;
+    return true;
+}
+
+// an Ollama model's manifest from the registry: the text (saved as it is) and its parts (config and layers)
+function fb_ollama_manifest($name, $tag, &$error)
+{
+    $t = fb_fetch(fb_ai_base('reg') . '/v2/' . fb_ollama_ref($name) . '/manifests/' . $tag,
+        array('Accept: application/vnd.docker.distribution.manifest.v2+json'), 1 << 20, $error);
+    if ($t === null) return null;
+    $j = json_decode($t, true);
+    if (!is_array($j) || !isset($j['layers']) || !is_array($j['layers'])) { $error = 'Ollama\'s registry answered with something unexpected.'; return null; }
+    $blobs = array();
+    foreach (array_merge(isset($j['config']) ? array($j['config']) : array(), $j['layers']) as $l) {
+        if (!isset($l['digest']) || !preg_match('/^sha256:([0-9a-f]{64})$/', $l['digest'], $m)) { $error = 'A part of the model has no valid digest.'; return null; }
+        $blobs[$m[1]] = array('digest' => $l['digest'], 'hex' => $m[1], 'size' => isset($l['size']) ? (float)$l['size'] : 0);
+    }
+    return array('text' => $t, 'blobs' => array_values($blobs));
+}
+
+// the owner a download gets: '' (the user), ':target' (as the folder), or a NAS user (administrators only)
+function fb_owner_param($user, $owner, $dir, &$error)
+{
+    if ($owner === '' || $owner === $user) return null;
+    if (!fb_user_is_admin($user)) { $error = 'Only administrators can choose the owner.'; return false; }
+    if ($owner === ':target') { $ds = @stat($dir); return $ds ? array($ds['uid'], $ds['gid']) : null; }
+    if (!in_array($owner, fb_owner_choices(), true)) { $error = 'No such user: ' . $owner; return false; }
+    $ids = fb_user_ids($owner);
+    return array($ids[0], $ids[1]);
+}
+
+function fb_ai_start($user, $in, &$error)
+{
+    $g = function ($k, $d = '') use ($in) { return isset($in[$k]) && is_scalar($in[$k]) ? trim((string)$in[$k]) : $d; };
+    $w = fb_wget_info();
+    if ($w === null) { $error = 'This NAS has no wget.'; return null; }
+    if (!fb_can_exec() || !fb_can_proc()) { $error = 'This NAS\'s PHP is not allowed to start programs, so wget cannot run.'; return null; }
+    $loc = null;
+    $dir = fb_resolve_writable($user, $g('loc'), $g('path'), $error, $loc);
+    if ($dir === null) return null;
+    if (fb_root_top($loc, $dir)) { $error = FB_ROOT_TOP; return null; }
+    $own = fb_owner_param($user, $g('owner'), $dir, $error);
+    if ($own === false) return null;
+    $admin = fb_user_is_admin($user);
+    $tok = $g('token');
+    if ($tok !== '' && !preg_match('/^[A-Za-z0-9_.-]{8,200}$/', $tok)) { $error = 'That is not a Hugging Face access token.'; return null; }
+    $items = array();
+    $svc = $g('service');
+    if ($svc === 'hf') {
+        $id = $g('id');
+        if (!fb_ai_name_ok($id, true)) { $error = 'Not a Hugging Face model name (owner/model).'; return null; }
+        $rev = preg_match('/^[0-9a-f]{40}$/', $g('rev')) ? $g('rev') : 'main';
+        $files = isset($in['files']) && is_array($in['files']) ? $in['files'] : array();
+        if (!$files) { $error = 'Tick the files to download.'; return null; }
+        if (count($files) > 2000) { $error = 'Too many files.'; return null; }
+        $base = !empty($in['sub']) ? substr($id, strpos($id, '/') + 1) . '/' : '';
+        foreach ($files as $f) {
+            $p = isset($f['path']) ? (string)$f['path'] : '';
+            if (!fb_ai_path_ok($p)) { $error = 'Not a valid file name: ' . $p; return null; }
+            $rel = $base . $p;
+            if (!$admin) foreach (explode('/', $rel) as $seg) if (fb_is_vetoed($seg)) { $error = 'This name is not allowed here: ' . $seg; return null; }
+            $items[] = array('url' => fb_ai_base('hf') . '/' . $id . '/resolve/' . $rev . '/' . implode('/', array_map('rawurlencode', explode('/', $p))),
+                'rel' => $rel, 'size' => isset($f['size']) ? max(0, (float)$f['size']) : 0);
+        }
+        $label = 'Hugging Face ' . $id;
+    } elseif ($svc === 'ollama') {
+        $name = strtolower($g('id'));
+        $tag = $g('tag', 'latest');
+        if (!fb_ai_name_ok($name, false) || !preg_match('/^[A-Za-z0-9._-]{1,128}$/', $tag)) { $error = 'Not an Ollama model name and tag.'; return null; }
+        $label = 'Ollama ' . $name . ':' . $tag;
+    } else { $error = 'Choose Hugging Face or Ollama.'; return null; }
+    $p = fb_paths();
+    fb_mkdir_private($p['data']);
+    fb_mkdir_private($p['jobs']);
+    $id = bin2hex(random_bytes(8));
+    $job = array('id' => $id, 'user' => $user, 'op' => 'ai', 'service' => $svc, 'label' => $label, 'dir' => $dir, 'root' => $loc['path'],
+        'model' => $svc === 'hf' ? $g('id') : strtolower($g('id')), 'tag' => $svc === 'ollama' ? $g('tag', 'latest') : '',
+        'hdrs' => $tok !== '' ? array('Authorization: Bearer ' . $tok) : array(), 'gnu' => $w['gnu'], 'wget' => $w['path'], 'ca' => fb_wget_ca($w),
+        'own' => $own, 'mode' => fb_new_mode($loc, false), 'dmode' => fb_new_mode($loc, true), 'admin' => $admin,
+        'state' => 'queued', 'started' => time(), 'files' => count($items), 'filesDone' => 0, 'bytes' => 0, 'bytesDone' => 0, 'speed' => 0,
+        'current' => '', 'errors' => array(), 'items' => array(), 'dl' => $items);
+    foreach ($items as $it) $job['bytes'] += $it['size'];
     if (!fb_write_file(fb_job_file($id), json_encode($job))) { $error = 'The download could not be started.'; return null; }
     fb_job_spawn($id);
     return array('id' => $id);

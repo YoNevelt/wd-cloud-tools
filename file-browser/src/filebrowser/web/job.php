@@ -35,6 +35,7 @@ function fbj_error($msg)
 
 if ($job['op'] === 'search') { require __DIR__ . '/search.php'; exit(0); }
 if ($job['op'] === 'wget') { require __DIR__ . '/wget.php'; exit(0); }
+if ($job['op'] === 'ai') { require __DIR__ . '/ai.php'; exit(0); }
 
 function fbj_rel($p)
 {
@@ -88,6 +89,7 @@ function fbj_delete($p)
 {
     global $job;
     if (is_dir($p) && !is_link($p)) {
+        if (!fb_unix_here($job['user'], $p, 'rwx', $why)) { fbj_error(fbj_rel($p) . ': ' . ($why ? $why : 'Linux does not let ' . $job['user'] . ' remove what is inside (' . fb_unix_desc($p) . ')')); return false; }
         $d = @scandir($p);
         if ($d) foreach ($d as $n) if ($n !== '.' && $n !== '..') fbj_delete($p . '/' . $n);
         $job['current'] = fbj_rel($p);
@@ -140,6 +142,11 @@ function fbj_copy($src, $dst, $top)
         if ($ok) fbj_owner($dst, @lstat($src), true); else fbj_error('Could not copy the link ' . fbj_rel($src));
         $job['filesDone']++;
         return $ok;
+    }
+    if (!fb_unix_here($job['user'], $src, is_dir($src) ? 'rx' : 'r', $why)) {
+        fbj_error(fbj_rel($src) . ': ' . ($why ? $why : 'Linux does not let ' . $job['user'] . ' read it (' . fb_unix_desc($src) . ')'));
+        $job['filesDone']++;
+        return false;
     }
     if (is_dir($src)) {
         if ($exists && !(is_dir($dst) && !is_link($dst))) { fbj_error(basename($dst) . ' exists and is not a folder'); return false; }
