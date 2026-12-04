@@ -110,7 +110,7 @@ windows follow plugging the key in or out within a few seconds.
 * **On a computer** (Cryptomator's desktop app has no YubiKey support), Vault Options › Unlock key › Info shows the command:
   `ykman otp calculate SLOT <challenge>` (or `ykchalresp -SLOT -x <challenge>`) gives the response; type it, then
   the rest of the password, as the password. Without the key, the response is HMAC-SHA1 of the challenge with the
-  seed. The recovery key works as always.
+  secret. The recovery key works as always.
 * `bin/cm-yk` talks to the key: through its keyboard interface as a `hidraw` device (as Yubico's ykman does on
   Linux), or, if the NAS has no hidraw, through `usbfs` (the keyboard driver is detached for that moment).
   Secrets go to it through a pipe; the response is used for the vault's password and never stored.
