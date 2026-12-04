@@ -145,12 +145,12 @@ YKS=/tmp/cv-yk.sock
 gcc -Os -Wall -Wextra -Werror -DCMYK_SIM -DCMYK_SIM_SOCK="\"$YKS\"" -o "$NP/cryptomator/bin/cm-yk" "$HERE/helper/cm-yk.c"
 rm -f "$YKS"
 yk_hmac() { python3 -c "import hmac,hashlib,sys; print(hmac.new(bytes.fromhex(sys.argv[1]), bytes.fromhex(sys.argv[2]), hashlib.sha1).hexdigest())" "$1" "$2"; }
-check "no key: status says so" '[ "$(api "{\"action\":\"status\"}" | json "d[\"status\"][\"yubikey\"]")" = False ]'
+check "no key: status says so" '[ "$(api "{\"action\":\"status\"}" | json "d[\"status\"][\"yubikey\"]")" = 0 ]'
 python3 "$HERE/test/yk_sim.py" "$YKS" > /dev/null 2>&1 & YKSIM=$!
 trap 'kill $WWW $YKSIM 2>/dev/null' EXIT
 for _ in $(seq 50); do [ -S "$YKS" ] && break; sleep 0.1; done
-check "key plugged in" '[ "$(api "{\"action\":\"yk_present\"}" | json "d[\"present\"]")" = True ] && [ "$(api "{\"action\":\"status\"}" | json "d[\"status\"][\"yubikey\"]")" = True ]'
-check "key status: firmware, empty slot 2" '[ "$(api "{\"action\":\"yk_status\"}" | json "(d[\"key\"][\"version\"], d[\"key\"][\"slot2\"][\"configured\"])")" = "('"'"'5.4.3'"'"', False)" ]'
+check "key plugged in" '[ "$(api "{\"action\":\"yk_present\"}" | json "d[\"present\"]")" = 1 ] && [ "$(api "{\"action\":\"status\"}" | json "d[\"status\"][\"yubikey\"]")" = 1 ]'
+check "key status: firmware, empty slot 2" '[ "$(api "{\"action\":\"yk_status\"}" | json "(d[\"present\"], d[\"keys\"][0][\"version\"], d[\"keys\"][0][\"slot2\"][\"configured\"])")" = "(1, '"'"'5.4.3'"'"', False)" ]'
 SEED=$(api '{"action":"yk_seed"}' | json 'd["seed"]')
 check "generated seed: 20 bytes" 'echo "$SEED" | grep -qE "^[0-9a-f]{40}$"'
 check "bad seed refused" 'api "{\"action\":\"yk_program\",\"slot\":2,\"seed\":\"12zz\"}" | grep -q "40 hex digits"'
@@ -179,8 +179,16 @@ check "recovery key with slot 2 + password" '[ "$(api "{\"action\":\"recovery_ke
 check "the whole password typed: response + password" '[ "$(api "{\"action\":\"recovery_key\",\"id\":\"$YID\",\"password\":\"$(yk_hmac $SEED $CHAL2)my phrase\"}" | json "d[\"recovery_key\"]")" = "$YKEY" ]'
 check "a vault without a key, slot ticked: just \"Wrong password.\"" '[ "$(api "{\"action\":\"recovery_key\",\"id\":\"$OID\",\"password\":\"test password 3\",\"yubikey_slot\":2}" | json "d[\"error\"]")" = "Wrong password." ]'
 check "the page is not told which vaults use a key" '! api "{\"action\":\"status\"}" | grep -q "\"yubikey\":{\|\"phrase\"\|\"slot\""'
+python3 "$HERE/test/yk_sim.py" "$YKS.2" --serial 10300555 > /dev/null 2>&1 & YKSIM2=$!
+for _ in $(seq 50); do [ -S "$YKS.2" ] && break; sleep 0.1; done
+check "two keys: both listed, in port order, each with its details" '[ "$(api "{\"action\":\"yk_present\"}" | json "d[\"present\"]")" = 2 ] && [ "$(api "{\"action\":\"yk_status\"}" | json "[(k[\"id\"], k[\"serial\"]) for k in d[\"keys\"]]")" = "[('"'"'sim1'"'"', 12345678), ('"'"'sim2'"'"', 10300555)]" ]'
+check "... no key chosen: refused, nothing guessed" 'api "{\"action\":\"recovery_key\",\"id\":\"$YID\",\"password\":\"my phrase\",\"yubikey_slot\":2}" | grep -q "2 YubiKeys are plugged in - choose one" && api "{\"action\":\"yk_program\",\"slot\":1,\"seed\":\"$SEED\"}" | grep -q "choose one"'
+check "... the chosen one is used" '[ "$(api "{\"action\":\"recovery_key\",\"id\":\"$YID\",\"password\":\"my phrase\",\"yubikey_slot\":2,\"yubikey_key\":\"sim1\"}" | json "d[\"recovery_key\"]")" = "$YKEY" ] && api "{\"action\":\"recovery_key\",\"id\":\"$YID\",\"password\":\"my phrase\",\"yubikey_slot\":2,\"yubikey_key\":\"sim2\"}" | grep -q "slot 2 did not answer"'
+check "... configure the second one only" 'api "{\"action\":\"yk_program\",\"slot\":2,\"key\":\"sim2\",\"seed\":\"$SEED\"}" | grep -q "\"ok\":true" && [ "$(api "{\"action\":\"yk_status\"}" | json "[k[\"slot2\"][\"configured\"] for k in d[\"keys\"]]")" = "[True, True]" ]'
+check "... the same secret on both: either opens the vault" '[ "$(api "{\"action\":\"recovery_key\",\"id\":\"$YID\",\"password\":\"my phrase\",\"yubikey_slot\":2,\"yubikey_key\":\"sim2\"}" | json "d[\"recovery_key\"]")" = "$YKEY" ]'
+kill $YKSIM2; wait $YKSIM2 2>/dev/null; rm -f "$YKS.2"
 kill $YKSIM; wait $YKSIM 2>/dev/null; rm -f "$YKS"
-check "key unplugged: says so" '[ "$(api "{\"action\":\"yk_present\"}" | json "d[\"present\"]")" = False ] && api "{\"action\":\"unlock\",\"id\":\"$YID\",\"password\":\"my phrase\",\"yubikey_slot\":2}" | grep -q "no YubiKey is plugged into the NAS"'
+check "key unplugged: says so" '[ "$(api "{\"action\":\"yk_present\"}" | json "d[\"present\"]")" = 0 ] && api "{\"action\":\"unlock\",\"id\":\"$YID\",\"password\":\"my phrase\",\"yubikey_slot\":2}" | grep -q "no YubiKey is plugged into the NAS"'
 check "recover: plain password, a new challenge" 'api "{\"action\":\"recover\",\"id\":\"$YID\",\"recovery_key\":\"$YKEY\",\"new\":\"plain password 9\"}" | grep -q "\"ok\":true" && [ "$(yk_chal "$YID")" != "$CHAL2" ] && [ "$(api "{\"action\":\"recovery_key\",\"id\":\"$YID\",\"password\":\"plain password 9\"}" | json "d[\"recovery_key\"]")" = "$YKEY" ]'
 python3 "$HERE/test/yk_sim.py" "$YKS" > /dev/null 2>&1 & YKSIM=$!     # plugged in again (blank) for the browser test
 for _ in $(seq 50); do [ -S "$YKS" ] && break; sleep 0.1; done

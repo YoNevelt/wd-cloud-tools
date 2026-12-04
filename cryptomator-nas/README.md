@@ -104,6 +104,10 @@ windows follow plugging the key in or out within a few seconds.
   challenge-response) or **New configuration** - a **generated secret** or a **secret you enter** (20 bytes, 40 hex
   digits), optionally requiring a touch for every use. A slot in use is only replaced after you confirm it. The app
   does not store the secret: keep it somewhere safe - with it you can set up a spare YubiKey (`ykman otp chalresp 2 <secret>`).
+* **More than one YubiKey** plugged in: the top of the key windows says so (with one key, it shows its name,
+  serial number and firmware), and every YubiKey step gets a drop-down of the keys with those details - choose the
+  right one: overwriting the wrong key's slot can lose the access to the vaults it is used with. Nothing is ever
+  done to a key that was not chosen.
 * **The password** = the key's response to the vault's challenge (40 hex characters), then the password, if you use
   one. Every vault has a random challenge of its own (in `vaults.json`, not secret) - whether it uses a key or not -
   and every new password gets a new one.

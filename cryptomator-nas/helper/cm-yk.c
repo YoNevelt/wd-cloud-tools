@@ -5,8 +5,12 @@
  * Must be started as root (the dashboard's PHP runs as root). Secrets come on standard input, never as arguments.
  * Every command prints one line of JSON: {"ok":true,...} or {"ok":false,"error":"..."}.
  *
- *   cm-yk find                          which YubiKey device would be used (no USB traffic)
- *   cm-yk status                        firmware version, serial number, what is in slot 1 and slot 2
+ *   cm-yk find                          the YubiKeys plugged in (no USB traffic): id (the USB port), product, device
+ *   cm-yk list                          the same, each with its status (as status)
+ *   cm-yk status [--key ID]             firmware version, serial number, what is in slot 1 and slot 2
+ *
+ * program, chal and status take --key ID (an id from find/list) when more than one YubiKey is plugged in;
+ * without it they refuse to choose.
  *   cm-yk program SLOT [--touch] [--overwrite]
  *                                       stdin: the 20-byte secret (seed) as 40 hex digits. Writes an HMAC-SHA1
  *                                       challenge-response configuration (variable-length challenges, as
@@ -23,6 +27,7 @@
  */
 #define _GNU_SOURCE
 #include <dirent.h>
+#include <limits.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdarg.h>
@@ -187,10 +192,13 @@ static int report_usage(const unsigned char *d, size_t len, unsigned *page, unsi
     return -1;
 }
 
+#define MAX_KEYS 8
+
 struct found {
-    int kind;                 /* 1 hidraw, 2 usbfs */
-    char name[64];            /* hidrawN or the USB device's sysfs name (1-1) */
-    char node[256];           /* device node to open */
+    int kind;                 /* 1 hidraw, 2 usbfs, 3 simulator (test builds) */
+    char id[64];              /* the USB device's sysfs name (1-1, 1-1.2): which port; "sim1" in test builds */
+    char product[128];        /* the USB product string, e.g. "YubiKey OTP+FIDO+CCID" */
+    char node[256];           /* device node to open (the socket in test builds) */
     unsigned devmajor, devminor;
     int ifc;                  /* usbfs: interface number of the keyboard */
     unsigned pid;
@@ -201,22 +209,25 @@ static int dev_numbers(const char *sysdev, unsigned *ma, unsigned *mi) {
     return read_text(sysdev, b, sizeof b) || sscanf(b, "%u:%u", ma, mi) != 2 ? -1 : 0;
 }
 
-/* the hidraw device of a YubiKey's keyboard interface (usage page 1, usage 6) */
-static int find_hidraw(struct found *f) {
-    char path[512];
+/* the hidraw device of USB device `id`'s keyboard interface (usage page 1, usage 6), if the kernel has hidraw */
+static int hidraw_of(const char *id, struct found *f) {
+    char path[512], real[PATH_MAX], needle[80];
     pathf(path, sizeof path, "%s/class/hidraw", g_sys);
+    if (pathf(needle, sizeof needle, "/%s:", id)) return -1;
     DIR *dir = opendir(path);
     if (!dir) return -1;
     struct dirent *e;
     int ok = -1;
-    while ((e = readdir(dir)) != NULL) {
+    while (ok && (e = readdir(dir)) != NULL) {
         if (strncmp(e->d_name, "hidraw", 6) != 0) continue;
+        pathf(path, sizeof path, "%s/class/hidraw/%s/device", g_sys, e->d_name);
+        if (!realpath(path, real) || !strstr(real, needle)) continue;
         char ue[2048];
         pathf(path, sizeof path, "%s/class/hidraw/%s/device/uevent", g_sys, e->d_name);
         if (read_text(path, ue, sizeof ue)) continue;
-        char *id = strstr(ue, "HID_ID=");
+        char *hid = strstr(ue, "HID_ID=");
         unsigned bus, vid, pid;
-        if (!id || sscanf(id, "HID_ID=%x:%x:%x", &bus, &vid, &pid) != 3 || vid != YUBICO_VID) continue;
+        if (!hid || sscanf(hid, "HID_ID=%x:%x:%x", &bus, &vid, &pid) != 3 || vid != YUBICO_VID) continue;
         pathf(path, sizeof path, "%s/class/hidraw/%s/device/report_descriptor", g_sys, e->d_name);
         unsigned char desc[4096];
         int fd = open(path, O_RDONLY | O_CLOEXEC);
@@ -225,97 +236,127 @@ static int find_hidraw(struct found *f) {
         close(fd);
         unsigned page = 0, usage = 0;
         if (n <= 0 || report_usage(desc, (size_t)n, &page, &usage) || page != 1 || usage != 6) continue;
+        unsigned ma, mi;
         pathf(path, sizeof path, "%s/class/hidraw/%s/dev", g_sys, e->d_name);
-        if (dev_numbers(path, &f->devmajor, &f->devminor)) continue;
-        f->kind = 1;
-        f->pid = pid;
-        if (pathf(f->name, sizeof f->name, "%s", e->d_name)) continue;
+        if (dev_numbers(path, &ma, &mi)) continue;
         if (pathf(f->node, sizeof f->node, "%s/%s", g_dev, e->d_name)) continue;
+        f->kind = 1;
+        f->devmajor = ma;
+        f->devminor = mi;
         ok = 0;
-        break;
     }
     closedir(dir);
     return ok;
 }
 
-/* a YubiKey with a keyboard interface (class 3, protocol 1) on the USB bus, for usbfs */
-static int find_usb(struct found *f) {
-    char path[512];
-    pathf(path, sizeof path, "%s/bus/usb/devices", g_sys);
-    DIR *dir = opendir(path);
-    if (!dir) return -1;
-    struct dirent *e;
-    int ok = -1;
-    while (ok && (e = readdir(dir)) != NULL) {
-        if (e->d_name[0] == '.' || strchr(e->d_name, ':')) continue;      /* devices only, not interfaces */
-        unsigned vid, pid;
-        pathf(path, sizeof path, "%s/bus/usb/devices/%s/idVendor", g_sys, e->d_name);
-        if (read_hex(path, &vid) || vid != YUBICO_VID) continue;
-        pathf(path, sizeof path, "%s/bus/usb/devices/%s/idProduct", g_sys, e->d_name);
-        if (read_hex(path, &pid)) continue;
-        for (int i = 0; i < 8; i++) {
-            unsigned cls, proto;
-            char cfg[16] = "1";
-            pathf(path, sizeof path, "%s/bus/usb/devices/%s/bConfigurationValue", g_sys, e->d_name);
-            read_text(path, cfg, sizeof cfg);
-            pathf(path, sizeof path, "%s/bus/usb/devices/%s/%s:%s.%d/bInterfaceClass", g_sys, e->d_name, e->d_name, cfg, i);
-            if (read_hex(path, &cls)) continue;
-            pathf(path, sizeof path, "%s/bus/usb/devices/%s/%s:%s.%d/bInterfaceProtocol", g_sys, e->d_name, e->d_name, cfg, i);
-            if (read_hex(path, &proto)) continue;
-            if (cls != 3 || proto != 1) continue;
-            unsigned busnum, devnum;
-            char b[16];
-            pathf(path, sizeof path, "%s/bus/usb/devices/%s/busnum", g_sys, e->d_name);
-            if (read_text(path, b, sizeof b) || sscanf(b, "%u", &busnum) != 1) break;
-            pathf(path, sizeof path, "%s/bus/usb/devices/%s/devnum", g_sys, e->d_name);
-            if (read_text(path, b, sizeof b) || sscanf(b, "%u", &devnum) != 1) break;
-            pathf(path, sizeof path, "%s/bus/usb/devices/%s/dev", g_sys, e->d_name);
-            if (dev_numbers(path, &f->devmajor, &f->devminor)) break;
-            f->kind = 2;
-            f->ifc = i;
-            f->pid = pid;
-            if (pathf(f->name, sizeof f->name, "%s", e->d_name) || pathf(f->node, sizeof f->node, "%s/bus/usb/%03u/%03u", g_dev, busnum, devnum)) break;
-            ok = 0;
-            break;
-        }
-    }
-    closedir(dir);
-    return ok;
-}
+static int cmp_names(const void *a, const void *b) { return strcmp((const char *)a, (const char *)b); }
 
-/* is any YubiKey on the bus at all (for a better message)? */
-static int any_yubikey(void) {
-    char path[512];
+/* every YubiKey with a keyboard (OTP) interface - class 3, protocol 1 - on the USB bus, in port order; through
+   hidraw where the kernel has it, otherwise usbfs. *other: a Yubico device without one (a FIDO-only key). */
+static int find_keys(struct found *out, int max, int *other) {
+    int n = 0;
+    *other = 0;
+#ifdef CMYK_SIM
+    for (int i = 1; i <= max; i++) {
+        struct found *f = &out[n];
+        memset(f, 0, sizeof *f);
+        if (i == 1) pathf(f->node, sizeof f->node, "%s", sim_path()); else pathf(f->node, sizeof f->node, "%s.%d", sim_path(), i);
+        if (access(f->node, F_OK)) continue;
+        f->kind = 3;
+        f->pid = 0x0407;
+        pathf(f->id, sizeof f->id, "sim%d", i);
+        pathf(f->product, sizeof f->product, "YubiKey OTP+FIDO+CCID (simulated %d)", i);
+        n++;
+    }
+    if (n) return n;
+#endif
+    char path[512], names[32][64];
+    int nn = 0;
     pathf(path, sizeof path, "%s/bus/usb/devices", g_sys);
     DIR *dir = opendir(path);
     if (!dir) return 0;
     struct dirent *e;
-    int seen = 0;
-    while (!seen && (e = readdir(dir)) != NULL) {
-        unsigned vid;
-        if (e->d_name[0] == '.' || strchr(e->d_name, ':')) continue;
-        pathf(path, sizeof path, "%s/bus/usb/devices/%s/idVendor", g_sys, e->d_name);
-        if (!read_hex(path, &vid) && vid == YUBICO_VID) seen = 1;
+    while (nn < 32 && (e = readdir(dir)) != NULL) {
+        if (e->d_name[0] == '.' || strchr(e->d_name, ':') || strlen(e->d_name) >= 64) continue;      /* devices, not interfaces */
+        memcpy(names[nn++], e->d_name, strlen(e->d_name) + 1);
     }
     closedir(dir);
-    return seen;
+    qsort(names, (size_t)nn, sizeof names[0], cmp_names);
+    for (int d = 0; d < nn && n < max; d++) {
+        const char *name = names[d];
+        unsigned vid, pid;
+        pathf(path, sizeof path, "%s/bus/usb/devices/%s/idVendor", g_sys, name);
+        if (read_hex(path, &vid) || vid != YUBICO_VID) continue;
+        pathf(path, sizeof path, "%s/bus/usb/devices/%s/idProduct", g_sys, name);
+        if (read_hex(path, &pid)) continue;
+        struct found *f = &out[n];
+        memset(f, 0, sizeof *f);
+        int ifc = -1;
+        char cfg[16] = "1";
+        pathf(path, sizeof path, "%s/bus/usb/devices/%s/bConfigurationValue", g_sys, name);
+        read_text(path, cfg, sizeof cfg);
+        for (int i = 0; i < 8 && ifc < 0; i++) {
+            unsigned cls, proto;
+            pathf(path, sizeof path, "%s/bus/usb/devices/%s/%s:%s.%d/bInterfaceClass", g_sys, name, name, cfg, i);
+            if (read_hex(path, &cls)) continue;
+            pathf(path, sizeof path, "%s/bus/usb/devices/%s/%s:%s.%d/bInterfaceProtocol", g_sys, name, name, cfg, i);
+            if (read_hex(path, &proto)) continue;
+            if (cls == 3 && proto == 1) ifc = i;
+        }
+        if (ifc < 0) { *other = 1; continue; }
+        unsigned busnum, devnum;
+        char b[16];
+        pathf(path, sizeof path, "%s/bus/usb/devices/%s/busnum", g_sys, name);
+        if (read_text(path, b, sizeof b) || sscanf(b, "%u", &busnum) != 1) continue;
+        pathf(path, sizeof path, "%s/bus/usb/devices/%s/devnum", g_sys, name);
+        if (read_text(path, b, sizeof b) || sscanf(b, "%u", &devnum) != 1) continue;
+        pathf(path, sizeof path, "%s/bus/usb/devices/%s/dev", g_sys, name);
+        if (dev_numbers(path, &f->devmajor, &f->devminor)) continue;
+        if (pathf(f->id, sizeof f->id, "%s", name) || pathf(f->node, sizeof f->node, "%s/bus/usb/%03u/%03u", g_dev, busnum, devnum)) continue;
+        pathf(path, sizeof path, "%s/bus/usb/devices/%s/product", g_sys, name);
+        if (read_text(path, f->product, sizeof f->product) || !f->product[0]) pathf(f->product, sizeof f->product, "YubiKey");
+        f->kind = 2;
+        f->ifc = ifc;
+        f->pid = pid;
+        hidraw_of(name, f);
+        n++;
+    }
+    return n;
 }
 
-static int find_key(struct found *f) {
+static int valid_id(const char *s) {
+    size_t n = strlen(s);
+    if (!n || n > 32) return 0;
+    for (; *s; s++) if (!((*s >= '0' && *s <= '9') || (*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') || *s == '.' || *s == '-' || *s == ':')) return 0;
+    return 1;
+}
+
+/* the key to use: the one asked for (--key), or the only one plugged in */
+static int select_key(const char *want, struct found *f) {
+    struct found all[MAX_KEYS];
+    int other = 0, n = find_keys(all, MAX_KEYS, &other);
     memset(f, 0, sizeof *f);
-#ifdef CMYK_SIM
-    if (access(sim_path(), F_OK) == 0) {
-        f->kind = 3;
-        snprintf(f->node, sizeof f->node, "simulator");
-        f->pid = 0x0407;
-        return 0;
+    if (want) {
+        for (int i = 0; i < n; i++) if (!strcmp(all[i].id, want)) { *f = all[i]; return 0; }
+        fail("the chosen YubiKey (USB port %s) is not plugged in any more", want);
+        return -1;
     }
-#endif
-    if (!find_hidraw(f) || !find_usb(f)) return 0;
-    if (any_yubikey()) fail("a YubiKey is plugged in, but it has no OTP (keyboard) interface - a FIDO-only Security Key "
-                            "cannot do HMAC-SHA1 challenge-response, and on a YubiKey 5 the OTP application may be switched off");
+    if (n == 1) { *f = all[0]; return 0; }
+    if (n > 1) { fail("%d YubiKeys are plugged in - choose one", n); return -1; }
+    if (other) fail("a YubiKey is plugged in, but it has no OTP (keyboard) interface - a FIDO-only Security Key "
+                    "cannot do HMAC-SHA1 challenge-response, and on a YubiKey 5 the OTP application may be switched off");
     else fail("no YubiKey is plugged into the NAS");
     return -1;
+}
+
+static void print_key(const struct found *f) {
+    printf("\"id\":");
+    json_str(f->id);
+    printf(",\"product\":");
+    json_str(f->product);
+    printf(",\"transport\":\"%s\",\"device\":", f->kind == 1 ? "hidraw" : f->kind == 2 ? "usbfs" : "simulator");
+    json_str(f->node);
+    printf(",\"pid\":%u,\"interface\":%d", f->pid, f->ifc);
 }
 
 /* ---------------------------------------------------------------------------------------------------------- */
@@ -351,10 +392,9 @@ static int open_node(struct found *f) {
 static int yk_open(struct yk *k, struct found *f) {
     memset(k, 0, sizeof *k);
     k->fd = -1;
-    if (find_key(f)) return -1;
 #ifdef CMYK_SIM
     if (f->kind == 3) {
-        const char *sim = sim_path();
+        const char *sim = f->node;
         struct sockaddr_un a;
         memset(&a, 0, sizeof a);
         a.sun_family = AF_UNIX;
@@ -621,14 +661,14 @@ static int cmd_status(struct yk *k, struct found *f) {
         g_err[0] = 0;                                   /* the serial number is optional (it can be hidden) */
     }
     int known = version_at_least(&s, 2, 1, 0), touch_known = version_at_least(&s, 3, 0, 0);
-    printf("{\"ok\":true,\"version\":\"%d.%d.%d\",\"serial\":", s.major, s.minor, s.build);
+    printf("{\"ok\":true,");
+    print_key(f);
+    printf(",\"version\":\"%d.%d.%d\",\"serial\":", s.major, s.minor, s.build);
     if (serial >= 0) printf("%ld", serial); else printf("null");
-    printf(",\"transport\":\"%s\",\"device\":", k->kind == 1 ? "hidraw" : k->kind == 2 ? "usbfs" : "simulator");
-    json_str(k->kind == 3 ? "simulator" : f->node);
-    printf(",\"pid\":%u,\"slots_known\":%s,\"hmac\":%s,", f->pid, known ? "true" : "false", version_at_least(&s, 2, 2, 0) ? "true" : "false");
+    printf(",\"slots_known\":%s,\"hmac\":%s,", known ? "true" : "false", version_at_least(&s, 2, 2, 0) ? "true" : "false");
     print_slot("slot1", known && (s.touch_level & CFGSTATE_SLOT1_VALID), touch_known && (s.touch_level & CFGSTATE_SLOT1_TOUCH), 0);
     print_slot("slot2", known && (s.touch_level & CFGSTATE_SLOT2_VALID), touch_known && (s.touch_level & CFGSTATE_SLOT2_TOUCH), 1);
-    printf("}\n");
+    printf("}");
     return 0;
 }
 
@@ -700,7 +740,7 @@ static int cmd_chal(struct yk *k, int slot) {
 }
 
 static int usage(void) {
-    fprintf(stderr, "usage: cm-yk find | status | program 1|2 [--touch] [--overwrite] | chal 1|2   (secrets in hex on stdin)\n");
+    fprintf(stderr, "usage: cm-yk find | list | status [--key ID] | program 1|2 [--touch] [--overwrite] [--key ID] | chal 1|2 [--key ID]   (secrets in hex on stdin)\n");
     return 2;
 }
 
@@ -710,49 +750,70 @@ int main(int argc, char **argv) {
     if (getenv("CMYK_SYS")) g_sys = getenv("CMYK_SYS");
     if (getenv("CMYK_DEV")) g_dev = getenv("CMYK_DEV");
 #endif
-    const char *cmd = argv[1];
-    int slot = 0, touch = 0, overwrite = 0;
-    if (!strcmp(cmd, "program") || !strcmp(cmd, "chal")) {
+    const char *cmd = argv[1], *want = NULL;
+    int slot = 0, touch = 0, overwrite = 0, first = 2;
+    int is_prog = !strcmp(cmd, "program"), is_chal = !strcmp(cmd, "chal");
+    if (!is_prog && !is_chal && strcmp(cmd, "find") && strcmp(cmd, "status") && strcmp(cmd, "list")) return usage();
+    if (is_prog || is_chal) {
         if (argc < 3 || (strcmp(argv[2], "1") && strcmp(argv[2], "2"))) return usage();
         slot = argv[2][0] - '0';
-        for (int i = 3; i < argc; i++) {
-            if (!strcmp(argv[i], "--touch") && !strcmp(cmd, "program")) touch = 1;
-            else if (!strcmp(argv[i], "--overwrite") && !strcmp(cmd, "program")) overwrite = 1;
-            else return usage();
-        }
-    } else if (strcmp(cmd, "find") && strcmp(cmd, "status")) {
-        return usage();
-    } else if (argc != 2) {
-        return usage();
+        first = 3;
+    }
+    for (int i = first; i < argc; i++) {
+        if (!strcmp(argv[i], "--touch") && is_prog) touch = 1;
+        else if (!strcmp(argv[i], "--overwrite") && is_prog) overwrite = 1;
+        else if (!strcmp(argv[i], "--key") && i + 1 < argc && (is_prog || is_chal || !strcmp(cmd, "status")) && valid_id(argv[i + 1])) want = argv[++i];
+        else return usage();
     }
 
-    struct found f;
-    if (!strcmp(cmd, "find")) {
-        if (find_key(&f)) return print_error();
-        printf("{\"ok\":true,\"transport\":\"%s\",\"device\":", f.kind == 1 ? "hidraw" : f.kind == 2 ? "usbfs" : "simulator");
-        json_str(f.node);
-        printf(",\"name\":");
-        json_str(f.name);
-        printf(",\"pid\":%u,\"interface\":%d}\n", f.pid, f.ifc);
+    struct found all[MAX_KEYS], f;
+    int other = 0;
+    if (!strcmp(cmd, "find")) {                          /* no USB traffic */
+        int n = find_keys(all, MAX_KEYS, &other);
+        if (!n) { select_key(NULL, &f); return print_error(); }
+        printf("{\"ok\":true,\"count\":%d,\"keys\":[", n);
+        for (int i = 0; i < n; i++) { printf(i ? ",{" : "{"); print_key(&all[i]); printf("}"); }
+        printf("]}\n");
         return 0;
     }
 #ifndef CMYK_SIM
     if (geteuid() != 0) { fail("cm-yk must run as root"); return print_error(); }
 #endif
 
-    /* one program at a time talks to the key */
+    /* one program at a time talks to the keys */
     mkdir(RUN_DIR, 0700);
     int lock = open(RUN_DIR "/yk.lock", O_RDWR | O_CREAT | O_CLOEXEC, 0600);
     if (lock >= 0) flock(lock, LOCK_EX);
 
-    memset(&f, 0, sizeof f);
     struct yk k;
-    int rc;
-    if (yk_open(&k, &f)) {
+    int rc = 0;
+    memset(&k, 0, sizeof k);
+    k.fd = -1;
+    if (!strcmp(cmd, "list")) {                          /* every key with its status */
+        int n = find_keys(all, MAX_KEYS, &other);
+        printf("{\"ok\":true,\"keys\":[");
+        for (int i = 0; i < n; i++) {
+            if (i) printf(",");
+            g_err[0] = 0;
+            if (yk_open(&k, &all[i]) || cmd_status(&k, &all[i])) {
+                printf("{\"ok\":false,");
+                print_key(&all[i]);
+                printf(",\"error\":");
+                json_str(g_err);
+                printf("}");
+            }
+            yk_close(&k);
+        }
+        printf("]}\n");
+        if (lock >= 0) close(lock);
+        return 0;
+    }
+    if (select_key(want, &f) || yk_open(&k, &f)) {
         rc = -1;
     } else if (!strcmp(cmd, "status")) {
         rc = cmd_status(&k, &f);
-    } else if (!strcmp(cmd, "program")) {
+        if (!rc) printf("\n");
+    } else if (is_prog) {
         rc = cmd_program(&k, slot, touch, overwrite);
     } else {
         rc = cmd_chal(&k, slot);

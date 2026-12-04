@@ -109,6 +109,9 @@ const assert = (cond, what) => { if (!cond) throw new Error('FAILED: ' + what); 
   await p.waitForSelector('.cmv_yk_seedtext');
   assert(/^Set up the key for "UI YK/.test(await p.textContent('.cmv_yk_new .cmv_frame_t')) && /multi component vault key/.test(await p.textContent('#cmv_dbody .cmv_keywarn')),
     'create: the warning, frame "Set up the key for ..."');
+  await p.waitForFunction(() => /Detected YubiKey: /.test((document.querySelector('#cmv_dbody .cmv_ykinfo') || {}).textContent || ''));
+  assert(/Detected YubiKey: YubiKey OTP\+FIDO\+CCID \(simulated 1\) · serial 12345678 · firmware 5\.4\.3/.test(await p.textContent('#cmv_dbody .cmv_ykinfo'))
+    && !(await p.isVisible('.cmv_yk_keysel')), 'one key: "Detected YubiKey" with its details under the warning, no drop-down');
   assert((await p.$$eval('input[name=cmv_yk_slot]', a => a.map(e => e.value).join(','))) === '1,2' && await p.isChecked('input[name=cmv_yk_slot][value="2"]'), 'slot 1 above slot 2 (slot 2 chosen)');
   {
     const f1 = await p.$eval('.cmv_yk_usecur', e => getComputedStyle(e.parentNode).fontSize), f2 = await p.$eval('.cmv_yk_newcfg', e => getComputedStyle(e.parentNode).fontSize);
@@ -150,7 +153,7 @@ const assert = (cond, what) => { if (!cond) throw new Error('FAILED: ' + what); 
   { const c = await p.locator('#cmv_count').boundingBox(); assert(/^\d+ vaults$/.test(await p.textContent('#cmv_count')) && c.height < 24, 'the vault count stays on one line (' + Math.round(c.height) + 'px)'); }
   await p.locator('#cmv_detail button', { hasText: 'Unlock' }).click();
   await p.waitForSelector('#cmv_dbody .cmv_yk_slot');
-  assert(/^Provide the multi component vault key for "UI YK/.test(await p.textContent('#cmv_dbody')) && /^Key/.test(await p.textContent('.cmv_yk_now .cmv_frame_t'))
+  assert(/Provide the multi component vault key for "UI YK/.test(await p.textContent('#cmv_dbody')) && /^Key/.test(await p.textContent('.cmv_yk_now .cmv_frame_t'))
     && await p.textContent('.cmv_yk_now label.cmv_l') === 'Password', 'unlock: "Provide the multi component vault key for", "Key" frame, "Password" label');
   assert((await p.locator('#cmv_dbody .cmv_yk_slot').count()) === 2 && !(await p.isChecked('.cmv_yk_slot[data-slot="2"]')), 'unlock: slot 1 and slot 2 offered, none ticked');
   {
@@ -198,6 +201,23 @@ const assert = (cond, what) => { if (!cond) throw new Error('FAILED: ' + what); 
   await p.click('.cmv_tabs span[data-t=recovery]');
   assert(/^Key/.test(await p.textContent('.cmv_yk_now .cmv_frame_t')) && await p.isVisible('.cmv_yk_now label.cmv_l') && await p.getAttribute('.cmv_showrk', 'class') === 'cmv_danger cmv_showrk'
     && (await p.locator('#cmv_dbody button', { hasText: /^Reset password$/ }).count()) === 1, 'Recovery Key tab: "Key" frame, "Password" label, red "Display Recovery Key", "Reset password"');
+  // a second key plugged in
+  const sim2 = require('child_process').spawn('python3', [__dirname + '/yk_sim.py', '/tmp/cv-yk.sock.2', '--serial', '10300555'], { stdio: 'ignore' });
+  try {
+    await p.click('.cmv_tabs span[data-t=password]');
+    await p.waitForFunction(() => /Multiple YubiKeys detected \(2\)/.test((document.querySelector('#cmv_dbody .cmv_ykinfo') || {}).textContent || ''), null, { timeout: 15000 });
+    assert(/overwriting the settings of the wrong key could lose the access/.test(await p.textContent('#cmv_dbody .cmv_ykinfo')), 'two keys: "Multiple YubiKeys detected" under the warning');
+    await p.waitForSelector('.cmv_yk_now .cmv_yk_keysel');
+    const opts = await p.$$eval('.cmv_yk_now .cmv_yk_keysel option', o => o.map(e => e.value + '=' + e.textContent));
+    assert(opts.length === 2 && /^sim1=.*serial 12345678 · firmware 5\.4\.3$/.test(opts[0]) && /^sim2=.*serial 10300555/.test(opts[1]), 'Current key: a drop-down of the keys with their details: ' + opts.join(' | '));
+    await p.check('.cmv_yk_use');
+    await p.waitForSelector('.cmv_yk_new .cmv_yk_keysel');
+    assert(/Slot 2 \(long touch\): set up for challenge-response/.test(await p.textContent('.cmv_yk_box')), 'New key, first key: its slot 2 is set up');
+    await p.selectOption('.cmv_yk_new .cmv_yk_keysel', 'sim2');
+    assert(/Slot 2 \(long touch\): empty/.test(await p.textContent('.cmv_yk_box')) && await p.isChecked('.cmv_yk_newcfg'), '... the second key: its own slots (empty)');
+  } finally { sim2.kill(); try { require('fs').unlinkSync('/tmp/cv-yk.sock.2'); } catch (e) {} }
+  await p.waitForFunction(() => /Detected YubiKey: /.test((document.querySelector('#cmv_dbody .cmv_ykinfo') || {}).textContent || ''), null, { timeout: 15000 });
+  assert(!(await p.isVisible('.cmv_yk_keysel')), 'unplugged again: one key, no drop-downs');
   await btn('Close').click();
   await p.locator('#cmv_detail button', { hasText: 'Lock' }).first().click();
   await p.waitForSelector('#cmv_detail .cmv_badge.cmv_locked', { timeout: 120000 });

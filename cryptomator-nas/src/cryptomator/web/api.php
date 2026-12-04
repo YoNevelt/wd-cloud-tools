@@ -220,23 +220,22 @@ switch ($in['action']) {
     case 'yk_present':
         cv_reply(array('ok' => true, 'present' => cv_yk_present()));
 
-    case 'yk_status':
-        $st = cv_yk_status($error);
-        if ($st === null) cv_reply(array('ok' => false, 'error' => $error, 'present' => cv_yk_present()));
-        unset($st['ok']);
-        cv_reply(array('ok' => true, 'present' => true, 'key' => $st));
+    case 'yk_status':                    // every key plugged in, with its status
+        $keys = cv_yk_list($error);
+        if ($keys === null) cv_reply(array('ok' => false, 'error' => $error, 'present' => cv_yk_present()));
+        cv_reply(array('ok' => true, 'present' => count($keys), 'keys' => $keys));
 
     case 'yk_seed':
         cv_reply(array('ok' => true, 'seed' => bin2hex(random_bytes(20))));
 
     case 'yk_program':
-        $ok = cv_yk_program(isset($in['slot']) ? $in['slot'] : 0, $pw('seed'), !empty($in['touch']), !empty($in['overwrite']), $error);
+        $ok = cv_yk_program(isset($in['slot']) ? $in['slot'] : 0, $pw('seed'), !empty($in['touch']), !empty($in['overwrite']), $pw('key'), $error);
         cv_result($ok, 'Slot ' . (int)$in['slot'] . ' of the YubiKey is set up for HMAC-SHA1 challenge-response.', $error);
 
     case 'yk_test':
         $slot = cv_yk_slot(isset($in['slot']) ? $in['slot'] : 0);
         if (!$slot) cv_result(false, '', 'Choose slot 1 or 2.');
-        $ok = cv_yk_response($slot, cv_yk_new_challenge(), $error) !== '';
+        $ok = cv_yk_response($slot, cv_yk_new_challenge(), $pw('key'), $error) !== '';
         cv_result($ok, 'Slot ' . $slot . ' answers HMAC-SHA1 challenge-response.', $error);
 
     case 'log':

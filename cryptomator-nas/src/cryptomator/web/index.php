@@ -21,6 +21,8 @@ $cv_denied = cv_check_admin($cv_user);
 .cmv_root .cmv_keywarn { display: flex; gap: 10px; align-items: flex-start; margin: 2px 0 6px 0; line-height: 20px; }
 .cmv_root .cmv_keywarn svg { flex: 0 0 auto; margin-top: 2px; }
 .cmv_root .cmv_keywarn p { margin: 0 0 6px 0; }
+.cmv_root .cmv_ykinfo .cmv_keywarn { margin-top: 4px; }
+.cmv_root .cmv_field select.cmv_yk_keysel { max-width: 100%; }
 .cmv_root .cmv_note { position: relative; background: #f7f7f7; border: 1px solid #e4e4e4; padding: 6px 28px 6px 10px; margin: 6px 0; }
 .cmv_root .cmv_note .cmv_x { position: absolute; right: 4px; top: 2px; border: 0; background: none; font-size: 16px; line-height: 18px; padding: 2px 6px; cursor: pointer; color: #777; min-width: 0; }
 .cmv_root .cmv_err { color: #c62828; }
@@ -404,7 +406,7 @@ var CMV = {
     // --- unlock / lock / test ---------------------------------------------------------------------
     unlockDialog: function (v) {
         var body = $('<div>');
-        body.append($('<div>').text('Provide the multi component vault key for "' + v.name + '":'));
+        body.append(CMV.ykInfoBox()).append($('<div>').text('Provide the multi component vault key for "' + v.name + '":'));
         var pf = CMV.ykNowForm(v, 'Key');
         body.append(pf.el);
         var out = $('<div class="cmv_msg">').appendTo(body);
@@ -425,7 +427,7 @@ var CMV = {
 
     // secret: { password, slot } (the typed part; slot 1/2: the YubiKey's response comes first); done(ok, message)
     unlock: function (v, secret, done) {
-        CMV.call('unlock', { id: v.id, password: secret.password, yubikey_slot: secret.slot || 0 }, function (r) {
+        CMV.call('unlock', { id: v.id, password: secret.password, yubikey_slot: secret.slot || 0, yubikey_key: secret.key || '' }, function (r) {
             if (!r.ok) { CMV.reload(); done(false, r.error); return; }
             var finish = function (st) {
                 CMV.reload();
@@ -748,7 +750,7 @@ var CMV = {
 
     // --- YubiKey (HMAC-SHA1 challenge-response) -------------------------------------------------
     // Everything YubiKey only shows while a key is plugged into the NAS; open dialogs follow plugging it in or out.
-    ykInfo: null,          // last answer of yk_status
+    ykKeys: null,          // last answer of yk_status: every key plugged in, with its status
     ykTimer: null,
     ykListeners: [],       // { el, cb } of the forms on screen
     ykWatch: function (el, cb) {
@@ -758,9 +760,9 @@ var CMV = {
             CMV.ykListeners = $.grep(CMV.ykListeners, function (l) { return $.contains(document.documentElement, l.el[0]); });
             if (!CMV.ykListeners.length && CMV.ykTimer) { CMV.ykStop(); return; }
             CMV.call('yk_present', {}, function (r) {
-                if (!r.ok || !CMV.st || r.present === !!CMV.st.yubikey) return;
+                if (!r.ok || !CMV.st || r.present === (CMV.st.yubikey || 0)) return;
                 CMV.st.yubikey = r.present;
-                CMV.ykInfo = null;
+                CMV.ykKeys = null;
                 $.each(CMV.ykListeners.slice(), function (i, l) { if ($.contains(document.documentElement, l.el[0])) l.cb(r.present); });
             });
         };
@@ -769,11 +771,60 @@ var CMV = {
     },
     ykStop: function () { if (CMV.ykTimer) clearInterval(CMV.ykTimer); CMV.ykTimer = null; CMV.ykListeners = []; },
     ykLoad: function (done) {
+        if (CMV.ykLoading) { CMV.ykLoading.push(done); return; }
+        CMV.ykLoading = [done];
         CMV.call('yk_status', {}, function (r) {
-            CMV.ykInfo = r.ok ? r.key : null;
-            if (!r.ok && r.present === false) CMV.st.yubikey = false;
-            done(CMV.ykInfo, r.ok ? '' : r.error);
+            CMV.ykKeys = r.ok ? r.keys : null;
+            if (CMV.st) CMV.st.yubikey = r.present || 0;
+            var w = CMV.ykLoading;
+            CMV.ykLoading = null;
+            $.each(w, function (i, f) { f(CMV.ykKeys, r.ok ? '' : r.error); });
         });
+    },
+    ykKeyLabel: function (k) {
+        return k.product + (k.serial ? ' · serial ' + k.serial : '') + (k.version ? ' · firmware ' + k.version : '');
+    },
+    ykKey: function (id) {
+        var f = null;
+        $.each(CMV.ykKeys || [], function (i, k) { if (k.id === id) f = k; });
+        return f || (CMV.ykKeys && CMV.ykKeys[0]) || null;
+    },
+    // a drop-down of the keys plugged in (shown with two or more); st.key: the chosen key's id
+    ykKeySelect: function (st, onChange) {
+        var sel = $('<select class="cmv_yk_keysel">');
+        $.each(CMV.ykKeys || [], function (i, k) { $('<option>').val(k.id).text(CMV.ykKeyLabel(k) + (k.ok === false ? ' - cannot be read' : '')).appendTo(sel); });
+        if (!CMV.ykKey(st.key) || CMV.ykKey(st.key).id !== st.key) st.key = CMV.ykKeys && CMV.ykKeys.length ? CMV.ykKeys[0].id : '';
+        sel.val(st.key).on('change', function () { st.key = this.value; onChange(); });
+        return $('<div class="cmv_field cmv_yk_keyfield">').append($('<label class="cmv_l">').text('YubiKey')).append(sel);
+    },
+    // under the warning at the top: which YubiKey is plugged in, or that there are several
+    ykInfoBox: function () {
+        var w = $('<div class="cmv_ykinfo">');
+        var icon = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="flex:0 0 auto;margin-top:2px;color:#1a6fb5">'
+            + '<circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 11v6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>'
+            + '<circle cx="12" cy="7.3" r="1.4" fill="currentColor"/></svg>';
+        var render = function () {
+            w.empty();
+            var n = (CMV.st && CMV.st.yubikey) || 0;
+            if (!n) return;
+            if (!CMV.ykKeys) { CMV.ykLoad(function () { if ($.contains(document.documentElement, w[0])) render(); }); return; }
+            var row = $('<div class="cmv_keywarn">').append(icon).appendTo(w), t = $('<div>').appendTo(row);
+            if (CMV.ykKeys.length > 1) {
+                $('<p>').text('Multiple YubiKeys detected (' + CMV.ykKeys.length + '). Please make sure you choose the correct one for each task: '
+                    + 'overwriting the settings of the wrong key could lose the access to the vaults it is used with.').appendTo(t);
+            } else if (CMV.ykKeys.length === 1) {
+                $('<p>').text('Detected YubiKey: ' + CMV.ykKeyLabel(CMV.ykKeys[0]) + (CMV.ykKeys[0].ok === false ? ' - it cannot be read: ' + CMV.ykKeys[0].error : '')).appendTo(t);
+            }
+            if (!CMV.noteHidden('yk')) {
+                var note = $('<p class="cmv_hint cmv_yk_note" style="position:relative;padding-right:22px;">').text('The dashboard reports YubiKeys as "Unsupported USB Device" '
+                    + '(code 1120): that only means the NAS cannot use them as drives. It does not affect the keys - you can delete the notification.').appendTo(t);
+                $('<button type="button" class="cmv_x" title="Do not show this again" style="position:absolute;right:0;top:-2px;">').html('&times;')
+                    .on('click', function () { CMV.noteHide('yk'); note.remove(); }).appendTo(note);
+            }
+        };
+        render();
+        CMV.ykWatch(w, render);
+        return w;
     },
     ykSlotText: function (info, n) {
         var s = info['slot' + n];
@@ -791,11 +842,15 @@ var CMV = {
         var f = $('<div class="cmv_field">').appendTo(w);
         $('<label class="cmv_l">').text('Password').appendTo(f);
         var input = $('<input type="password" autocomplete="off" class="cmv_yk_pw">').appendTo(f);
-        var st = { slot: 0 }, onEnter = null;
+        var st = { slot: 0, key: '' }, onEnter = null;
         input.on('keydown', function (e) { if (e.keyCode === 13 && onEnter) onEnter(); });
         var render = function () {
             ykBox.empty();
             if (!(CMV.st && CMV.st.yubikey)) { st.slot = 0; return; }
+            if (CMV.st.yubikey > 1) {
+                if (!CMV.ykKeys) { CMV.ykLoad(function () { if ($.contains(document.documentElement, w[0])) render(); }); return; }
+                ykBox.append(CMV.ykKeySelect(st, function () {}));
+            }
             $.each([1, 2], function (i, n) {
                 $('<label class="cmv_check">').append($('<input type="checkbox" class="cmv_yk_slot">').attr('data-slot', n).prop('checked', st.slot === n)
                     .on('change', function () { st.slot = this.checked ? n : 0; render(); }))
@@ -812,7 +867,8 @@ var CMV = {
             get: function () {
                 var slot = CMV.st.yubikey ? st.slot : 0;
                 if (!slot && !input.val()) return { error: 'Enter the password' + (CMV.st.yubikey ? ', or tick a YubiKey slot.' : '.') };
-                return { password: input.val(), slot: slot };
+                if (slot && CMV.st.yubikey > 1 && !st.key) return { error: 'Choose the YubiKey.' };
+                return { password: input.val(), slot: slot, key: slot && CMV.st.yubikey > 1 ? st.key : '' };
             }
         };
     },
@@ -826,7 +882,7 @@ var CMV = {
         var pwHead = $('<div>').appendTo(w);
         var plain = CMV.passwordForm('New password');
         var pwBox = $('<div class="cmv_sub">').append(plain.el).appendTo(w);
-        var st = { use: false, usePw: true, slot: 2, mode: '', seedMode: 'gen', seed: '', touch: false, replace: false, loading: false, error: '' };
+        var st = { use: false, usePw: true, key: '', slot: 2, mode: '', seedMode: 'gen', seed: '', touch: false, replace: false, loading: false, error: '' };
         var out = function () { return $('<div class="cmv_msg">'); };
         var load = function () {
             st.loading = true; st.error = '';
@@ -845,21 +901,17 @@ var CMV = {
                 st.usePw = this.checked; render();
             })).append(' Use password').appendTo(pwHead);
             if (!st.use) return;
-            var info = CMV.ykInfo;
-            if (!info && !st.loading && !st.error) load();
+            if (!CMV.ykKeys && !st.loading && !st.error) load();
             if (st.loading) { box.append('<div><span class="cmv_spin"></span>Reading the YubiKey...</div>'); return; }
-            if (!info) {
+            if (!CMV.ykKeys || !CMV.ykKeys.length) {
                 box.append($('<div class="cmv_err">').text(st.error || 'The YubiKey could not be read.'))
                     .append($('<button type="button">').text('Try again').on('click', load));
                 return;
             }
-            if (!CMV.noteHidden('yk')) {
-                var note = $('<div class="cmv_note cmv_hint cmv_yk_note">').appendTo(box);
-                $('<div>').text('YubiKey ' + info.version + (info.serial ? ', serial ' + info.serial : '') + ' (plugged into the NAS)').appendTo(note);
-                $('<div>').text('The dashboard reports it as an "Unsupported USB Device" (code 1120): that only means the NAS cannot use it '
-                    + 'as a drive. It does not affect the key - you can delete the notification.').appendTo(note);
-                $('<button type="button" class="cmv_x" title="Do not show this again">').html('&times;').on('click', function () { CMV.noteHide('yk'); note.remove(); }).appendTo(note);
-            }
+            if (CMV.ykKeys.length > 1) box.append(CMV.ykKeySelect(st, function () { st.mode = ''; st.replace = false; render(); }));
+            var info = CMV.ykKey(st.key);
+            st.key = info.id;
+            if (info.ok === false) { box.append($('<div class="cmv_err">').text('This YubiKey cannot be read: ' + info.error)); return; }
             var sf = $('<div class="cmv_field">').appendTo(box);
             $('<label class="cmv_l">').text('Slot').appendTo(sf);
             $.each([1, 2], function (i, n) {
@@ -916,7 +968,7 @@ var CMV = {
                 btn.prop('disabled', true);
                 o.html('<span class="cmv_spin"></span>').append(document.createTextNode('Writing slot ' + st.slot + ' and testing it'
                     + (st.touch ? ' - touch the YubiKey on the NAS when it blinks' : '') + '...')).attr('class', 'cmv_msg');
-                CMV.call('yk_program', { slot: st.slot, seed: seed, touch: st.touch, overwrite: !!s.configured }, function (r) {
+                CMV.call('yk_program', { slot: st.slot, key: st.key, seed: seed, touch: st.touch, overwrite: !!s.configured }, function (r) {
                     if (!r.ok) { valid(); o.text(r.error).attr('class', 'cmv_msg cmv_err'); return; }
                     st.mode = 'use'; st.seed = ''; st.replace = false;
                     CMV.ykLoad(function () { render(); box.append($('<div class="cmv_ok cmv_yk_done">').text(r.message)); });
@@ -938,8 +990,8 @@ var CMV = {
                 if (!useKey && !usePw) return { error: 'Tick "Use YubiKey OTP HMAC-SHA1 challenge-response" and/or "Use password".' };
                 var slot = 0;
                 if (useKey) {
-                    var info = CMV.ykInfo;
-                    if (!info) return { error: 'The YubiKey could not be read.' };
+                    var info = CMV.ykKeys && CMV.ykKey(st.key);
+                    if (!info || info.ok === false) return { error: 'The YubiKey could not be read.' };
                     var s = info['slot' + st.slot];
                     if (st.mode !== 'use' || !s.configured || s.touch_triggered) return { error: 'Configure slot ' + st.slot + ' of the YubiKey first (button "Configure slot ' + st.slot + '"), or choose its current setup.' };
                     slot = st.slot;
@@ -952,7 +1004,7 @@ var CMV = {
                     if (p.p1 !== p.p2) return { error: 'The passwords do not match.' };
                     pw = p.p1;
                 }
-                return { password: pw, slot: slot };
+                return { password: pw, slot: slot, key: slot && CMV.ykKeys && CMV.ykKeys.length > 1 ? st.key : '' };
             }
         };
     },
@@ -1087,7 +1139,7 @@ var CMV = {
 
         var step4 = function () {
             var b = $('<div>').append(stepline(3));
-            b.append(CMV.keyWarning());
+            b.append(CMV.keyWarning()).append(CMV.ykInfoBox());
             var pf = CMV.ykNewForm('Set up the key for "' + data.name + '"');
             b.append(pf.el);
             var f = $('<div class="cmv_field">').appendTo(b);
@@ -1100,14 +1152,14 @@ var CMV = {
                 if (p.error) { o.text(p.error).attr('class', 'cmv_msg cmv_err'); return; }
                 var withKey = b.find('input[name=cmv_rk]:checked').val() === '1';
                 CMV.busy(true, o, 'Creating the vault... this takes about 10 to 20 seconds on the NAS.');
-                CMV.call('create', { name: data.name, parent: data.parent, user: data.user, password: p.password, yubikey_slot: p.slot,
+                CMV.call('create', { name: data.name, parent: data.parent, user: data.user, password: p.password, yubikey_slot: p.slot, yubikey_key: p.key,
                     recovery_key: withKey, mount: pv.mount, share: pv.share }, function (r) {
                     CMV.busy(false);
                     if (!r.ok) { o.text(r.error).attr('class', 'cmv_msg cmv_err'); return; }
                     pv.id = r.id;
                     CMV.cur = r.id;
                     CMV.reload();
-                    var secret = { password: p.password, slot: p.slot };
+                    var secret = { password: p.password, slot: p.slot, key: p.key };
                     if (withKey && r.recovery_key) step5(r.recovery_key, secret); else step6(secret);
                 });
             };
@@ -1221,7 +1273,7 @@ var CMV = {
         var f = $('<div class="cmv_field">').appendTo(c);
         $('<label class="cmv_l">').text('Recovery key (44 words)').appendTo(f);
         var key = $('<textarea spellcheck="false">').appendTo(f);
-        c.append(CMV.keyWarning());
+        c.append(CMV.keyWarning()).append(CMV.ykInfoBox());
         var pf = CMV.ykNewForm('New key');
         c.append(pf.el);
         var o = $('<div class="cmv_msg">').appendTo(c);
@@ -1231,7 +1283,7 @@ var CMV = {
             var p = pf.get();
             if (p.error) { o.text(p.error).attr('class', 'cmv_msg cmv_err'); return; }
             CMV.busy(true, o, 'Checking the recovery key and setting the new password (about 10 to 20 seconds)...');
-            CMV.call('recover', { id: v.id, recovery_key: words.join(' '), new: p.password, new_yubikey_slot: p.slot }, function (r) {
+            CMV.call('recover', { id: v.id, recovery_key: words.join(' '), new: p.password, new_yubikey_slot: p.slot, new_yubikey_key: p.key }, function (r) {
                 CMV.busy(false);
                 if (!r.ok) { o.text(r.error).attr('class', 'cmv_msg cmv_err'); return; }
                 CMV.closeDialog();
@@ -1278,7 +1330,7 @@ var CMV = {
                 if (unlocked) $('<div class="cmv_hint">').text('The vault is unlocked: saving changes the share right away.').appendTo(pane);
                 save = function () { var s = sf.data('get')(); return s.error ? s : { share: s }; };
             } else if (t === 'password') {
-                pane.append(CMV.keyWarning());
+                pane.append(CMV.keyWarning()).append(CMV.ykInfoBox());
                 var cur = CMV.ykNowForm(v, 'Current key');
                 pane.append(cur.el);
                 var pf = CMV.ykNewForm('New key');
@@ -1288,7 +1340,7 @@ var CMV = {
                     if (c0.error) { o.text(c0.error).attr('class', 'cmv_msg cmv_err'); return; }
                     if (p.error) { o.text(p.error).attr('class', 'cmv_msg cmv_err'); return; }
                     CMV.busy(true, o, 'Changing the key (about 15 to 30 seconds)' + (c0.slot || p.slot ? ' - touch the YubiKey on the NAS if it blinks' : '') + '...');
-                    CMV.call('change_password', { id: v.id, old: c0.password, old_yubikey_slot: c0.slot, new: p.password, new_yubikey_slot: p.slot }, function (r) {
+                    CMV.call('change_password', { id: v.id, old: c0.password, old_yubikey_slot: c0.slot, old_yubikey_key: c0.key, new: p.password, new_yubikey_slot: p.slot, new_yubikey_key: p.key }, function (r) {
                         CMV.busy(false);
                         if (!r.ok) { o.text(r.error).attr('class', 'cmv_msg cmv_err'); return; }
                         CMV.reload(function () {
@@ -1300,6 +1352,7 @@ var CMV = {
                 $('<div class="cmv_hint" style="margin-top:10px;">').text('Unlocked vaults keep working; the new key is needed from the next unlock.').appendTo(pane);
                 pane.append(CMV.ykElsewhere(v));
             } else if (t === 'recovery') {
+                pane.append(CMV.ykInfoBox());
                 $('<div>').text('Show the recovery key of this vault (needs the vault\'s key):').appendTo(pane);
                 var pw = CMV.ykNowForm(v, 'Key');
                 pane.append(pw.el);
@@ -1308,7 +1361,7 @@ var CMV = {
                     var p = pw.get();
                     if (p.error) { o.text(p.error).attr('class', 'cmv_msg cmv_err'); return; }
                     CMV.busy(true, o, 'Reading the recovery key...');
-                    CMV.call('recovery_key', { id: v.id, password: p.password, yubikey_slot: p.slot }, function (r) {
+                    CMV.call('recovery_key', { id: v.id, password: p.password, yubikey_slot: p.slot, yubikey_key: p.key }, function (r) {
                         CMV.busy(false);
                         pw.clear();
                         if (!r.ok) { o.text(r.error).attr('class', 'cmv_msg cmv_err'); return; }
