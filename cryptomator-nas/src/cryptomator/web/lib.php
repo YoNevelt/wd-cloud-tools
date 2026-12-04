@@ -2,7 +2,7 @@
 // Cryptomator Vaults (package "cryptomator") - functions shared by the page (index.php) and its API (api.php).
 // Compatible with PHP 7.0+ (OS 5 firmware ships PHP 7.4).
 
-define('CV_VERSION', '1.04');
+define('CV_VERSION', '1.05');
 define('CV_NAME', 'Cryptomator Vaults');
 define('CV_PKG', 'cryptomator');
 define('CV_ADMIN_GROUP', 'administrators');
@@ -751,13 +751,13 @@ function cv_yk_new_challenge()
 }
 
 // Writes an HMAC-SHA1 challenge-response configuration with $seed (40 hex digits) to a slot, then checks that
-// the key answers as the seed says.
+// the key answers as the secret says.
 function cv_yk_program($slot, $seed, $touch, $overwrite, &$error)
 {
     $slot = cv_yk_slot($slot);
     if (!$slot) { $error = 'Choose slot 1 or 2.'; return false; }
     $seed = strtolower(preg_replace('/\s+/', '', (string)$seed));
-    if (!preg_match('/^[0-9a-f]{40}$/', $seed)) { $error = 'The seed must be 40 hex digits (20 bytes: 0-9, a-f).'; return false; }
+    if (!preg_match('/^[0-9a-f]{40}$/', $seed)) { $error = 'The secret must be 40 hex digits (20 bytes: 0-9, a-f).'; return false; }
     $args = array('program', (string)$slot);
     if ($touch) $args[] = '--touch';
     if ($overwrite) $args[] = '--overwrite';
@@ -766,7 +766,7 @@ function cv_yk_program($slot, $seed, $touch, $overwrite, &$error)
     $r = cv_yk_response($slot, $ch, $error);
     if ($r === '') { $error = 'The slot was written, but the test failed: ' . $error; return false; }
     if (function_exists('hash_hmac') && !hash_equals(hash_hmac('sha1', hex2bin($ch), hex2bin($seed)), $r)) {
-        $error = 'The slot was written, but the key does not answer as the seed says.';
+        $error = 'The slot was written, but the key does not answer as the secret says.';
         return false;
     }
     return true;

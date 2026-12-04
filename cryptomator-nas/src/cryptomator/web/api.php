@@ -178,7 +178,7 @@ switch ($in['action']) {
         $v['challenge'] = $chal;      // a new challenge with every new password
         $vaults[$v['id']] = $v;
         if (!cv_vaults_save($vaults, $error)) cv_result(false, '', 'The password was changed, but the vault list could not be saved: ' . $error);
-        cv_result(true, 'Password changed. The old masterkey file is kept as a backup in the vault folder (masterkey.cryptomator.*.bkup) - '
+        cv_result(true, 'Key changed. The old masterkey file is kept as a backup in the vault folder (masterkey.cryptomator.*.bkup) - '
             . 'it still opens with the OLD password; delete it if that password was compromised.', '');
 
     case 'recovery_key':

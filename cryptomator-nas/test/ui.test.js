@@ -93,6 +93,24 @@ const assert = (cond, what) => { if (!cond) throw new Error('FAILED: ' + what); 
   assert(/and\/or "Use password"/.test(await dmsg()), 'neither ticked: refused');
   await p.check('.cmv_yk_use');
   await p.waitForSelector('.cmv_yk_seedtext');
+  assert(/^Set up the key for "UI YK/.test(await p.textContent('.cmv_yk_new .cmv_frame_t')) && /multi component vault key/.test(await p.textContent('#cmv_dbody .cmv_keywarn')),
+    'create: the warning, frame "Set up the key for ..."');
+  assert((await p.$$eval('input[name=cmv_yk_slot]', a => a.map(e => e.value).join(','))) === '1,2' && await p.isChecked('input[name=cmv_yk_slot][value="2"]'), 'slot 1 above slot 2 (slot 2 chosen)');
+  {
+    const f1 = await p.$eval('.cmv_yk_usecur', e => getComputedStyle(e.parentNode).fontSize), f2 = await p.$eval('.cmv_yk_newcfg', e => getComputedStyle(e.parentNode).fontSize);
+    assert(f1 === f2, '"Use the current setup" (not possible) keeps the font size: ' + f1 + ' / ' + f2);
+  }
+  await p.click('.cmv_yk_note .cmv_x');
+  assert(!(await p.isVisible('.cmv_yk_note')), 'the YubiKey note closes');
+  await p.locator('label.cmv_radio', { hasText: 'Enter a secret' }).locator('input').check();
+  assert(!(await p.isVisible('.cmv_yk_note')) && await p.isDisabled('.cmv_yk_program') && /cmv_danger/.test(await p.getAttribute('.cmv_yk_program', 'class')),
+    'it stays closed; "Configure slot 2" red and disabled without a secret');
+  await p.fill('.cmv_yk_seedin', '0123');
+  assert(await p.isDisabled('.cmv_yk_program'), '... and with a short one');
+  await p.fill('.cmv_yk_seedin', '01234567 89abcdef 01234567 89abcdef 01234567');
+  assert(!(await p.isDisabled('.cmv_yk_program')), '... enabled with 40 hex digits');
+  await p.locator('label.cmv_radio', { hasText: 'Generate a secret' }).locator('input').check();
+  await p.waitForSelector('.cmv_yk_seedtext');
   assert(await p.isDisabled('.cmv_yk_usecur') && await p.isChecked('.cmv_yk_newcfg') && /Slot 2 \(long touch\): empty/.test(await p.textContent('.cmv_yk_box')),
     'slot 2 empty: "Use the current setup" not possible, new configuration with a generated seed');
   await btn('Create Vault').click();
@@ -115,8 +133,11 @@ const assert = (cond, what) => { if (!cond) throw new Error('FAILED: ' + what); 
   await p.click('#cmv_t_lock');
   await p.waitForSelector('#cmv_detail .cmv_badge.cmv_locked', { timeout: 120000 });
   assert(!/YubiKey/.test(await p.textContent('#cmv_detail')), 'details: nothing says the vault uses a key');
+  { const c = await p.locator('#cmv_count').boundingBox(); assert(/^\d+ vaults$/.test(await p.textContent('#cmv_count')) && c.height < 24, 'the vault count stays on one line (' + Math.round(c.height) + 'px)'); }
   await p.locator('#cmv_detail button', { hasText: 'Unlock' }).click();
   await p.waitForSelector('#cmv_dbody .cmv_yk_slot');
+  assert(/^Provide the multi component vault key for "UI YK/.test(await p.textContent('#cmv_dbody')) && /^Key/.test(await p.textContent('.cmv_yk_now .cmv_frame_t'))
+    && await p.textContent('.cmv_yk_now label.cmv_l') === 'Password', 'unlock: "Provide the multi component vault key for", "Key" frame, "Password" label');
   assert((await p.locator('#cmv_dbody .cmv_yk_slot').count()) === 2 && !(await p.isChecked('.cmv_yk_slot[data-slot="2"]')), 'unlock: slot 1 and slot 2 offered, none ticked');
   {
     const fr = await p.locator('#cmv_dbody .cmv_yk_now').boundingBox(), cb = await p.locator('.cmv_yk_slot[data-slot="2"]').boundingBox(), pw = await p.locator('#cmv_dbody .cmv_yk_pw').boundingBox();
@@ -142,9 +163,15 @@ const assert = (cond, what) => { if (!cond) throw new Error('FAILED: ' + what); 
   assert(true, 'unlocked with slot 2 + password');
   await p.locator('#cmv_detail button', { hasText: 'Vault Options' }).click();
   await p.click('.cmv_tabs span[data-t=password]');
-  assert(/Current password/.test(await p.textContent('.cmv_yk_now .cmv_frame_t')) && /New password/.test(await p.textContent('.cmv_yk_new .cmv_frame_t')),
-    'Password tab: "Current password" and "New password" frames');
-  assert(/ykman otp calculate SLOT [0-9a-f]{64}/.test(await p.textContent('.cmv_yk_cmd')), 'Password tab: how to open a vault on a computer (for every vault)');
+  assert(await p.textContent('.cmv_tabs span[data-t=password]') === 'Unlock key' && /Current key/.test(await p.textContent('.cmv_yk_now .cmv_frame_t'))
+    && /New key/.test(await p.textContent('.cmv_yk_new .cmv_frame_t')) && /multi component vault key/.test(await p.textContent('#cmv_dbody .cmv_keywarn')),
+    '"Unlock key" tab: the warning, "Current key" and "New key" frames');
+  assert(!(await p.isVisible('.cmv_yk_cmd')), 'how to open a vault on a computer: hidden until "Info"');
+  await p.click('.cmv_yk_infobtn');
+  assert(await p.isVisible('.cmv_yk_cmd') && /ykman otp calculate SLOT [0-9a-f]{64}/.test(await p.textContent('.cmv_yk_cmd')), '"Info": how to open a vault on a computer (for every vault)');
+  await p.click('.cmv_tabs span[data-t=recovery]');
+  assert(/^Key/.test(await p.textContent('.cmv_yk_now .cmv_frame_t')) && await p.isVisible('.cmv_yk_now label.cmv_l') && await p.getAttribute('.cmv_showrk', 'class') === 'cmv_danger cmv_showrk'
+    && (await p.locator('#cmv_dbody button', { hasText: /^Reset password$/ }).count()) === 1, 'Recovery Key tab: "Key" frame, "Password" label, red "Display Recovery Key", "Reset password"');
   await btn('Close').click();
   await p.locator('#cmv_detail button', { hasText: 'Lock' }).first().click();
   await p.waitForSelector('#cmv_detail .cmv_badge.cmv_locked', { timeout: 120000 });

@@ -101,13 +101,13 @@ windows follow plugging the key in or out within a few seconds.
   A wrong combination is just "Wrong password."
 * **New password** (create, change, reset with the recovery key): **Use YubiKey OTP HMAC-SHA1 challenge-response**
   and/or **Use password**. With the key: choose the slot, then **Use the current setup** (when the slot already does
-  challenge-response) or **New configuration** - a **generated seed** or a **seed you enter** (20 bytes, 40 hex
+  challenge-response) or **New configuration** - a **generated secret** or a **secret you enter** (20 bytes, 40 hex
   digits), optionally requiring a touch for every use. A slot in use is only replaced after you confirm it. The app
-  does not store the seed: keep it somewhere safe - with it you can set up a spare YubiKey (`ykman otp chalresp 2 <seed>`).
+  does not store the secret: keep it somewhere safe - with it you can set up a spare YubiKey (`ykman otp chalresp 2 <secret>`).
 * **The password** = the key's response to the vault's challenge (40 hex characters), then the password, if you use
   one. Every vault has a random challenge of its own (in `vaults.json`, not secret) - whether it uses a key or not -
   and every new password gets a new one.
-* **On a computer** (Cryptomator's desktop app has no YubiKey support), Vault Options › Password shows the command:
+* **On a computer** (Cryptomator's desktop app has no YubiKey support), Vault Options › Unlock key › Info shows the command:
   `ykman otp calculate SLOT <challenge>` (or `ykchalresp -SLOT -x <challenge>`) gives the response; type it, then
   the rest of the password, as the password. Without the key, the response is HMAC-SHA1 of the challenge with the
   seed. The recovery key works as always.
