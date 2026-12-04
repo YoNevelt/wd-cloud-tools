@@ -957,6 +957,34 @@ var CMV = {
         };
     },
 
+    // "Delete now" for the copies of older masterkey files (they still open the vault with the old key): asks first
+    keyBackups: function (v, n) {
+        var w = $('<div class="cmv_bkups" style="margin-top:8px;">');
+        var ask = function () {
+            w.empty();
+            var q = $('<div class="cmv_keywarn cmv_bkq">').appendTo(w);
+            q.append(CMV.keyWarning().find('svg').clone());
+            var t = $('<div>').appendTo(q);
+            $('<p>').text('Delete ' + (n > 1 ? 'the ' + n + ' old masterkey backups' : 'the old masterkey backup') + ' of "' + v.name + '"? '
+                + 'After this, the old key cannot open the vault any more - only the current key and the recovery key can. This cannot be undone.').appendTo(t);
+            $('<button type="button" class="cmv_danger cmv_bkdel">').text('Delete').on('click', function () {
+                var b = $(this).prop('disabled', true);
+                CMV.call('delete_key_backups', { id: v.id }, function (r) {
+                    w.empty();
+                    $('<div>').attr('class', 'cmv_msg ' + (r.ok ? 'cmv_ok' : 'cmv_err')).text(r.ok ? r.message : r.error).appendTo(w);
+                    if (!r.ok) b.prop('disabled', false);
+                });
+            }).appendTo(t);
+            $('<button type="button" style="margin-left:8px;">').text('Cancel').on('click', start).appendTo(t);
+        };
+        var start = function () {
+            w.empty();
+            $('<button type="button" class="cmv_danger cmv_bknow">').text('Delete now').on('click', ask).appendTo(w);
+        };
+        start();
+        return w;
+    },
+
     // the warning above a new key
     keyWarning: function () {
         var w = $('<div class="cmv_keywarn">');
@@ -1208,6 +1236,7 @@ var CMV = {
                 if (!r.ok) { o.text(r.error).attr('class', 'cmv_msg cmv_err'); return; }
                 CMV.closeDialog();
                 CMV.msg(r.message, 'cmv_ok');
+                if (r.backups) $('#cmv_msg').append(CMV.keyBackups(v, r.backups));
                 CMV.reload();
             });
         } }]);
@@ -1262,7 +1291,10 @@ var CMV = {
                     CMV.call('change_password', { id: v.id, old: c0.password, old_yubikey_slot: c0.slot, new: p.password, new_yubikey_slot: p.slot }, function (r) {
                         CMV.busy(false);
                         if (!r.ok) { o.text(r.error).attr('class', 'cmv_msg cmv_err'); return; }
-                        CMV.reload(function () { v = CMV.vault(v.id) || v; show('password'); o.text(r.message).attr('class', 'cmv_msg cmv_ok'); });
+                        CMV.reload(function () {
+                            v = CMV.vault(v.id) || v; show('password'); o.text(r.message).attr('class', 'cmv_msg cmv_ok');
+                            if (r.backups) o.after(CMV.keyBackups(v, r.backups));
+                        });
                     });
                 }).appendTo(pane);
                 $('<div class="cmv_hint" style="margin-top:10px;">').text('Unlocked vaults keep working; the new key is needed from the next unlock.').appendTo(pane);

@@ -2,7 +2,7 @@
 // Cryptomator Vaults (package "cryptomator") - functions shared by the page (index.php) and its API (api.php).
 // Compatible with PHP 7.0+ (OS 5 firmware ships PHP 7.4).
 
-define('CV_VERSION', '1.06');
+define('CV_VERSION', '1.07');
 define('CV_NAME', 'Cryptomator Vaults');
 define('CV_PKG', 'cryptomator');
 define('CV_ADMIN_GROUP', 'administrators');
@@ -804,6 +804,36 @@ function cv_secret_new($in, $pwKey, $slotKey, $challenge, &$error)
     if ($typed !== '' && !cv_password_ok($typed, $error)) return null;
     $r = cv_yk_response($slot, $challenge, $error);
     return $r === '' ? null : $r . $typed;
+}
+
+// Copies of older masterkey files (masterkey.cryptomator.<hash>.bkup, left by a password change or a reset):
+// each still opens the vault with the key it was made with. A copy identical to the current masterkey file
+// opens with the current key only - that one is a harmless backup and stays.
+function cv_old_key_backups($v)
+{
+    $dir = $v['path'];
+    $cur = @file_get_contents($dir . '/masterkey.cryptomator');
+    $out = array();
+    foreach ((array)@scandir($dir) as $n) {
+        if (!is_string($n) || !preg_match('/^masterkey\.cryptomator\.[0-9A-Za-z]{1,64}\.bkup$/', $n)) continue;
+        $f = $dir . '/' . $n;
+        if (is_link($f) || !is_file($f)) continue;
+        if ($cur !== false && @file_get_contents($f) === $cur) continue;
+        $out[] = $n;
+    }
+    sort($out);
+    return $out;
+}
+
+function cv_delete_old_key_backups($v, &$deleted, &$error)
+{
+    $deleted = 0;
+    $error = '';
+    foreach (cv_old_key_backups($v) as $n) {
+        if (!@unlink($v['path'] . '/' . $n)) { $error = 'Could not delete ' . $n . '.'; return false; }
+        $deleted++;
+    }
+    return true;
 }
 
 // ---------------------------------------------------------------------------------------------
