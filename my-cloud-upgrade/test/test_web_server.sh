@@ -80,6 +80,7 @@ check "foreign Origin refused" '[ "$(api adminsession1 "{\"action\":\"status\"}"
 check "cross-site fetch refused" '[ "$(api adminsession1 "{\"action\":\"status\"}" -H "X-MyCloudUpgrade: 1" -H "Sec-Fetch-Site: cross-site")" = 403 ]'
 check "GET refused" '[ "$(curl -s -o /dev/null -w "%{http_code}" -b PHPSESSID=adminsession1 -H "X-MyCloudUpgrade: 1" "$URL/api.php")" = 403 ]'
 check "test hooks ignored in the web server" '[ "$(MCU_TEST_USER=root api "" "{\"action\":\"status\"}" "${OK_HEADERS[@]}")" = 403 ]'
+check "keepalive: the dashboard's login session gets a new time (once a minute), unchanged" 'touch -d "-5 minutes" "$T/sess/sess_adminsession1"; c=$(cat "$T/sess/sess_adminsession1"); api adminsession1 "{\"action\":\"keepalive\"}" "${OK_HEADERS[@]}" >/dev/null; [ $(( $(date +%s) - $(stat -c %Y "$T/sess/sess_adminsession1") )) -lt 30 ] && [ "$(cat "$T/sess/sess_adminsession1")" = "$c" ]'
 check "no PHP errors in the server log" '! grep -qiE "PHP (Warning|Notice|Fatal|Deprecated)" "$T/server.log"'
 
 echo

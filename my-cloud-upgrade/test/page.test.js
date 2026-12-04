@@ -103,6 +103,11 @@ const check = (name, ok) => { console.log((ok ? '  ok    ' : '  FAIL  ') + name)
   w.disable_click_event = true; M.lastTouch = 0; $('#mcu_profile').trigger('input');
   check('not while the dashboard holds the timer', restarts === 1);
   w.disable_click_event = false;
+  { const asks = []; const rc = M.call; M.call = (a, d, done) => { asks.push(a); M.lastAsk = Date.now(); done({ ok: true }); };
+    M.lastAsk = 0; M.lastTouch = 0; restarts = 0;
+    $('#mcu').trigger('mousedown'); $('#mcu').trigger('wheel'); $('#mcu').trigger('keydown');
+    check('working on the page refreshes the login on the NAS once a minute', asks.join() === 'keepalive' && restarts === 1);
+    M.call = rc; }
 
   console.log('Apply (SSH):');
   const calls = []; const realCall = M.call;

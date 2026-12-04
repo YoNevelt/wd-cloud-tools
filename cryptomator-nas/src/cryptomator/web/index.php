@@ -165,17 +165,25 @@ var CMV = {
     lastTouch: 0,
     polling: {},
 
-    // --- helpers --------------------------------------------------------------------------------
-    // The dashboard logs out after its idle time and only counts its own clicks; activity here restarts its timer.
+    // Working in this app keeps the dashboard login alive, as working in the dashboard does: the dashboard's idle
+    // timer is restarted (at most every 15 s; not while the dashboard holds it, e.g. during a firmware update),
+    // and after a minute without a request to the NAS a short one refreshes the login there too - the dashboard
+    // checks that every 4 minutes and logs out when it has expired.
+    lastAsk: 0,
     touch: function () {
         var now = new Date().getTime();
         if (now - CMV.lastTouch < 15000) return;
         CMV.lastTouch = now;
         try { if (typeof restart_web_timeout === 'function' && !window.disable_click_event) restart_web_timeout(); } catch (e) {}
     },
+    activity: function () {
+        CMV.touch();
+        if (new Date().getTime() - CMV.lastAsk >= 60000) CMV.call('keepalive', {}, function () {});
+    },
     call: function (action, data, done) {
         data = data || {};
         data.action = action;
+        CMV.lastAsk = new Date().getTime();
         if (action !== 'yk_present') CMV.touch();      // the key watch alone keeps no login alive
         $.ajax({
             url: CMV.api, type: 'POST', cache: false, dataType: 'json', timeout: 300000,
@@ -1309,8 +1317,17 @@ var CMV = {
         // the dialog must sit above the dashboard, so it is moved to <body> (a copy from an earlier visit is removed)
         $('body').children('.cmv_dlgwrap').remove();
         $('#cmv .cmv_dlgwrap').appendTo('body');
+        // the dialogs live outside the app's page: when the dashboard takes the page away (another page, logging
+        // out), they go with it
+        clearInterval(CMV.gone);
+        CMV.gone = setInterval(function () {
+            if (document.getElementById('cmv')) return;
+            clearInterval(CMV.gone);
+            CMV.ykStop();
+            $('body').children('.cmv_dlgwrap').remove();
+        }, 500);
         CMV.reload();
-        $('#cmv, .cmv_dlgwrap').on('click keydown input change', function () { CMV.touch(); });
+        $('#cmv, .cmv_dlgwrap').on('mousedown keydown wheel input change touchstart', function () { CMV.activity(); });
         CMV.dragInit();
         $('#cmv_overlay').on('keydown', function (e) { if (e.keyCode === 27 && !$('#cmv_dbuttons button:disabled').length) CMV.closeDialog(); });
 

@@ -55,6 +55,9 @@ if (!is_array($in) || !isset($in['action']) || !is_string($in['action'])) {
 $path = isset($in['path']) ? trim((string)$in['path'], " /") : '';
 
 switch ($in['action']) {
+    case 'keepalive':                    // the page reports work in it: the login was refreshed above
+        mcu_reply(array('ok' => true));
+
     case 'status':
         mcu_reply(array('ok' => true, 'user' => $user, 'status' => mcu_status()));
 

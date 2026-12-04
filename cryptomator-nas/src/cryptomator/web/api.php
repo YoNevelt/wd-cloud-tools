@@ -41,7 +41,7 @@ if (!is_array($in) || !isset($in['action']) || !is_string($in['action'])) {
 $paths = cv_paths();
 if (!is_dir($paths['run'])) @mkdir($paths['run'], 0700, true);
 $lock = @fopen($paths['run'] . '/api.lock', 'c');
-$readOnly = in_array($in['action'], array('status', 'browse', 'log', 'wait', 'yk_present', 'yk_status', 'yk_seed'), true);
+$readOnly = in_array($in['action'], array('keepalive', 'status', 'browse', 'log', 'wait', 'yk_present', 'yk_status', 'yk_seed'), true);
 if ($lock && !$readOnly) flock($lock, LOCK_EX);
 
 $vaults = cv_vaults();
@@ -60,6 +60,9 @@ function cv_need($v)
 $pw = function ($k) use ($in) { return isset($in[$k]) && is_string($in[$k]) ? $in[$k] : ''; };
 
 switch ($in['action']) {
+    case 'keepalive':                    // the page reports work in it: the login was refreshed above
+        cv_reply(array('ok' => true));
+
     case 'status':
         cv_reply(array('ok' => true, 'status' => cv_status($user)));
 

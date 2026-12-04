@@ -32,6 +32,20 @@ const assert = (cond, what) => { console.log((cond ? '  ok    ' : '  FAIL  ') + 
 
   await p.goto(base + '/cn-dash-wd.html');
   await p.waitForFunction(() => /In use: Custom/.test(document.querySelector('#cnf_status').textContent));
+
+  // working in the app keeps the dashboard login alive
+  {
+    const asks = [];
+    p.on('request', r => { if (r.method() === 'POST' && /"action":"keepalive"/.test(r.postData() || '')) asks.push(1); });
+    await p.evaluate(() => { window.RESTARTS = 0; window.restart_web_timeout = () => { window.RESTARTS++; }; window.disable_click_event = false; CNF.lastTouch = 0; CNF.lastAsk = 0; });
+    await p.dispatchEvent('#cnf', 'keydown'); await p.dispatchEvent('#cnf', 'mousedown'); await p.dispatchEvent('#cnf', 'wheel');
+    await p.waitForTimeout(800);
+    assert(await p.evaluate(() => window.RESTARTS) === 1 && asks.length === 1, 'working in the app restarts the dashboard\'s idle timer and refreshes the login on the NAS (once): ' + asks.length);
+    await p.evaluate(() => { CNF.lastTouch = 0; window.disable_click_event = true; });
+    await p.dispatchEvent('#cnf', 'keydown');
+    assert(await p.evaluate(() => window.RESTARTS) === 1, '... not while the dashboard holds its timer');
+    await p.evaluate(() => { window.disable_click_event = false; });
+  }
   assert((await p.textContent('#cnf legend')).trim() === 'Send NAS alerts', 'frame title "Send NAS alerts"');
   assert(await p.evaluate(() => INIT_SWITCH_CALLS) === 1 && await sw() === 'ON', 'the dashboard\'s own switch, ON');
   const order = await p.$$eval('.cnf_mainrow > *', els => els.map(e => e.textContent.trim()).filter(Boolean));

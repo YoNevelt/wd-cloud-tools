@@ -35,7 +35,7 @@ The app's package name is `mycloudupgrade`, so it lives in
 ## Install
 
 1. Download the package for your model from the [Releases](../../releases) page
-   (or `dist/` in this repository), e.g. `MyCloudEX2Ultra_mycloudupgrade_4.00.bin`.
+   (or `dist/` in this repository), e.g. `MyCloudEX2Ultra_mycloudupgrade_4.01.bin`.
 2. In the NAS dashboard: **Apps → Install an app manually** → choose the `.bin` file.
 3. Make sure the app is enabled. It runs once right away and creates its folders.
 4. Click **Configure** to open the settings page.

@@ -180,6 +180,7 @@ check "key unplugged: says so" '[ "$(api "{\"action\":\"yk_present\"}" | json "d
 check "recover: plain password, a new challenge" 'api "{\"action\":\"recover\",\"id\":\"$YID\",\"recovery_key\":\"$YKEY\",\"new\":\"plain password 9\"}" | grep -q "\"ok\":true" && [ "$(yk_chal "$YID")" != "$CHAL2" ] && [ "$(api "{\"action\":\"recovery_key\",\"id\":\"$YID\",\"password\":\"plain password 9\"}" | json "d[\"recovery_key\"]")" = "$YKEY" ]'
 python3 "$HERE/test/yk_sim.py" "$YKS" > /dev/null 2>&1 & YKSIM=$!     # plugged in again (blank) for the browser test
 for _ in $(seq 50); do [ -S "$YKS" ] && break; sleep 0.1; done
+check "keepalive: the dashboard's login session gets a new time (once a minute), unchanged" 'touch -d "-5 minutes" "$S/sess_adminsession1"; c=$(cat "$S/sess_adminsession1"); api "{\"action\":\"keepalive\"}" >/dev/null; [ $(( $(date +%s) - $(stat -c %Y "$S/sess_adminsession1") )) -lt 30 ] && [ "$(cat "$S/sess_adminsession1")" = "$c" ]'
 check "no PHP errors" '! grep -qiE "PHP (Warning|Notice|Fatal|Deprecated)" /tmp/cv-www.log'
 
 if command -v node >/dev/null && [ -d "${PW_DIR:-/nonexistent}/node_modules/playwright" ]; then

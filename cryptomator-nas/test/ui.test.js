@@ -17,6 +17,20 @@ const assert = (cond, what) => { if (!cond) throw new Error('FAILED: ' + what); 
   const dmsg = async () => (await p.locator('#cmv_dbody .cmv_msg').last().textContent()).trim();
   const name = 'UI Vault ' + Date.now();
 
+  // working in the app keeps the dashboard login alive
+  {
+    const asks = [];
+    p.on('request', r => { if (r.method() === 'POST' && /"action":"keepalive"/.test(r.postData() || '')) asks.push(1); });
+    await p.evaluate(() => { window.RESTARTS = 0; window.restart_web_timeout = () => { window.RESTARTS++; }; window.disable_click_event = false; CMV.lastTouch = 0; CMV.lastAsk = 0; });
+    await p.dispatchEvent('#cmv', 'keydown'); await p.dispatchEvent('#cmv', 'mousedown'); await p.dispatchEvent('#cmv', 'wheel');
+    await p.waitForTimeout(800);
+    assert(await p.evaluate(() => window.RESTARTS) === 1 && asks.length === 1, 'working in the app restarts the dashboard\'s idle timer and refreshes the login on the NAS (once): ' + asks.length);
+    await p.evaluate(() => { CMV.lastTouch = 0; window.disable_click_event = true; });
+    await p.dispatchEvent('#cmv', 'keydown');
+    assert(await p.evaluate(() => window.RESTARTS) === 1, '... not while the dashboard holds its timer');
+    await p.evaluate(() => { window.disable_click_event = false; });
+  }
+
   // Create New Vault wizard
   await p.click('#cmv_add');
   assert(await p.isVisible('#cmv_menu div[data-do=create]'), '+ opens the menu');
@@ -189,6 +203,12 @@ const assert = (cond, what) => { if (!cond) throw new Error('FAILED: ' + what); 
   await p.click('#cmv_remove');
   await p.waitForFunction((n) => !document.querySelector('#cmv_vaults').textContent.includes(n), name);
   assert(/files were not touched/.test(await p.textContent('#cmv_msg')), '- removes the ticked vault from the list only');
+  // the dashboard takes the page away (another page, logging out): the dialogs go too
+  await p.click('#cmv_add'); await p.click('#cmv_menu div[data-do=create]');
+  await p.waitForSelector('#cmv_overlay', { state: 'visible' });
+  await p.evaluate(() => { document.getElementById('cmv').remove(); });
+  await p.waitForFunction(() => !document.querySelector('.cmv_dlgwrap'), null, { timeout: 3000 });
+  assert(true, 'page taken away by the dashboard: no dialog left behind');
   assert(errors.length === 0, 'no JavaScript errors (' + errors.join('; ') + ')');
   await b.close();
   console.log('UI OK');

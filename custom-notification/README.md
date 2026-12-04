@@ -26,7 +26,7 @@ installed. Under **Settings → Notifications** you still choose *which* alerts 
 
 ## Install
 
-1. Download `MyCloudEX2Ultra_customnotify_1.00.bin` from the [Releases](../../releases) page (or `dist/`).
+1. Download `MyCloudEX2Ultra_customnotify_1.01.bin` from the [Releases](../../releases) page (or `dist/`).
 2. In the NAS dashboard: **Apps → Install an app manually** → choose the `.bin` file.
 3. Click **Configure**.
 
