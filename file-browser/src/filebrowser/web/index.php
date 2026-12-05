@@ -5,7 +5,7 @@
 ini_set('display_errors', '0');
 require __DIR__ . '/lib.php';
 // PHP may still have older copies of these files in its cache right after an update: then drop them
-if (!defined('FB_BUILD') || FB_BUILD !== 21) {
+if (!defined('FB_BUILD') || FB_BUILD !== 22) {
     if (function_exists('opcache_invalidate')) foreach (glob(__DIR__ . '/*.php') ?: array() as $f) @opcache_invalidate($f, true);
     header('Cache-Control: no-store');
     echo '<div style="font:14px Arial;padding:20px">The File Browser was just updated. Please reload the page.</div>';
@@ -164,7 +164,7 @@ if (!$fragment) {
 #fbx .fbx-drop.fbx-show { display: flex; }
 #fbx .fbx-grip { position: absolute; right: 1px; bottom: 1px; width: 16px; height: 16px; cursor: nwse-resize; display: none; }
 #fbx.fbx-floating .fbx-grip { display: block; }
-#fbx .fbx-ctx { position: fixed; z-index: 100050; min-width: 230px; background: #fff; border: 1px solid #c9d2d8; border-radius: 4px; box-shadow: 0 8px 24px rgba(20, 40, 55, .22); padding: 4px 0; }
+#fbx .fbx-ctx { position: fixed; z-index: 100200; min-width: 230px; background: #fff; border: 1px solid #c9d2d8; border-radius: 4px; box-shadow: 0 8px 24px rgba(20, 40, 55, .22); padding: 4px 0; }
 #fbx .fbx-ctx .fbx-mi { display: grid; grid-template-columns: 22px 1fr auto; align-items: center; gap: 10px; margin: 0 !important; border: 0 !important; box-shadow: none !important; background: none; padding: 6px 14px 6px 10px; cursor: pointer; outline: none; white-space: nowrap; }
 #fbx .fbx-ctx .fbx-mi:focus, #fbx .fbx-ctx .fbx-mi:hover { background: #e3f1fb; }
 #fbx .fbx-ctx .fbx-mi.fbx-dis { color: #9aa5ac; cursor: default; background: none; }
@@ -298,6 +298,36 @@ if (!$fragment) {
 #fbx-modal .fbx-ahead button { border: 0; background: none; height: 26px; padding: 0 8px; font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
 #fbx-modal .fbx-ahead button.fbx-tk { justify-content: center; padding: 0; }
 #fbx-modal .fbx-lnk { border: 0; background: none; padding: 0 2px; color: #0067a6; text-decoration: underline; cursor: pointer; font: inherit; }
+/* download lists */
+#fbx-modal .fbx-dtool { display: flex; gap: 6px; flex-wrap: wrap; }
+#fbx-modal .fbx-dlists { height: 200px; flex: 0 0 auto; }
+#fbx-modal .fbx-ditems { height: 220px; flex: 1 0 auto; }
+#fbx-modal .fbx-drow, #fbx-modal .fbx-irow, #fbx-modal .fbx-erow { display: grid; align-items: center; min-height: 26px; padding-right: 8px; border-bottom: 1px solid #eef1f3; cursor: default; column-gap: 6px; }
+#fbx-modal .fbx-drow { grid-template-columns: 34px minmax(160px, 1fr) 190px 170px 56px; }
+#fbx-modal .fbx-irow { grid-template-columns: 40px minmax(160px, 1fr) minmax(120px, 220px) 80px minmax(140px, 260px); padding-left: 4px; }
+#fbx-modal .fbx-erow { grid-template-columns: 34px 40px minmax(160px, 1fr) minmax(140px, 260px) 150px; }
+#fbx-modal .fbx-drow > span, #fbx-modal .fbx-irow > span, #fbx-modal .fbx-erow > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#fbx-modal .fbx-drow .fbx-tk, #fbx-modal .fbx-erow .fbx-tk { display: flex; justify-content: center; }
+#fbx-modal .fbx-drow .fbx-r, #fbx-modal .fbx-irow .fbx-r, #fbx-modal .fbx-erow .fbx-r { text-align: right; justify-self: end; }
+#fbx-modal .fbx-drow.fbx-tick, #fbx-modal .fbx-erow.fbx-tick { background: #e3f1fb; }
+#fbx-modal .fbx-drow.fbx-cur, #fbx-modal .fbx-erow.fbx-cur { box-shadow: inset 0 1px 0 #0067a6, inset 0 -1px 0 #0067a6; }
+#fbx-modal .fbx-drow input[type=text], #fbx-modal .fbx-drow input[type=datetime-local] { width: 100%; height: 22px; box-sizing: border-box; border: 1px solid #7fb3d5; border-radius: 2px; padding: 0 4px; font: inherit; }
+#fbx-modal .fbx-pill { font-size: 11px; padding: 1px 7px; border-radius: 9px; white-space: nowrap; }
+#fbx-modal .fbx-p-wait { background: #eef2f4; color: #5f6b73; }
+#fbx-modal .fbx-p-sch { background: #e3f1fb; color: #0067a6; }
+#fbx-modal .fbx-p-run, #fbx-modal .fbx-p-ok { background: #e2f4e6; color: #1d6b33; }
+#fbx-modal .fbx-p-pause { background: #fdf1dc; color: #8a5a00; }
+#fbx-modal .fbx-p-err { background: #fbe4e2; color: #b3261e; }
+#fbx-modal .fbx-days { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 4px; }
+#fbx-modal .fbx-days label { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
+#fbx-modal .fbx-mdays label { min-width: 42px; }
+#fbx-modal .fbx-dadv { display: flex; flex-direction: column; gap: 8px; }
+#fbx-modal .fbx-dadv select, #fbx-modal .fbx-dsched select { height: 26px; }
+#fbx-modal [data-sf][hidden] { display: none !important; }
+#fbx-modal .fbx-cl { margin: 2px 0; }
+#fbx-modal .fbx-cl-good { color: #1d6b33; }
+#fbx-modal .fbx-cl-warn { color: #8a5a00; }
+#fbx-modal .fbx-cl-bad { color: #b3261e; }
 /* the folder chooser */
 #fbx-modal .fbx-fpath { padding: 4px 2px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #fbx-modal .fbx-flist { height: 300px; overflow-y: scroll; border: 1px solid #dde3e7; border-radius: 3px; outline: none; }
@@ -414,7 +444,7 @@ if (!$fragment) {
         <div class="fbx-main">
             <div class="fbx-gbar">
                 <button type="button" class="fbx-tbtn" id="fbx-find" title="Find files (Alt+F7)"></button>
-                <button type="button" class="fbx-tbtn" id="fbx-wgetb" title="Download from a URL (wget) or a local AI model (Hugging Face, Ollama) into the folder (Shift+click on Download)"></button>
+                <button type="button" class="fbx-tbtn" id="fbx-wgetb" title="Download from a URL (wget) or a local AI model (Hugging Face, Ollama) into the folder (Shift+click on Download). Right-click: the download lists"></button>
                 <span style="flex:1"></span>
                 <div class="fbx-seg" role="group" aria-label="Panels" id="fbx-pmode"><button type="button" data-pm="single" aria-pressed="true">Single</button><button type="button" data-pm="dual" aria-pressed="false">Dual</button></div>
                 <button type="button" class="fbx-tbtn" id="fbx-hidden" aria-pressed="false">Hidden files</button>
@@ -469,6 +499,7 @@ var FBX = (function () {
         full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', root: '<path d="M4 6h16v5H4zM4 13h16v5H4z"/><path d="M7 8.5h.01M7 15.5h.01"/>',
         info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
         star: '<path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/>',
+        list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>', plus: '<path d="M12 5v14M5 12h14"/>',
         find: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5"/>', globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/>', pathc: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 16V4h12"/><path d="M11 14h6"/>',
         tab: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M3 7l2-3h6l2 3"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
         eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
@@ -919,7 +950,8 @@ var FBX = (function () {
         return {
             view: !none && !!it, edit: !!it && !it.d && !keep, cut: !none && !keep, copyc: !none && !top,
             paste: !!c && here, copy: !none && !top, move: !none && !keep, mkdir: !ro, delete: !none && !keep,
-            rename: !!it && !keep, info: !!it, upload: !keep, download: !none, cpath: !none, wget: !!(S.me && S.me.wget) && !keep && !!S.loc
+            rename: !!it && !keep, info: !!it, upload: !keep, download: !none, cpath: !none, wget: !!(S.me && S.me.wget) && !keep && !!S.loc,
+            dllists: !!(S.me && S.me.wget)
         };
     }
     function drawKeys() {
@@ -997,7 +1029,7 @@ var FBX = (function () {
         ['cut', 'Cut', 'cut', 'Ctrl+X'], ['copyc', 'Copy', 'copy', 'Ctrl+C'], ['paste', 'Paste', 'paste', 'Ctrl+V'], '-',
         ['copy', 'Copy to...', 'copyto', 'F5'], ['move', 'Move to...', 'moveto', 'F6'], '-',
         ['delete', 'Delete', 'trash', 'F8'], ['rename', 'Rename', 'rename', 'F2'], '-',
-        ['download', 'Download', 'download', 'Ctrl+D'], ['wget', 'Download from a URL...', 'globe', 'Shift+Download'], ['cpath', 'Copy full path', 'pathc', 'Ctrl+Shift+C'], '-',
+        ['download', 'Download', 'download', 'Ctrl+D'], ['wget', 'Download from a URL...', 'globe', 'Shift+Download'], ['dllists', 'Download lists...', 'list', ''], ['cpath', 'Copy full path', 'pathc', 'Ctrl+Shift+C'], '-',
         ['info', 'Properties', 'info', 'Alt+Enter']];
     // the file menu: only what can run here
     function ctxMenu(x, y, noItem) {
@@ -1305,6 +1337,7 @@ var FBX = (function () {
         };
         var onKey = function (e) {
             if (!top()) return;                                         // a window over this one has the keys
+            if (!document.getElementById('fbx-ctx').hidden) return;     // a menu opened from the window has them
             var asked = false;
             if (e.key === 'Enter' && o.onKey) {                         // the window may use Enter itself (a search box)
                 asked = true;
@@ -1472,7 +1505,7 @@ var FBX = (function () {
     function cmd(c) {
         var t = targets(), it = itemAt(S.cur);
         if (c === 'view') { if (it && !it.d) view(it); else if (it) openItem(it); }
-        else if (rootTop() && c !== 'mkdir' && c !== 'download' && c !== 'info' && c !== 'paste' && c !== 'cpath' && c !== 'wget') return;          // the top of the system is protected
+        else if (rootTop() && c !== 'mkdir' && c !== 'download' && c !== 'info' && c !== 'paste' && c !== 'cpath' && c !== 'wget' && c !== 'dllists') return;          // the top of the system is protected
         else if (c === 'edit') { if (it && !it.d && S.loc.access === 'rw') edit(it.n); }
         else if (c === 'copy' || c === 'move') { if (t.length && (c === 'copy' || S.loc.access === 'rw')) copyMove(c, t); }
         else if (c === 'mkdir') { if (S.loc.access === 'rw') mkdir(); }
@@ -1485,6 +1518,7 @@ var FBX = (function () {
         else if (c === 'paste') paste();
         else if (c === 'cpath') { if (t.length) copyPaths(t); }
         else if (c === 'wget') { if (cmdState().wget) wgetDlg(); }
+        else if (c === 'dllists') { if (S.me && S.me.wget) dlListsDlg(false); }
     }
     function mkdir() {
         prompt('New folder', 'Name', 'New folder', 'Create', nameCheck).then(function (n) {
@@ -1699,7 +1733,8 @@ var FBX = (function () {
         try { var x = new URL(u); n = decodeURIComponent(x.pathname.split('/').pop() || '') || (x.hostname ? 'index.html' : ''); } catch (e) {}
         return n.replace(/[\/\x00-\x1f]/g, '_').replace(/^\.+$/, '').slice(0, 200);
     }
-    function wgetDlg(page) {
+    // add: { name, onItem(spec, preview) } - the window adds one item to a download list being edited
+    function wgetDlg(page, add) {
         var w = S.me.wget, loc = S.loc.id, path = S.path, f = S.lastWget || { nocert: false, agent: false, cont: false, timeout: '', tries: '', rate: '', policy: 'rename' };
         if (!w) return alertBox('Download from a URL', 'This NAS has no wget.');
         var named = false;
@@ -1744,14 +1779,17 @@ var FBX = (function () {
                 '<div data-for="ollama" class="fbx-hint">Saved the way Ollama keeps its models: <b>blobs</b> and <b>manifests</b> in the folder below. ' +
                     'Point Ollama there (OLLAMA_MODELS) to use them; models already there share their parts.</div>' +
                 '</div>';
-        var d = modal({ title: 'Download from a URL', size: 'find',
+        var d = modal({ title: add ? 'Add an item to "' + add.name + '"' : 'Download from a URL', size: 'find',
             body: '<div class="fbx-ftabs" role="tablist"><button type="button" data-ft="wget" aria-pressed="true">wget</button><button type="button" data-ft="ai" aria-pressed="false">Local AI models</button></div>' +
                 '<div class="fbx-fpages">' + pWget + pAi + '</div>' +
                 '<div class="fbx-field"><span>Into</span><div>' + esc(placeLabel(loc, path)) + '</div></div>' +
                 ownerField('copy').replace('Owner of the copies', 'Owner of the files') +
-                '<div class="fbx-hint">The NAS downloads with ' + esc(w.name) + ', so it carries on if you close this page.</div>' +
-                '<div class="fbx-err" id="fbx-w-err"></div>',
-            buttons: [{ label: 'Cancel', value: null }, { label: 'Start', cls: 'fbx-pri', action: function (m) { return onPage() === 'ai' ? startAi(m) : startWget(m); } }],
+                '<div class="fbx-hint">The NAS downloads with ' + esc(w.name) + ', so it carries on if you close this page.' +
+                    (add ? ' The item is added when you save the list.' : ' Add to list: collect downloads in a list that runs later or on a schedule (right-click on Download from URL: the lists).') + '</div>' +
+                '<div class="fbx-err" id="fbx-w-err"></div><div class="fbx-hint" id="fbx-w-ok" style="color:#1d6b33"></div>',
+            buttons: add ? [{ label: 'Cancel', value: null }, { label: 'Add to "' + add.name + '"', cls: 'fbx-pri', action: function () { addItem(); return false; } }]
+                : [{ label: 'Cancel', value: null }, { label: 'Add to list ▾', action: function (m) { listMenu(m.querySelector('[data-b="1"]')); return false; } },
+                    { label: 'Download now', cls: 'fbx-pri', action: function (m) { return onPage() === 'ai' ? startAi(m) : startWget(m); } }],
             onClick: function (e) {
                 var t = e.target.closest('[data-ft]');
                 if (t) showPage(t.getAttribute('data-ft'));
@@ -1856,8 +1894,10 @@ var FBX = (function () {
         function tagPicked() {
             var id = q('ai-model').value, tag = q('ai-tag').value;
             q('ai-msize').textContent = 'checking...';
+            ai.osize = 0;
             api('ai_query', { what: 'ollama_manifest', id: id, tag: tag }).then(function (r) {
                 if (q('ai-tag').value !== tag) return;
+                ai.osize = r.ok ? r.size : 0;
                 q('ai-msize').textContent = r.ok ? fmtSize(r.size, false) + ' in ' + r.parts + ' parts' : r.error;
             });
         }
@@ -1883,48 +1923,608 @@ var FBX = (function () {
             q('ai-sel').innerHTML = ai.files.length ? on.length + ' of ' + ai.files.length + ' ticked · ' + fmtSize(on.reduce(function (s, x) { return s + x.size; }, 0), false) +
                 ' · <button type="button" class="fbx-lnk" id="ai-all">all</button> <button type="button" class="fbx-lnk" id="ai-none">none</button>' : '';
         }
-        function startWget() {
+        // the request for wget or for a model, checked here first; null (with the reason shown) when it is not complete
+        function buildWget() {
             var url = u.value.trim(), name = nm.value.trim();
-            if (!/^(https?|ftp):\/\/\S+$/i.test(url)) { err.textContent = 'Give a web address that starts with http://, https:// or ftp://.'; return false; }
+            if (!/^(https?|ftp):\/\/\S+$/i.test(url)) { err.textContent = 'Give a web address that starts with http://, https:// or ftp://.'; return null; }
             var ne = nameCheck(name);
-            if (ne) { err.textContent = ne; return false; }
+            if (ne) { err.textContent = ne; return null; }
             f = { nocert: q('fbx-w-nocert').checked, agent: q('fbx-w-agent').checked, cont: q('fbx-w-cont').checked, timeout: q('fbx-w-to').value, tries: q('fbx-w-tries').value,
                 rate: q('fbx-w-rate').value.trim(), policy: q('fbx-w-pol').value };
             S.lastWget = f;
             var req = { loc: loc, path: path, url: url, name: name, policy: f.policy, cont: f.cont, nocert: f.nocert, agent: f.agent, login: q('fbx-w-login').value,
                 password: q('fbx-w-pass').value, header: q('fbx-w-hdr').value.trim(), timeout: f.timeout, tries: f.tries, rate: f.rate, owner: ownerValue(m) };
+            return { kind: 'wget', req: req, label: name };
+        }
+        function startWget() {
+            var b = buildWget();
+            if (!b) return false;
             err.textContent = 'Starting...';
-            api('wget', req).then(function (r) {
+            api('wget', b.req).then(function (r) {
                 if (!r.ok) { err.textContent = r.error; return; }
                 d.close(1);
-                wgetProgress(r.id, name);
+                wgetProgress(r.id, b.label);
             });
             return false;
         }
-        function startAi() {
+        function buildAi() {
             var s = svc(), id = q('ai-model').value;
-            if (!id) { err.textContent = 'Choose a model.'; return false; }
+            if (!id) { err.textContent = 'Choose a model.'; return null; }
             S.lastAi = { svc: s, q: q('ai-q').value.trim(), filter: q('ai-filter').value, sort: q('ai-sort').value, cap: q('ai-cap').value, osort: q('ai-osort').value, sub: q('ai-sub').checked };
             var req = { service: s, id: id, loc: loc, path: path, owner: ownerValue(m) };
             if (s === 'hf') {
                 var on = ai.files.filter(function (x) { return x.on; });
-                if (!on.length) { err.textContent = 'Tick the files to download.'; return false; }
+                if (!on.length) { err.textContent = 'Tick the files to download.'; return null; }
                 req.files = on.map(function (x) { return { path: x.path, size: x.size }; });
                 req.sub = q('ai-sub').checked;
                 req.token = q('ai-token').value.trim();
                 req.rev = ai.rev || '';
             } else {
                 req.tag = q('ai-tag').value || 'latest';
+                req.size = ai.osize || 0;
             }
+            return { kind: 'ai', req: req, label: s === 'hf' ? id : id + ':' + req.tag };
+        }
+        function startAi() {
+            var b = buildAi();
+            if (!b) return false;
             err.textContent = 'Starting...';
-            api('ai_start', req).then(function (r) {
+            api('ai_start', b.req).then(function (r) {
                 if (!r.ok) { err.textContent = r.error; return; }
                 d.close(1);
-                wgetProgress(r.id, s === 'hf' ? id : id + ':' + req.tag);
+                wgetProgress(r.id, b.label);
             });
             return false;
         }
+        function spec() { err.textContent = ''; q('fbx-w-ok').textContent = ''; return onPage() === 'ai' ? buildAi() : buildWget(); }
+        // Add to list: a new list, one of the lists (by name), or the lists themselves
+        function listMenu(btn) {
+            var b = spec();
+            if (!b) return;
+            api('dl_lists').then(function (r) {
+                if (!r.ok) { err.textContent = r.error; return; }
+                var rc = btn.getBoundingClientRect(), item = { kind: b.kind, req: b.req };
+                var lists = r.lists.slice().sort(function (x, y) { return x.name.toLowerCase() < y.name.toLowerCase() ? -1 : 1; });
+                menuShow([
+                    { label: 'New list...', icon: 'plus', run: function () {
+                        prompt('New download list', 'Name', '', 'Create', listNameCheck).then(function (n) {
+                            if (!n) return;
+                            api('dl_add', { item: item, newName: n, tz: tzName() }).then(function (r2) {
+                                if (!r2.ok) { err.textContent = r2.error; return; }
+                                q('fbx-w-ok').textContent = 'Added to the new list "' + r2.name + '".';
+                                dlListsDlg(true, r2.id);
+                            });
+                        });
+                    } },
+                    { label: 'Add to existing list', icon: 'list', disabled: !lists.length, sub: lists.map(function (l) {
+                        return { label: l.name, icon: 'blank', run: function () {
+                            api('dl_add', { item: item, list: l.id }).then(function (r2) {
+                                if (!r2.ok) { err.textContent = r2.error; return; }
+                                q('fbx-w-ok').textContent = 'Added to "' + r2.name + '".';
+                            });
+                        } };
+                    }) },
+                    '-',
+                    { label: 'Edit lists...', icon: 'pencil', run: function () { dlListsDlg(true); } }
+                ], rc.left, rc.bottom + 2);
+            });
+        }
+        function addItem() {
+            var b = spec();
+            if (!b) return;
+            err.textContent = 'Checking...';
+            api('dl_check_item', { item: { kind: b.kind, req: b.req } }).then(function (r) {
+                if (!r.ok) { err.textContent = r.error; return; }
+                add.onItem({ kind: b.kind, req: b.req }, r.item);
+                d.close(1);
+            });
+        }
         if (page === 'ai') showPage('ai');
+    }
+    // --- download lists (dllists.php): downloads collected in lists that run on the NAS, now or on a schedule ---
+    var DLST = { wait: 'Not started', sch: 'Scheduled', run: 'In progress', pause: 'Paused', stop: 'Stopped', ok: 'Finished', err: 'Finished with errors', pausing: 'Pausing...', stopping: 'Stopping...' };
+    var DLPILL = { wait: 'wait', sch: 'sch', run: 'run', pause: 'pause', stop: 'pause', ok: 'ok', err: 'err', pausing: 'pause', stopping: 'pause', 'new': 'sch' };
+    function dlPill(k, text) { return '<span class="fbx-pill fbx-p-' + (DLPILL[k] || 'wait') + '">' + esc(text || DLST[k] || k) + '</span>'; }
+    function dlItemState(it, listState) {
+        var pct = it.size > 0 && it.done > 0 ? ' ' + Math.min(99, Math.floor(it.done * 100 / it.size)) + '%' : '';
+        if (it.state === 'run') return dlPill('run', (it.size > 0 ? Math.min(99, Math.floor(it.done * 100 / it.size)) + '%' : fmtSize(it.done, false)) + (it.speed > 0 ? ' · ' + fmtSize(it.speed, false) + '/s' : ''));
+        if (it.state === 'wait') return dlPill('wait', listState === 'run' ? 'Waiting' : 'Not started');
+        if (it.state === 'err') return dlPill('err', 'Failed');
+        if (it.state === 'ok') return dlPill('ok', 'Finished');
+        return dlPill(it.state, (it.state === 'pause' ? 'Paused' : 'Stopped') + pct);
+    }
+    function tzName() { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch (e) { return 'UTC'; } }
+    function localDT(t) { var d = new Date(t * 1000); return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + 'T' + p2(d.getHours()) + ':' + p2(d.getMinutes()); }
+    function listNameCheck(v) { return !v ? 'Enter a name.' : v.length > 100 ? 'At most 100 characters.' : /[\x00-\x1f]/.test(v) ? 'No control characters.' : ''; }
+    function dlSort(rows, s, val) {
+        if (!s.k) return rows;
+        return rows.sort(function (a, b) { var x = val(a, s.k), y = val(b, s.k); return (x < y ? -1 : x > y ? 1 : 0) * s.d; });
+    }
+    function dlArrow(s, k) { return s.k === k ? (s.d > 0 ? ' ▲' : ' ▼') : ''; }
+    function dlScroll(box) {
+        var c = box.querySelector('.fbx-cur');
+        if (!c) return;
+        if (c.offsetTop - 28 < box.scrollTop) box.scrollTop = c.offsetTop - 28;
+        else if (c.offsetTop + c.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = c.offsetTop + c.offsetHeight - box.clientHeight;
+    }
+    // the lists: Start now / Resume, Pause, Stop, Edit, Delete; a double-click on a name or a start time changes it there.
+    // fromUrl: opened from the Download from a URL window (then items are added there, not in the editor).
+    function dlListsDlg(fromUrl, editId) {
+        var st = { lists: [], cur: '', ticked: {}, sort: { k: 'name', d: 1 }, isort: { k: '', d: 1 }, edit: null, closed: false, t: 0, first: true };
+        var tb = function (id, label) { return '<button type="button" class="fbx-btn" id="' + id + '">' + label + '</button>'; };
+        var d = modal({ title: 'Download lists', size: 'find', resizable: true, enter: false,
+            headExtra: '<span class="fbx-hint" style="margin-right:10px">' + (fromUrl ? 'from Download from a URL' : 'they run on the NAS, also with this page closed') + '</span>',
+            body: '<div class="fbx-dtool">' + tb('dl-new', 'New...') + tb('dl-start', 'Start now') + tb('dl-pause', 'Pause') + tb('dl-stop', 'Stop') + tb('dl-edit', 'Edit...') + tb('dl-del', 'Delete') + '</div>' +
+                '<div class="fbx-flist fbx-dlists" id="dl-lists" tabindex="0" role="grid"></div>' +
+                '<div class="fbx-row2" style="justify-content:space-between"><b id="dl-ihead">Items</b><span class="fbx-hint" id="dl-isum"></span></div>' +
+                '<div class="fbx-flist fbx-ditems" id="dl-items" tabindex="0" role="grid"></div>' +
+                '<div class="fbx-hint" id="dl-note"></div><div class="fbx-err" id="dl-err"></div>',
+            buttons: [{ label: 'Close', cls: 'fbx-pri', value: null }],
+            beforeClose: function () { if (st.edit) { st.edit = null; draw(); q('dl-lists').focus(); return false; } return true; },
+            onClick: onClick, onKey: onKey,
+            onClose: function () { st.closed = true; clearTimeout(st.t); } });
+        var m = d.el, q = function (id) { return m.querySelector('#' + id); };
+        q('dl-lists').addEventListener('dblclick', function (e) {
+            var c = e.target.closest('[data-c]'), r = e.target.closest('[data-lid]');
+            if (!c || !r) return;
+            st.cur = r.getAttribute('data-lid');
+            st.edit = { id: st.cur, col: c.getAttribute('data-c') };
+            draw();
+        });
+        function byId(id) { for (var i = 0; i < st.lists.length; i++) if (st.lists[i].id === id) return st.lists[i]; return null; }
+        function load() {
+            clearTimeout(st.t);
+            api('dl_lists').then(function (r) {
+                if (st.closed) return;
+                if (!r.ok) q('dl-err').textContent = r.error;
+                else {
+                    st.lists = r.lists;
+                    if (st.first && editId) st.cur = editId;
+                    if (!byId(st.cur)) st.cur = st.lists.length ? view()[0].id : '';
+                    Object.keys(st.ticked).forEach(function (k) { if (!byId(k)) delete st.ticked[k]; });
+                    if (!st.edit) draw();
+                    if (st.first && editId && byId(editId)) edit(byId(editId));
+                    st.first = false;
+                }
+                var busy = st.lists.some(function (l) { return ['run', 'pausing', 'stopping'].indexOf(l.state) >= 0 || l.moving; });
+                st.t = setTimeout(load, busy ? 1500 : 5000);
+            });
+        }
+        function view() {
+            return dlSort(st.lists.slice(), st.sort, function (l, k) {
+                return k === 'tick' ? (st.ticked[l.id] ? 0 : 1) : k === 'next' ? (l.next || 9e15) : k === 'state' ? (DLST[l.state] || '') : k === 'n' ? l.items.length : l.name.toLowerCase();
+            });
+        }
+        function whenText(l) { return l.sched.type === 'none' ? 'Not set' : l.next ? fmtDate(l.next) + (l.sched.type !== 'once' || l.sched.rep.on ? ' ↻' : '') : 'No more starts'; }
+        function draw() {
+            var rows = view(), box = q('dl-lists');
+            var cols = [['tick', '✓'], ['name', 'Name'], ['next', 'Scheduled to start'], ['state', 'State'], ['n', 'Items']];
+            box.innerHTML = '<div class="fbx-drow fbx-ahead">' + cols.map(function (c) {
+                return '<button type="button" data-lsort="' + c[0] + '"' + (c[0] === 'tick' ? ' class="fbx-tk" title="Sort by ticked"' : c[0] === 'n' ? ' class="fbx-r"' : '') + '>' + c[1] + dlArrow(st.sort, c[0]) + '</button>';
+            }).join('') + '</div>' + (rows.length ? rows.map(function (l) {
+                var ed = st.edit && st.edit.id === l.id ? st.edit.col : '';
+                return '<div class="fbx-drow' + (l.id === st.cur ? ' fbx-cur' : '') + (st.ticked[l.id] ? ' fbx-tick' : '') + '" data-lid="' + l.id + '">' +
+                    '<span class="fbx-tk"><input type="checkbox" tabindex="-1"' + (st.ticked[l.id] ? ' checked' : '') + '></span>' +
+                    (ed === 'name' ? '<span><input type="text" id="dl-inl" maxlength="100" value="' + esc(l.name) + '"></span>' : '<span data-c="name" title="' + esc(l.name) + ' (double-click: rename)">' + esc(l.name) + '</span>') +
+                    (ed === 'when' ? '<span><input type="datetime-local" id="dl-inl" value="' + (l.next ? localDT(l.next) : l.sched.start || '') + '" title="Empty: Not set"></span>'
+                        : '<span data-c="when" title="Double-click: change the start' + (l.sched.type !== 'none' && l.sched.type !== 'once' ? ' (the schedule repeats from it)' : '') + '">' + esc(whenText(l)) + '</span>') +
+                    '<span title="' + esc(l.note || '') + '">' + dlPill(l.state) + (l.moving ? ' <span class="fbx-hint">moving files</span>' : '') + '</span>' +
+                    '<span class="fbx-r">' + l.items.length + '</span></div>';
+            }).join('') : '<div class="fbx-empty">No lists yet: make one with New, or with Add to list in the Download from a URL window.</div>');
+            dlScroll(box);
+            var inl = q('dl-inl');
+            if (inl) {
+                inl.focus();
+                if (inl.type === 'text') inl.select();
+                inl.addEventListener('blur', function () { commit(); });
+            }
+            drawItems();
+            drawTools();
+        }
+        function drawItems() {
+            var l = byId(st.cur), box = q('dl-items');
+            q('dl-ihead').textContent = l ? 'Items of "' + l.name + '"' : 'Items';
+            if (!l) { box.innerHTML = ''; q('dl-isum').textContent = ''; q('dl-note').textContent = ''; return; }
+            var cols = [['n', '#'], ['label', 'Item'], ['target', 'Target folder'], ['size', 'Size'], ['state', 'State']];
+            var its = dlSort(l.items.map(function (it, i) { return { it: it, n: i + 1 }; }), st.isort, function (x, k) {
+                return k === 'n' ? x.n : k === 'size' ? x.it.size : k === 'state' ? x.it.state : k === 'target' ? placeLabel(x.it.loc, x.it.path).toLowerCase() : x.it.label.toLowerCase();
+            });
+            box.innerHTML = '<div class="fbx-irow fbx-ahead">' + cols.map(function (c) {
+                return '<button type="button" data-isort="' + c[0] + '"' + (c[0] === 'n' || c[0] === 'size' ? ' class="fbx-r"' : '') + '>' + c[1] + dlArrow(st.isort, c[0]) + '</button>';
+            }).join('') + '</div>' + (its.length ? its.map(function (x) {
+                var it = x.it;
+                return '<div class="fbx-irow" title="' + esc(it.url || it.label) + '"><span class="fbx-r">' + x.n + '</span><span>' + esc(it.label) + '</span>' +
+                    '<span title="' + esc(placeLabel(it.loc, it.path)) + '">' + esc(placeLabel(it.loc, it.path)) + '</span><span class="fbx-r">' + (it.size > 0 ? fmtSize(it.size, false) : '?') + '</span>' +
+                    '<span title="' + esc(it.err || '') + '">' + dlItemState(it, l.state) + (it.err ? ' ' + esc(it.err) : '') + '</span></div>';
+            }).join('') : '<div class="fbx-empty">No items: add them in the Download from a URL window (Add to list), or with Edit.</div>');
+            var fin = l.items.filter(function (it) { return it.state === 'ok'; }).length;
+            q('dl-isum').textContent = l.items.length ? fin + ' of ' + l.items.length + ' finished' : '';
+            var n = [];
+            if (l.note) n.push(l.note);
+            if (l.moving) n.push('Moving the downloaded files to their new folder...');
+            if (l.retryAt) n.push('The failed items are tried again at ' + fmtDate(l.retryAt) + '.');
+            if (l.ended && ['ok', 'err', 'stop', 'pause'].indexOf(l.state) >= 0) n.push('Last run ended ' + fmtDate(l.ended) + '.');
+            q('dl-note').textContent = n.join(' ');
+        }
+        function targets() {
+            var t = st.lists.filter(function (l) { return st.ticked[l.id]; });
+            return t.length ? t : byId(st.cur) ? [byId(st.cur)] : [];
+        }
+        function drawTools() {
+            var t = targets();
+            var can = {
+                start: t.some(function (l) { return l.items.length && !l.moving && ['run', 'pausing', 'stopping'].indexOf(l.state) < 0; }),
+                pause: t.some(function (l) { return l.state === 'run'; }),
+                stop: t.some(function (l) { return l.state === 'run' || l.state === 'pause'; }),
+                edit: !!byId(st.cur), del: t.length > 0 };
+            q('dl-start').textContent = t.length && t.every(function (l) { return l.state === 'pause'; }) ? 'Resume' : 'Start now';
+            ['start', 'pause', 'stop', 'edit', 'del'].forEach(function (k) { q('dl-' + k).disabled = !can[k]; });
+        }
+        function toggle(id) { if (st.ticked[id]) delete st.ticked[id]; else st.ticked[id] = 1; }
+        // the highlighted and ticked rows, without drawing the list again (so a double-click still finds its row)
+        function mark() {
+            var box = q('dl-lists');
+            box.querySelectorAll('[data-lid]').forEach(function (r) {
+                var id = r.getAttribute('data-lid');
+                r.classList.toggle('fbx-cur', id === st.cur);
+                r.classList.toggle('fbx-tick', !!st.ticked[id]);
+                r.querySelector('.fbx-tk input').checked = !!st.ticked[id];
+            });
+            dlScroll(box);
+            drawItems();
+            drawTools();
+        }
+        // a name or a start changed in the list itself
+        function commit() {
+            var e = st.edit, inl = q('dl-inl');
+            st.edit = null;
+            if (!e || !inl) return;
+            var v = inl.value.trim(), l = byId(e.id), req = { id: e.id };
+            if (!l) { draw(); return; }
+            if (e.col === 'name') {
+                if (!v || v === l.name) { draw(); return; }
+                var ne = listNameCheck(v);
+                if (ne) { draw(); alertBox('Rename', ne); return; }
+                req.name = l.name = v;
+            } else {
+                var sc = JSON.parse(JSON.stringify(l.sched));
+                if (v === (l.next ? localDT(l.next) : '')) { draw(); return; }
+                if (!v) sc.type = 'none';
+                else { if (sc.type === 'none') sc.type = 'once'; sc.start = v; }
+                sc.tz = tzName();
+                req.sched = sc;
+            }
+            draw();
+            api('dl_save', req).then(function (r) { if (!r.ok) alertBox('Download lists', r.error); load(); });
+        }
+        function edit(l) {
+            dlEditDlg(l, fromUrl, function (saved) { if (saved) st.cur = saved.id; load(); });
+        }
+        function act(k) {
+            var t = targets(), ids = t.map(function (l) { return l.id; });
+            q('dl-err').textContent = '';
+            if (k === 'new') {
+                prompt('New download list', 'Name', '', 'Create', listNameCheck).then(function (n) {
+                    if (!n) return;
+                    api('dl_save', { name: n, sched: { type: 'none', tz: tzName() } }).then(function (r) {
+                        if (!r.ok) { q('dl-err').textContent = r.error; return; }
+                        st.lists.push(r.list);
+                        st.cur = r.list.id;
+                        draw();
+                        edit(r.list);
+                    });
+                });
+            } else if (k === 'edit') { if (byId(st.cur)) edit(byId(st.cur)); }
+            else if (k === 'del') {
+                if (!t.length) return;
+                modal({ title: 'Delete', body: '<div>Delete ' + (t.length === 1 ? 'the list "' + esc(t[0].name) + '"' : t.length + ' lists') + '?</div>' +
+                    '<div class="fbx-hint">What was downloaded stays; partly downloaded files are removed.</div>',
+                    buttons: [{ label: 'Cancel', value: null }, { label: 'Delete', cls: 'fbx-danger', value: 1 }],
+                    onClose: function (v) {
+                        if (!v) return;
+                        api('dl_delete', { ids: ids }).then(function (r) {
+                            if (!r.ok || r.message) q('dl-err').textContent = r.ok ? r.message : r.error;
+                            st.ticked = {};
+                            load();
+                        });
+                    } });
+            } else {
+                api('dl_cmd', { cmd: k, ids: ids }).then(function (r) {
+                    q('dl-err').textContent = r.ok ? r.message || '' : r.error;
+                    load();
+                    pollJobs(true);
+                });
+            }
+        }
+        function onClick(e) {
+            var b = e.target.closest('button[id^="dl-"]');
+            if (b) { if (!b.disabled) act(b.id.slice(3)); return; }
+            var h = e.target.closest('[data-lsort]');
+            if (h) { var k = h.getAttribute('data-lsort'); st.sort = st.sort.k === k ? { k: k, d: -st.sort.d } : { k: k, d: 1 }; draw(); return; }
+            var ih = e.target.closest('[data-isort]');
+            if (ih) { var k2 = ih.getAttribute('data-isort'); st.isort = st.isort.k === k2 ? { k: k2, d: -st.isort.d } : { k: k2, d: 1 }; drawItems(); return; }
+            var r = e.target.closest('[data-lid]');
+            if (r && !e.target.closest('#dl-inl')) {
+                var id = r.getAttribute('data-lid');
+                if (e.target.closest('.fbx-tk')) toggle(id);
+                st.cur = id;
+                if (!st.edit) { mark(); q('dl-lists').focus(); }
+            }
+        }
+        function onKey(e) {
+            if (e.target.id === 'dl-inl') {
+                if (e.key === 'Enter') { e.preventDefault(); commit(); q('dl-lists').focus(); }
+                return;
+            }
+            if (e.target.id !== 'dl-lists') return;
+            var rows = view(), i = -1, k = e.key;
+            rows.forEach(function (l, j) { if (l.id === st.cur) i = j; });
+            if (k === 'ArrowDown') i = Math.min(rows.length - 1, i + 1);
+            else if (k === 'ArrowUp') i = Math.max(0, i - 1);
+            else if (k === 'Home') i = 0;
+            else if (k === 'End') i = rows.length - 1;
+            else if (k === ' ' || k === 'Insert') { if (st.cur) toggle(st.cur); if (k === 'Insert') i = Math.min(rows.length - 1, i + 1); }
+            else if (k === 'Enter') { e.preventDefault(); act('edit'); return; }
+            else if (k === 'F2') { e.preventDefault(); if (st.cur) { st.edit = { id: st.cur, col: 'name' }; draw(); } return; }
+            else if (k === 'Delete') { e.preventDefault(); act('del'); return; }
+            else return;
+            e.preventDefault();
+            if (rows[i]) st.cur = rows[i].id;
+            mark();
+        }
+        load();
+    }
+    // a list's editor: Items (order, target folders, new and removed ones), Schedule and Settings (as Task Scheduler)
+    function dlEditDlg(src, fromUrl, done) {
+        var L = JSON.parse(JSON.stringify(src)), sc = L.sched, set = L.set, saved = null;
+        var busy = ['run', 'pause', 'pausing', 'stopping'].indexOf(src.state) >= 0 || src.moving;
+        var items = L.items.map(function (it, i) { return { id: it.id, kind: it.kind, label: it.label, url: it.url, size: it.size, done: it.done, state: it.state, loc: it.loc, path: it.path, move: false, tk: false, o: i }; });
+        var cur = items.length ? 0 : -1, isort = { k: '', d: 1 };
+        var opts = function (list, v) {
+            if (!list.some(function (o) { return String(o[0]) === String(v); })) list = list.concat([[v, Math.round(v / 60) + ' minutes']]);
+            return list.map(function (o) { return '<option value="' + o[0] + '"' + (String(o[0]) === String(v) ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('');
+        };
+        var sel = function (id, list, v) { return '<select id="' + id + '">' + opts(list, v) + '</select>'; };
+        var chk = function (id, on, label) { return '<label><input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + '> ' + label + '</label>'; };
+        var REP = [[300, '5 minutes'], [600, '10 minutes'], [900, '15 minutes'], [1800, '30 minutes'], [3600, '1 hour'], [7200, '2 hours'], [14400, '4 hours'], [43200, '12 hours']];
+        var DUR = [[900, '15 minutes'], [1800, '30 minutes'], [3600, '1 hour'], [43200, '12 hours'], [86400, '1 day'], [0, 'Indefinitely']];
+        var RETRY = [[60, '1 minute'], [300, '5 minutes'], [600, '10 minutes'], [900, '15 minutes'], [1800, '30 minutes'], [3600, '1 hour'], [7200, '2 hours']];
+        var LIMIT = [[3600, '1 hour'], [7200, '2 hours'], [14400, '4 hours'], [28800, '8 hours'], [43200, '12 hours'], [86400, '1 day'], [259200, '3 days']];
+        var DEL = [[0, 'Immediately'], [86400, '1 day'], [604800, '7 days'], [2592000, '30 days'], [7776000, '90 days'], [15552000, '180 days'], [31536000, '365 days']];
+        var DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+        var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+        var start = sc.start || localDT(Math.ceil(Date.now() / 3600000) * 3600);          // the next full hour
+        var box = function (attr, i, on, label) { return '<label><input type="checkbox" ' + attr + '="' + i + '"' + (on ? ' checked' : '') + '> ' + label + '</label>'; };
+        var notes = [];
+        if (busy) notes.push('Target folders can be changed once the list is stopped.');
+        if (fromUrl) notes.push('Add items in the Download from a URL window that is open (Add to list).');
+        notes.push('The items download one after the other, in this order: Ctrl+↑ and Ctrl+↓ move one; sorting by a column changes the order.');
+        var pItems = '<div data-fp="items" class="fbx-fpage">' +
+            '<label class="fbx-field"><span>Name</span><input type="text" id="de-name" maxlength="100" value="' + esc(L.name) + '"></label>' +
+            '<div class="fbx-dtool">' + (fromUrl ? '' : '<button type="button" class="fbx-btn" id="de-add">Add item...</button>') +
+                '<button type="button" class="fbx-btn" id="de-up">Move up</button><button type="button" class="fbx-btn" id="de-down">Move down</button>' +
+                '<button type="button" class="fbx-btn" id="de-fold"' + (busy ? ' disabled title="Stop the list first"' : '') + '>Target folder...</button>' +
+                '<button type="button" class="fbx-btn" id="de-rem">Remove</button></div>' +
+            '<div class="fbx-flist fbx-ditems" id="de-items" tabindex="0" role="grid"></div>' +
+            '<div class="fbx-hint" id="de-note">' + esc(notes.join(' ')) + '</div></div>';
+        var pSched = '<div data-fp="sched" class="fbx-fpage fbx-off">' +
+            '<div class="fbx-field fbx-dsched"><span>Start the list</span><div class="fbx-radios">' +
+                [['none', 'Not set'], ['once', 'One time'], ['daily', 'Daily'], ['weekly', 'Weekly'], ['monthly', 'Monthly']].map(function (t) {
+                    return '<label><input type="radio" name="ds-type" value="' + t[0] + '"' + (sc.type === t[0] ? ' checked' : '') + '> ' + t[1] + '</label>';
+                }).join('') + '</div>' +
+                '<span data-sf="t">Start</span><div data-sf="t"><input type="datetime-local" id="ds-start" value="' + esc(start) + '"></div>' +
+                '<span data-sf="daily">Recur every</span><div data-sf="daily"><input type="number" id="ds-dev" min="1" max="365" value="' + (sc.type === 'daily' ? sc.every : 1) + '" style="width:5em"> days</div>' +
+                '<span data-sf="weekly">Recur every</span><div data-sf="weekly"><input type="number" id="ds-wev" min="1" max="52" value="' + (sc.type === 'weekly' ? sc.every : 1) + '" style="width:5em"> weeks on:' +
+                    '<div class="fbx-days">' + DAYS.map(function (n, i) { return box('data-wd', i + 1, sc.days.indexOf(i + 1) >= 0, n); }).join('') + '</div></div>' +
+                '<span data-sf="monthly">Months</span><div data-sf="monthly"><div class="fbx-days">' + MONTHS.map(function (n, i) { return box('data-mo', i + 1, sc.months.indexOf(i + 1) >= 0, n.slice(0, 3)); }).join('') +
+                    '</div><button type="button" class="fbx-lnk" id="ds-mall">all</button> <button type="button" class="fbx-lnk" id="ds-mnone">none</button></div>' +
+                '<span data-sf="monthly">Days</span><div data-sf="monthly" class="fbx-days fbx-mdays">' +
+                    Array.apply(null, Array(31)).map(function (x, i) { return box('data-md', i + 1, sc.mdays.indexOf(i + 1) >= 0, String(i + 1)); }).join('') + box('data-md', 'last', sc.mdays.indexOf('last') >= 0, 'Last') + '</div>' +
+            '</div>' +
+            '<div class="fbx-sec" data-sf="t">Advanced settings</div>' +
+            '<div data-sf="t" class="fbx-dadv">' +
+                '<div>' + chk('ds-rep', sc.rep.on, 'Repeat every') + ' ' + sel('ds-rev', REP, sc.rep.every) + ' for a duration of ' + sel('ds-rdur', DUR, sc.rep.dur) + '</div>' +
+                '<div style="padding-left:24px">' + chk('ds-rstop', sc.rep.stop, 'Stop the list at the end of the repetition duration') + '</div>' +
+                '<div>' + chk('ds-exp', sc.expire.on, 'Expire:') + ' <input type="datetime-local" id="ds-expat" value="' + esc(sc.expire.at || '') + '"></div>' +
+            '</div>' +
+            '<div class="fbx-hint" data-sf="none">The list starts only when you press Start now.</div></div>';
+        var pSet = '<div data-fp="set" class="fbx-fpage fbx-off fbx-dadv">' +
+            '<div>' + chk('dt-missed', set.missed, 'Run the list as soon as possible after a scheduled start is missed') + ' <span class="fbx-hint">(the NAS was off)</span></div>' +
+            '<div>' + chk('dt-retry', set.retry.on, 'If the list finishes with errors, try the failed items again every') + ' ' + sel('dt-rev', RETRY, set.retry.every) +
+                ' up to <input type="number" id="dt-rtimes" min="1" max="99" value="' + set.retry.times + '" style="width:4em"> times</div>' +
+            '<div>' + chk('dt-limit', set.limit.on, 'Stop the list if it runs longer than') + ' ' + sel('dt-lim', LIMIT, set.limit.sec) + '</div>' +
+            '<div>' + chk('dt-del', set.del.on, 'If the list is not scheduled to run again, delete it after') + ' ' + sel('dt-dels', DEL, set.del.sec) + ' <span class="fbx-hint">(the downloaded files stay)</span></div>' +
+            '<div class="fbx-hint">If the list is still running when it is due to start again, that start is left out.</div></div>';
+        var d = modal({ title: 'Edit list "' + src.name + '"', size: 'find', resizable: true, enter: false,
+            body: '<div class="fbx-ftabs" role="tablist"><button type="button" data-ft="items" aria-pressed="true">Items</button><button type="button" data-ft="sched" aria-pressed="false">Schedule</button>' +
+                '<button type="button" data-ft="set" aria-pressed="false">Settings</button></div><div class="fbx-fpages">' + pItems + pSched + pSet + '</div><div class="fbx-err" id="de-err"></div>',
+            buttons: [{ label: 'Start now', action: function () { save(true); return false; } }, { label: 'Cancel', value: null },
+                { label: 'Save', cls: 'fbx-pri', action: function () { save(false); return false; } }],
+            onClick: onClick, onKey: onKey,
+            onClose: function () { done(saved); } });
+        var m = d.el, q = function (id) { return m.querySelector('#' + id); }, err = q('de-err');
+        m.querySelectorAll('input[name=ds-type]').forEach(function (r) { r.addEventListener('change', typeChanged); });
+        typeChanged();
+        drawItems();
+        function showPage(k) {
+            m.querySelectorAll('[data-ft]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-ft') === k)); });
+            m.querySelectorAll('[data-fp]').forEach(function (p) { p.classList.toggle('fbx-off', p.getAttribute('data-fp') !== k); });
+        }
+        function type() { return m.querySelector('input[name=ds-type]:checked').value; }
+        function typeChanged() {
+            var t = type(), day = new Date(q('ds-start').value || Date.now());
+            m.querySelectorAll('[data-sf]').forEach(function (x) { var f = x.getAttribute('data-sf'); x.hidden = f === 't' ? t === 'none' : f !== t; });
+            if (t === 'weekly' && !m.querySelector('[data-wd]:checked') && !isNaN(day)) m.querySelector('[data-wd="' + ((day.getDay() + 6) % 7 + 1) + '"]').checked = true;
+            if (t === 'monthly' && !m.querySelector('[data-md]:checked') && !isNaN(day)) m.querySelector('[data-md="' + day.getDate() + '"]').checked = true;
+        }
+        function hasData(x) { return x.state === 'ok' || x.done > 0; }
+        function downloaded(x) {
+            if (x.isNew) return 'new';
+            if (x.state === 'ok') return 'all' + (x.size > 0 ? ' (' + fmtSize(x.size, false) + ')' : '');
+            return x.done > 0 ? fmtSize(x.done, false) + (x.size > 0 ? ' of ' + fmtSize(x.size, false) : '') : '-';
+        }
+        function drawItems() {
+            var cols = [['tk', '✓'], ['o', '#'], ['label', 'Item'], ['target', 'Target folder'], ['done', 'Downloaded']];
+            var b = q('de-items');
+            b.innerHTML = '<div class="fbx-erow fbx-ahead">' + cols.map(function (c) {
+                return '<button type="button" data-esort="' + c[0] + '"' + (c[0] === 'tk' ? ' class="fbx-tk" title="Sort by ticked"' : c[0] === 'o' ? ' class="fbx-r"' : '') + '>' + c[1] + dlArrow(isort, c[0]) + '</button>';
+            }).join('') + '</div>' + (items.length ? items.map(function (x, i) {
+                return '<div class="fbx-erow' + (i === cur ? ' fbx-cur' : '') + (x.tk ? ' fbx-tick' : '') + '" data-ei="' + i + '" title="' + esc(x.url || x.label) + '">' +
+                    '<span class="fbx-tk"><input type="checkbox" tabindex="-1"' + (x.tk ? ' checked' : '') + '></span><span class="fbx-r">' + (i + 1) + '</span>' +
+                    '<span>' + esc(x.label) + '</span><span title="' + esc(placeLabel(x.loc, x.path)) + '">' + esc(placeLabel(x.loc, x.path)) + (x.move ? ' <span class="fbx-hint">(files moved on Save)</span>' : '') + '</span>' +
+                    '<span>' + (x.state === 'run' ? dlPill('run', 'downloading') : esc(downloaded(x))) + '</span></div>';
+            }).join('') : '<div class="fbx-empty">No items yet.' + (fromUrl ? '' : ' Add some with Add item...') + '</div>');
+            dlScroll(b);
+        }
+        function picked() { var t = items.filter(function (x) { return x.tk; }); return t.length ? t : cur >= 0 && items[cur] ? [items[cur]] : []; }
+        function moveCur(dir) {
+            var k = cur + dir;
+            if (cur < 0 || k < 0 || k >= items.length) return;
+            var t = items[cur]; items[cur] = items[k]; items[k] = t;
+            cur = k;
+            isort = { k: '', d: 1 };
+            drawItems();
+        }
+        function remove() {
+            var p = picked();
+            if (p.some(function (x) { return x.state === 'run'; })) { err.textContent = 'An item that is downloading cannot be removed: pause or stop the list first.'; return; }
+            items = items.filter(function (x) { return p.indexOf(x) < 0; });
+            cur = Math.min(cur, items.length - 1);
+            err.textContent = p.some(hasData) ? 'Partly downloaded files of the removed items are deleted when you save; finished ones stay.' : '';
+            drawItems();
+        }
+        function targetFolder() {
+            var p = picked();
+            if (!p.length || busy) return;
+            folderPicker(p[0].loc, p[0].path, S.loc ? { loc: S.loc.id, path: S.path } : null).then(function (to) {
+                if (!to) return;
+                var ex = p.filter(function (x) { return !x.isNew && (x.loc !== to.loc || x.path !== to.path); });
+                var more = p.filter(function (x) { return x.isNew; }).reduce(function (a, x) { return a + (x.size || 0); }, 0);
+                dlTargetCheck(L.id, ex, more, to, function (move) {
+                    p.forEach(function (x) {
+                        x.move = !x.isNew && move && x.kind !== 'ollama' && hasData(x) && (x.loc !== to.loc || x.path !== to.path || x.move);
+                        x.loc = to.loc;
+                        x.path = to.path;
+                        x.tk = false;
+                    });
+                    err.textContent = '';
+                    q('de-note').textContent = 'The new target folders are used when you save.';
+                    drawItems();
+                });
+            });
+        }
+        function onClick(e) {
+            var t = e.target.closest('[data-ft]');
+            if (t) { showPage(t.getAttribute('data-ft')); return; }
+            var id = e.target.id;
+            if (id === 'de-add') {
+                wgetDlg(null, { name: q('de-name').value.trim() || L.name, onItem: function (spec, pv) {
+                    items.push({ isNew: true, spec: spec, kind: pv.kind, label: pv.label, size: pv.size, done: 0, state: 'wait', loc: spec.req.loc, path: spec.req.path, tk: false, url: spec.req.url || '', o: items.length });
+                    cur = items.length - 1;
+                    drawItems();
+                } });
+            }
+            else if (id === 'de-up') moveCur(-1);
+            else if (id === 'de-down') moveCur(1);
+            else if (id === 'de-rem') remove();
+            else if (id === 'de-fold') targetFolder();
+            else if (id === 'ds-mall' || id === 'ds-mnone') m.querySelectorAll('[data-mo]').forEach(function (c) { c.checked = id === 'ds-mall'; });
+            var h = e.target.closest('[data-esort]');
+            if (h) {
+                var k = h.getAttribute('data-esort'), was = items[cur];
+                isort = isort.k === k ? { k: k, d: -isort.d } : { k: k, d: 1 };
+                dlSort(items, isort, function (x, kk) {
+                    return kk === 'tk' ? (x.tk ? 0 : 1) : kk === 'o' ? x.o : kk === 'done' ? (x.state === 'ok' ? x.size + 1e15 : x.done) : kk === 'target' ? placeLabel(x.loc, x.path).toLowerCase() : x.label.toLowerCase();
+                });
+                cur = items.indexOf(was);
+                drawItems();
+                return;
+            }
+            var r = e.target.closest('[data-ei]');
+            if (r) {
+                cur = +r.getAttribute('data-ei');
+                if (e.target.closest('.fbx-tk')) items[cur].tk = !items[cur].tk;
+                drawItems();
+                q('de-items').focus();
+            }
+        }
+        function onKey(e) {
+            if (e.target.id !== 'de-items' || !items.length) return;
+            var k = e.key;
+            if ((e.ctrlKey || e.metaKey) && (k === 'ArrowUp' || k === 'ArrowDown')) { e.preventDefault(); moveCur(k === 'ArrowUp' ? -1 : 1); return; }
+            if (k === 'ArrowDown') cur = Math.min(items.length - 1, cur + 1);
+            else if (k === 'ArrowUp') cur = Math.max(0, cur - 1);
+            else if (k === 'Home') cur = 0;
+            else if (k === 'End') cur = items.length - 1;
+            else if (k === ' ' || k === 'Insert') { if (cur < 0) cur = 0; items[cur].tk = !items[cur].tk; if (k === 'Insert') cur = Math.min(items.length - 1, cur + 1); }
+            else if (k === 'Delete') remove();
+            else return;
+            e.preventDefault();
+            drawItems();
+        }
+        function checked(attr) {
+            return Array.prototype.map.call(m.querySelectorAll('[' + attr + ']:checked'), function (c) { var v = c.getAttribute(attr); return v === 'last' ? v : +v; });
+        }
+        function save(startNow) {
+            var name = q('de-name').value.trim(), t = type(), ne = listNameCheck(name);
+            if (ne) { showPage('items'); err.textContent = ne; return; }
+            var req = { id: L.id, name: name,
+                sched: { type: t, start: q('ds-start').value, every: t === 'weekly' ? +q('ds-wev').value : +q('ds-dev').value, days: checked('data-wd'), months: checked('data-mo'),
+                    mdays: checked('data-md'), tz: tzName(),
+                    rep: { on: q('ds-rep').checked, every: +q('ds-rev').value, dur: +q('ds-rdur').value, stop: q('ds-rstop').checked },
+                    expire: { on: q('ds-exp').checked, at: q('ds-expat').value } },
+                set: { missed: q('dt-missed').checked, retry: { on: q('dt-retry').checked, every: +q('dt-rev').value, times: +q('dt-rtimes').value },
+                    limit: { on: q('dt-limit').checked, sec: +q('dt-lim').value }, del: { on: q('dt-del').checked, sec: +q('dt-dels').value } },
+                items: items.map(function (x) { return x.isNew ? { 'new': x.spec, loc: x.loc, path: x.path } : { id: x.id, loc: x.loc, path: x.path, move: x.move }; }) };
+            if (t !== 'none' && !req.sched.start) { showPage('sched'); err.textContent = 'Choose the date and time the list starts.'; return; }
+            err.textContent = 'Saving...';
+            api('dl_save', req).then(function (r) {
+                if (!r.ok) { err.textContent = r.error; if (/start|expire|week|month|repetition|time/i.test(r.error)) showPage('sched'); return; }
+                saved = r.list;
+                if (!startNow) { d.close(1); return; }
+                api('dl_cmd', { cmd: 'start', ids: [L.id] }).then(function (r2) {
+                    if (!r2.ok || r2.message) { err.textContent = r2.ok ? r2.message : r2.error; return; }
+                    pollJobs(true);
+                    d.close(1);
+                });
+            });
+        }
+    }
+    // before items get another target folder: may the user write there, is there room, and what is moved
+    function dlTargetCheck(listId, ex, more, to, apply) {
+        var move = true, dd = null;
+        var line = function (k, t) { return '<div class="fbx-cl fbx-cl-' + k + '">' + (k === 'good' ? '✓ ' : k === 'bad' ? '✕ ' : '⚠ ') + esc(t) + '</div>'; };
+        var run = function () {
+            api('dl_target_check', { id: listId, items: ex.map(function (x) { return x.id; }), loc: to.loc, path: to.path, move: move, more: more }).then(function (r) {
+                if (!dd) {
+                    dd = modal({ title: 'Target folder', size: 'mid', body: '<div id="tc-body"></div>',
+                        buttons: [{ label: 'Cancel', value: null }, { label: 'Apply', cls: 'fbx-pri', action: function () { apply(move); } }],
+                        onClick: function (e) { if (e.target.id === 'tc-move') { move = e.target.checked; run(); } } });
+                }
+                var b = dd.el.querySelector('#tc-body'), ok = dd.el.querySelector('[data-b="1"]');
+                var h = '<div>New target: <b>' + esc(placeLabel(to.loc, to.path)) + '</b></div>';
+                if (!r.ok || !r.write) { b.innerHTML = h + line('bad', r.ok ? 'You cannot write there: ' + r.why : r.error); ok.disabled = true; return; }
+                h += line('good', 'You can write there.');
+                if (r.free < 0) h += line('warn', 'The free space there could not be read.');
+                else if (r.need > r.free) h += line('warn', 'Not enough free space: the downloads need ' + fmtSize(r.need, false) + ', ' + fmtSize(r.free, false) + ' is free.');
+                else h += line('good', fmtSize(r.free, false) + ' is free; the downloads need ' + fmtSize(r.need, false) + '.');
+                if (r.unknown) h += '<div class="fbx-hint">' + r.unknown + (r.unknown === 1 ? ' item has' : ' items have') + ' no known size yet (it is known once it downloads).</div>';
+                h += r.conflicts.length ? line('warn', 'Already there: ' + r.conflicts.slice(0, 5).join(', ') + (r.conflicts.length > 5 ? ' and ' + (r.conflicts.length - 5) + ' more' : '') +
+                    '. Moved files get a free name ("name (2)"); downloads do what their item says when the name exists.') : line('good', 'No file with the same name there.');
+                var nf = r.moveFinished, np = r.movePartial;
+                if (nf + np) {
+                    h += '<label style="margin-top:6px;display:block"><input type="checkbox" id="tc-move"' + (move ? ' checked' : '') + '> Move what is already downloaded (' +
+                        [nf ? nf + ' finished' : '', np ? np + ' partly downloaded' : ''].filter(Boolean).join(', ') + ', ' + fmtSize(r.moveBytes, false) + ') to the new folder</label>' +
+                        '<div class="fbx-hint">' + (move ? (r.cross ? 'Copied to the other volume, then removed from the old folder, when you save.' : 'Instant (the same volume), when you save.')
+                            : 'Finished files stay where they are; partly downloaded files are removed and download again in the new folder.') + '</div>';
+                }
+                if (r.ollama) h += '<div class="fbx-hint">Ollama models are not moved: they share their parts with the other models in their folder.</div>';
+                b.innerHTML = h;
+                ok.disabled = false;
+                ok.textContent = r.free >= 0 && r.need > r.free ? 'Apply anyway' : 'Apply';
+            });
+        };
+        run();
     }
     // the progress of a download, with Cancel (Hide leaves it running; the line above the keys still shows it)
     function wgetProgress(id, name) {
@@ -3238,6 +3838,7 @@ var FBX = (function () {
         $('fbx-find').onclick = function () { findDlg(); };
         $('fbx-wgetb').innerHTML = svg('globe', 15) + 'Download from URL';
         $('fbx-wgetb').onclick = function () { cmd('wget'); };
+        $('fbx-wgetb').addEventListener('contextmenu', function (e) { e.preventDefault(); cmd('dllists'); });     // right-click: the download lists
         $('fbx-refresh').onclick = function () { refreshAll(); pollJobs(); };
         $('fbx-settings').onclick = function () { settingsDlg(); };
         $('fbx-hidden').onclick = function () { S.set.hidden = !S.set.hidden; saveSettings(); drawLocs(); renderAll(); $('fbx-hidden').setAttribute('aria-pressed', String(!!S.set.hidden)); };

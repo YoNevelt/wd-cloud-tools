@@ -34,7 +34,7 @@ what every account may read there, such as the settings in `/etc` - choose it on
 
 ## Install
 
-1. Download `MyCloudEX2Ultra_filebrowser_1.21.bin` (the newest version) from the [Releases](../../releases) page (or `dist/`).
+1. Download `MyCloudEX2Ultra_filebrowser_1.22.bin` (the newest version) from the [Releases](../../releases) page (or `dist/`).
 2. In the NAS dashboard: **Apps → Install an app manually** → choose the `.bin` file.
 3. Click **Configure**.
 
@@ -220,7 +220,7 @@ from the list:
   like (Space ticks the file under the cursor); in a GGUF repository, which holds one model in many sizes, no
   `.gguf` file is ticked at first, so you choose one. They are saved with their paths, into a folder named after
   the model if you like. Gated or private models need an **access token** (`hf_...`, from your Hugging Face
-  settings, with the model's terms accepted on the site); it is used for this download only and not kept.
+  settings, with the model's terms accepted on the site); it is used for this download only and not kept (an item added to a download list keeps it, to run later).
 * **Ollama**: filters for the kind (tools, vision, thinking, embedding) and newest first; the list shows the
   sizes, pulls and kinds. Choose a **tag** (its size is shown). The model is saved the way Ollama keeps its
   models - `blobs/sha256-...` and `manifests/registry.ollama.ai/library/<model>/<tag>` in the folder - so point
@@ -333,6 +333,61 @@ only. The System default colours:
 The shares give every file the x attribute (Samba's 0777), so there x alone would make everything green; that
 is why it only counts without an extension or for program extensions.
 
+
+### Download lists
+
+Downloads can also be collected in **lists** that run on the NAS later, on a schedule, or now - one item after the
+other, also with the page closed (a small runner in the app, `web/dlrun.php`, does it; it starts with the NAS and
+when the app is turned on).
+
+**Add to list ▾** in the Download from a URL window (any page: wget, Hugging Face, Ollama) opens a menu:
+
+* **New list...** - a new list with this item; its editor opens, to name it and set its schedule;
+* **Add to existing list ›** - the lists, by name;
+* **Edit lists...** - the lists window.
+
+**Right-click on Download from URL** (or **Download lists...** in the right-click menu) opens the lists window on
+its own. The lists (sorted by name; click a heading to sort, Space ticks) show their **name**, when they are
+**scheduled to start** (↻: the schedule repeats) and their **state**: Not started, Scheduled, In progress,
+Paused, Stopped, Finished, Finished with errors. Below are the items of the highlighted list: target folder,
+size and state (percent and speed while it downloads). **Double-click a name** to rename the list there, a
+**start time** to change it there (empty: Not set). The buttons work on the ticked lists (or the highlighted one):
+
+* **Start now** - downloads the items that are not finished (when all are, all of them again); **Resume** for a
+  paused list;
+* **Pause** - the download in progress stops and keeps what it has; Resume continues it;
+* **Stop** - the list stops; finished items stay, and Start now carries on where it stopped (partly downloaded
+  files are continued too);
+* **Edit...** and **Delete** (asks first; what was downloaded stays, partly downloaded files are removed).
+
+The **editor** has three pages:
+
+* **Items** - the name; the items in the order they download (**Move up** / **Move down**, Ctrl+↑ / Ctrl+↓; a
+  click on a heading sorts them, which changes the order); **Remove**; **Target folder...** for the ticked items
+  (or the highlighted one); **Add item...** opens the Download from a URL window for this list - not when the
+  lists were opened from that window, so the windows never open each other in a circle (add items there instead).
+  Target folders can only be changed while the list is not running or paused (stop it first). Before anything
+  changes, the new folder is checked: may you write there, is there enough free space for what is left to
+  download (and for what is moved there from another volume), which names are already there. If something was
+  already downloaded, you can **move it** to the new folder (instant on the same volume; copied, then removed,
+  from another one) - or leave the finished files where they are, and the partly downloaded ones start again.
+  Ollama models are not moved: they share their parts with the other models in their folder.
+* **Schedule** - as Windows' Task Scheduler: **Not set** (only Start now), **One time**, **Daily** (every n
+  days), **Weekly** (every n weeks, on the ticked days) or **Monthly** (the ticked months and days, or the last
+  day), from a start date and time; **Repeat every** 5 minutes ... 12 hours **for a duration of** 15 minutes ...
+  1 day or indefinitely (optionally stopping the list at the end of the duration), and **Expire**.
+* **Settings** - **run as soon as possible after a missed start** (the NAS was off); **if the list finishes with
+  errors, try the failed items again** every n minutes, up to n times; **stop the list if it runs longer than**
+  ...; **if it is not scheduled to run again, delete it after** ... (its files stay). A start that comes while the
+  list is still running is left out.
+
+**Start now** and **Save** are at the bottom. Times are those of the browser that set them. A list runs with the
+rights of the user who made it, with the same checks as a download started at once; its downloads also show in
+the line above the function keys (cancelling one there stops the list). Before each item, the free space is
+checked: if it is not enough, the list pauses and says why. Turning the app off pauses running lists; they carry
+on when it is turned on again, and downloads cut off by a restart of the NAS start again where they stopped.
+The lists are kept in `Nas_Prog/custom/filebrowser/lists` (readable by root only: an item keeps a site's login or a
+Hugging Face token you gave it, so that it can run later).
 
 ## Security
 

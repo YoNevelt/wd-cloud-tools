@@ -577,6 +577,219 @@ echo $ok ? "  ok    BusyBox wget: downloaded, without the options it does not ha
 exit($ok ? 0 : 1);
 PHPEOF
 FB_WGET="$T/bbwget" php $NASPHP "$T/t2.php" || RC=1
+echo "download lists (dllists.php, dlrun.php)"
+cat > "$T/t3.php" <<'PHPEOF'
+<?php
+umask(0);
+require getenv('APP') . '/web/lib.php';
+$fails = 0;
+function ok($c, $what) { global $fails; echo ($c ? "  ok    " : "  FAIL  ") . $what . "\n"; if (!$c) $fails++; }
+$e = '';
+$V = getenv('V');
+$W = 'http://127.0.0.1:8097';
+$big = getenv('T') . '/www/big.bin';
+$L = function ($sc) { $tz = new DateTimeZone('Europe/London'); return function ($s) use ($tz) { $d = new DateTime($s, $tz); return $d->getTimestamp(); }; };
+$at = $L(null);
+$sc = function ($x) { return array_replace_recursive(fb_dl_default_sched(), array('tz' => 'Europe/London'), $x); };
+$nx = function ($s, $after) use ($at) { $n = fb_dl_next($s, $at($after)); return $n ? date('Y-m-d H:i', $n[0]) : 'none'; };
+date_default_timezone_set('Europe/London');
+
+echo " schedules\n";
+ok($nx($sc(array('type' => 'once', 'start' => '2026-12-24T18:30')), '2026-12-01 00:00') === '2026-12-24 18:30' && $nx($sc(array('type' => 'once', 'start' => '2026-12-24T18:30')), '2026-12-25 00:00') === 'none', 'one time');
+ok($nx($sc(array('type' => 'daily', 'every' => 2, 'start' => '2026-12-01T03:00')), '2026-12-02 12:00') === '2026-12-03 03:00', 'every 2 days');
+$wk = $sc(array('type' => 'weekly', 'days' => array(1, 5), 'start' => '2026-12-02T09:00'));
+ok($nx($wk, '2026-12-02 09:00') === '2026-12-04 09:00' && $nx($wk, '2026-12-04 10:00') === '2026-12-07 09:00', 'weekly on Monday and Friday');
+ok($nx($sc(array('type' => 'weekly', 'every' => 2, 'days' => array(1), 'start' => '2026-11-30T07:00')), '2026-11-30 08:00') === '2026-12-14 07:00', 'every 2 weeks');
+$mo = $sc(array('type' => 'monthly', 'mdays' => array('last'), 'start' => '2027-01-15T06:00'));
+ok($nx($mo, '2027-01-15 07:00') === '2027-01-31 06:00' && $nx($mo, '2027-01-31 07:00') === '2027-02-28 06:00', 'monthly on the last day');
+ok($nx($sc(array('type' => 'monthly', 'mdays' => array(31), 'start' => '2027-01-01T06:00')), '2027-01-31 07:00') === '2027-03-31 06:00', 'the 31st: months without it are left out');
+$m6 = $sc(array('type' => 'monthly', 'mdays' => array(1), 'start' => '2027-01-01T06:00'));
+$m6['months'] = array(6);
+ok($nx($m6, '2027-01-01 07:00') === '2027-06-01 06:00', 'only the ticked months');
+$rp = $sc(array('type' => 'daily', 'start' => '2026-12-01T08:00', 'rep' => array('on' => true, 'every' => 3600, 'dur' => 10800)));
+ok($nx($rp, '2026-12-05 09:30') === '2026-12-05 10:00' && $nx($rp, '2026-12-05 10:30') === '2026-12-06 08:00', 'repeat every hour for 3 hours');
+ok(fb_dl_next($rp, $at('2026-12-05 09:30'))[1] === $at('2026-12-05 08:00'), '... the repetition window starts at 08:00');
+ok($nx($sc(array('type' => 'once', 'start' => '2026-01-01T00:00', 'rep' => array('on' => true, 'every' => 900, 'dur' => 0))), '2026-12-05 09:20') === '2026-12-05 09:30', 'repeat every 15 minutes indefinitely');
+ok($nx($sc(array('type' => 'daily', 'start' => '2026-12-01T08:00', 'expire' => array('on' => true, 'at' => '2026-12-03T00:00'))), '2026-12-02 09:00') === 'none', 'expired');
+ok($nx($sc(array('type' => 'daily', 'start' => '2027-03-27T01:30')), '2027-03-27 12:00') === '2027-03-28 02:30', 'a time the clocks skip (summer time) runs an hour later');
+$t0 = $at('2026-12-05 12:00');
+putenv('FB_NOW=' . $t0);
+ok(fb_dl_clean_sched(array('type' => 'once', 'start' => '2026-12-05T11:00', 'tz' => 'Europe/London'), null, $e) === null && strpos($e, 'passed') !== false, 'a one-time start that has passed is refused');
+ok(fb_dl_clean_sched(array('type' => 'weekly', 'start' => '2026-12-06T11:00', 'tz' => 'Europe/London'), null, $e) === null && strpos($e, 'day of the week') !== false, 'weekly without a day is refused');
+ok(fb_dl_clean_sched(array('type' => 'daily', 'start' => '2026-12-06T11:00', 'tz' => 'Mars/Base', 'rep' => array('on' => 1, 'every' => 3600, 'dur' => 1800)), null, $e) === null && strpos($e, 'longer') !== false, 'repetition longer than its duration is refused');
+ok(fb_dl_clean_sched(array('type' => 'daily', 'start' => '2026-12-06T11:00', 'tz' => 'Mars/Base'), null, $e)['tz'] === 'UTC', 'an unknown time zone becomes UTC');
+
+echo " running a list\n";
+@mkdir("$V/Public/dl", 0777); @mkdir("$V/Public/dl2", 0777);
+$item = function ($name, $url, $x = array()) use ($W) { return array('kind' => 'wget', 'req' => $x + array('loc' => 's:Public', 'path' => 'dl', 'url' => $W . $url, 'name' => $name)); };
+$tick = function ($n = 1) { for ($i = 0; $i < $n; $i++) fb_dl_tick_all(); };
+$one = function ($id) { return fb_dl_load($id); };
+$pub = function ($u, $id) { foreach (fb_dl_lists($u) as $l) if ($l['id'] === $id) return $l; return null; };
+ok(fb_dl_add('fbtest', array('item' => $item('x', '/hello.txt', array('loc' => 's:test', 'path' => '')), 'newName' => 'nope'), $e) === null && strpos($e, 'read') !== false, 'an item into a read-only share is refused when it is added');
+$a = fb_dl_add('fbtest', array('item' => $item('hello.txt', '/hello.txt', array('login' => 'joe', 'password' => 'p@ss:w')), 'newName' => 'ISO images', 'tz' => 'Europe/London'), $e);
+ok($a && $a['name'] === 'ISO images', 'a new list with an item');
+ok(fb_dl_add('fbtest', array('item' => $item('big.bin', '/big.bin'), 'list' => $a['id']), $e) !== null, 'an item added to it');
+ok(fb_dl_add('fbtest', array('item' => array('kind' => 'ai', 'req' => array('service' => 'hf', 'id' => 'acme/tiny-gguf', 'loc' => 's:Public', 'path' => 'dl', 'sub' => 1,
+    'files' => array(array('path' => 'README.md', 'size' => 7), array('path' => 'sub/config.json', 'size' => 2000)))), 'list' => $a['id']), $e) !== null, 'a Hugging Face model added to it');
+ok(fb_dl_add('fbtest2', array('item' => $item('y', '/hello.txt'), 'list' => $a['id']), $e) === null, 'another user cannot add to it');
+$p = $pub('fbtest', $a['id']);
+ok($p && $p['state'] === 'wait' && count($p['items']) === 3 && $p['items'][0]['login'] && strpos(json_encode($p), 'p@ss') === false, 'the page sees it, without the password');
+ok(!$pub('fbtest2', $a['id']), 'other users do not');
+fb_dl_cmd('fbtest', array('cmd' => 'start', 'ids' => array($a['id'])), $e);
+$tick(4);
+$l = $one($a['id']);
+ok($l['state'] === 'ok' && $l['items'][0]['state'] === 'ok' && $l['items'][1]['state'] === 'ok' && $l['items'][2]['state'] === 'ok', 'Start now: every item downloaded, one after the other (' . $l['state'] . ')');
+ok(file_get_contents("$V/Public/dl/hello.txt") === "hello wget\n" && md5_file("$V/Public/dl/big.bin") === md5_file($big) && is_file("$V/Public/dl/tiny-gguf/sub/config.json"), '... the files are there');
+ok(!glob("$V/Public/dl/.fb-*") && !glob("$V/Public/dl/tiny-gguf/sub/.*fb-part"), '... no part files left');
+$jobs = fb_jobs('fbtest');
+ok(count(array_filter($jobs, function ($j) { return strpos($j['label'], 'ISO images: ') === 0; })) >= 2, 'its downloads show in the jobs line with the list\'s name');
+// a stopped download is continued where it stopped
+$l = $one($a['id']);
+$l['state'] = 'stop';
+$l['items'][1]['state'] = 'stop';
+$l['items'][1]['done'] = 100000;
+unlink("$V/Public/dl/big.bin");
+file_put_contents("$V/Public/dl/" . fb_dl_part_name($l['items'][1]), substr(file_get_contents($big), 0, 100000));
+fb_dl_save($l);
+fb_dl_cmd('fbtest', array('cmd' => 'start', 'ids' => array($a['id'])), $e);
+$l = $one($a['id']);
+ok($l['items'][0]['state'] === 'ok' && $l['items'][1]['state'] === 'wait', 'Start after Stop: only what is not finished');
+$tick(3);
+$l = $one($a['id']);
+ok($l['state'] === 'ok' && md5_file("$V/Public/dl/big.bin") === md5_file($big) && !glob("$V/Public/dl/.fb-*"), 'the stopped download was continued (-c) and finished');
+fb_dl_cmd('fbtest', array('cmd' => 'start', 'ids' => array($a['id'])), $e);
+ok($one($a['id'])['items'][0]['state'] === 'wait' && $one($a['id'])['items'][0]['done'] == 0, 'Start when everything is finished: all of it again');
+$tick(4);
+ok(is_file("$V/Public/dl/hello (2).txt"), '... "keep both" as the item says');
+
+echo " errors, retries, limits\n";
+$b = fb_dl_add('fbtest', array('item' => $item('nf.txt', '/nothing-here'), 'newName' => 'Broken', 'tz' => 'Europe/London'), $e);
+fb_dl_save_page('fbtest', array('id' => $b['id'], 'set' => array('missed' => true, 'retry' => array('on' => true, 'every' => 60, 'times' => 2), 'limit' => array('on' => true, 'sec' => 3600))), $e);
+fb_dl_cmd('fbtest', array('cmd' => 'start', 'ids' => array($b['id'])), $e);
+$tick(2);
+$l = $one($b['id']);
+ok($l['state'] === 'err' && $l['items'][0]['state'] === 'err' && $l['items'][0]['err'] !== '' && $l['retryAt'] === $t0 + 60, 'an item fails: finished with errors, tried again in a minute');
+putenv('FB_NOW=' . ($t0 + 61)); $tick(3);
+putenv('FB_NOW=' . ($t0 + 122)); $tick(3);
+putenv('FB_NOW=' . ($t0 + 183)); $tick(3);
+$l = $one($b['id']);
+ok($l['retries'] === 2 && $l['retryAt'] === 0 && $l['state'] === 'err', 'tried again 2 times, then it stays finished with errors');
+$l['state'] = 'run'; $l['runStart'] = $t0 - 4000; $l['items'][0]['state'] = 'wait'; fb_dl_save($l);
+putenv('FB_NOW=' . $t0); $tick();
+$l = $one($b['id']);
+ok($l['state'] === 'stop' && strpos($l['note'], 'longer than 1 hour') !== false, 'a list that runs longer than its limit is stopped');
+
+echo " the schedule\n";
+$s = fb_dl_save_page('fbtest', array('id' => $b['id'], 'items' => array(array('id' => $l['items'][0]['id'])), 'sched' => array('type' => 'once', 'start' => '2026-12-05T12:05', 'tz' => 'Europe/London')), $e);
+ok($s && $s['next'] === $t0 + 300 && $s['state'] === 'stop', 'a one-time start: planned (' . $e . ')');
+$c = fb_dl_add('fbtest', array('item' => $item('hello.txt', '/hello.txt', array('path' => 'dl2')), 'newName' => 'Night', 'tz' => 'Europe/London'), $e);
+$s = fb_dl_save_page('fbtest', array('id' => $c['id'], 'sched' => array('type' => 'daily', 'start' => '2026-12-05T12:05', 'tz' => 'Europe/London')), $e);
+ok($s['state'] === 'sch' && $s['next'] === $t0 + 300, 'a new list with a schedule shows Scheduled');
+$tick();
+ok($one($c['id'])['state'] === 'new', 'not before its time');
+putenv('FB_NOW=' . ($t0 + 310)); $tick(3);
+$l = $one($c['id']);
+ok($l['state'] === 'ok' && is_file("$V/Public/dl2/hello.txt") && $l['next'] === $t0 + 300 + 86400 && $l['note'] === '', 'it ran at its time; the next start is tomorrow');
+// missed while the NAS was off
+putenv('FB_NOW=' . ($t0 + 300 + 86400 + 3 * 3600)); $tick(3);
+$l = $one($c['id']);
+ok($l['state'] === 'ok' && strpos($l['note'], 'Started late') === 0 && is_file("$V/Public/dl2/hello (2).txt"), 'a missed start runs as soon as possible: ' . $l['note']);
+$l['set']['missed'] = false; fb_dl_save($l);
+putenv('FB_NOW=' . ($t0 + 300 + 2 * 86400 + 3 * 3600)); $tick(3);
+$l = $one($c['id']);
+ok(strpos($l['note'], 'was missed') !== false && !is_file("$V/Public/dl2/hello (3).txt") && $l['next'] === $t0 + 300 + 3 * 86400, '... or not, if the settings say so');
+// repetition with stop at the end of the duration
+$l['sched'] = $sc(array('type' => 'daily', 'start' => '2026-12-01T08:00', 'rep' => array('on' => true, 'every' => 3600, 'dur' => 7200, 'stop' => true)));
+fb_dl_plan($l, $at('2026-12-10 07:00')); $l['set']['missed'] = true; fb_dl_save($l);
+putenv('FB_NOW=' . $at('2026-12-10 08:00')); $tick(2);
+$l = $one($c['id']);
+ok($l['runUntil'] === $at('2026-12-10 10:00') && $l['next'] === $at('2026-12-10 09:00'), 'a repeated start remembers the end of its duration');
+$l['state'] = 'run'; $l['items'][0]['state'] = 'wait'; $l['runStart'] = $at('2026-12-10 08:00'); $l['next'] = $at('2026-12-11 08:00'); fb_dl_save($l);
+$h = fb_dl_load($c['id']);
+putenv('FB_NOW=' . $at('2026-12-10 10:00')); fb_dl_tick($h, $at('2026-12-10 10:00'));
+ok($h['state'] === 'stop' && strpos($h['note'], 'repetition') !== false, '"stop at the end of the repetition duration"');
+// deleted when it will not run again
+$d = fb_dl_add('fbtest', array('item' => $item('hello.txt', '/hello.txt', array('path' => 'dl2')), 'newName' => 'Once', 'tz' => 'Europe/London'), $e);
+putenv('FB_NOW=' . $t0);
+fb_dl_save_page('fbtest', array('id' => $d['id'], 'sched' => array('type' => 'once', 'start' => '2026-12-05T12:01', 'tz' => 'Europe/London'),
+    'set' => array('missed' => true, 'limit' => array('on' => true, 'sec' => 3600), 'del' => array('on' => true, 'sec' => 3600))), $e);
+putenv('FB_NOW=' . ($t0 + 70)); $tick(3);
+ok($one($d['id']) && $one($d['id'])['state'] === 'ok' && !$one($d['id'])['next'], 'a one-time list ran');
+putenv('FB_NOW=' . ($t0 + 70 + 3700)); $tick();
+ok(!$one($d['id']) && is_file("$V/Public/dl2/hello (3).txt"), '... and was deleted an hour later, its file stays');
+
+echo " pause, stop, the app turned off\n";
+$l = $one($a['id']);
+$l['state'] = 'run'; $l['items'][1]['state'] = 'run'; $l['items'][1]['job'] = 'ffffffffffffffff'; fb_dl_save($l);
+@mkdir(fb_paths()['jobs'], 0700, true);
+fb_write_file(fb_job_file('ffffffffffffffff'), json_encode(array('id' => 'ffffffffffffffff', 'user' => 'fbtest', 'op' => 'wget', 'state' => 'running', 'pid' => getmypid(), 'bytes' => 300000, 'bytesDone' => 1000, 'speed' => 5, 'errors' => array(), 'label' => 'x')));
+fb_dl_cmd('fbtest', array('cmd' => 'pause', 'ids' => array($a['id'])), $e);
+ok(is_file(fb_paths()['jobs'] . '/ffffffffffffffff.cancel') && $pub('fbtest', $a['id'])['state'] === 'pausing', 'Pause: the running download is told to stop; the list shows Pausing');
+fb_write_file(fb_job_file('ffffffffffffffff'), json_encode(array('id' => 'ffffffffffffffff', 'user' => 'fbtest', 'op' => 'wget', 'state' => 'cancelled', 'bytes' => 300000, 'bytesDone' => 1000, 'errors' => array(), 'label' => 'x')));
+$tick();
+$l = $one($a['id']);
+ok($l['state'] === 'pause' && $l['items'][1]['state'] === 'pause' && $l['items'][1]['done'] == 1000, '... then Paused, the item keeps what it has');
+fb_dl_cmd('fbtest', array('cmd' => 'stop', 'ids' => array($a['id'])), $e);
+ok($one($a['id'])['state'] === 'stop' && $one($a['id'])['items'][1]['state'] === 'stop', 'Stop on a paused list');
+$l = $one($a['id']); $l['state'] = 'run'; $l['items'][1]['state'] = 'run'; $l['items'][1]['job'] = 'dddddddddddddddd'; fb_dl_save($l);
+fb_write_file(fb_job_file('dddddddddddddddd'), json_encode(array('id' => 'dddddddddddddddd', 'user' => 'fbtest', 'op' => 'wget', 'state' => 'cancelled', 'bytes' => 300000, 'bytesDone' => 2000, 'errors' => array(), 'label' => 'x')));
+$tick();
+$l = $one($a['id']);
+ok($l['state'] === 'stop' && $l['items'][1]['state'] === 'stop' && strpos($l['note'], 'was cancelled') !== false, 'a download cancelled in the jobs line stops its list (instead of starting again)');
+fb_dl_cmd('fbtest', array('cmd' => 'start', 'ids' => array($a['id'])), $e);
+fb_dl_app_off();
+$l = $one($a['id']);
+ok($l['want'] === 'pause' && $l['appOff'], 'the app turned off: running lists pause');
+fb_dl_app_on();
+ok($one($a['id'])['state'] === 'run' && !$one($a['id'])['appOff'], '... and carry on when it is turned on');
+$tick(4);
+ok($one($a['id'])['state'] === 'ok', '... to the end');
+// a download whose process is gone (the NAS was restarted) is started again
+$l = $one($a['id']); $l['state'] = 'run'; $l['items'][2]['state'] = 'run'; $l['items'][2]['job'] = 'eeeeeeeeeeeeeeee'; fb_dl_save($l);
+fb_write_file(fb_job_file('eeeeeeeeeeeeeeee'), json_encode(array('id' => 'eeeeeeeeeeeeeeee', 'user' => 'fbtest', 'op' => 'ai', 'state' => 'running', 'pid' => 999999, 'bytes' => 1, 'bytesDone' => 0, 'errors' => array(), 'label' => 'x')));
+touch(fb_job_file('eeeeeeeeeeeeeeee'), time() - 30);
+$tick(3);
+ok($one($a['id'])['state'] === 'ok', 'a download that was cut off (NAS restarted) is started again');
+
+echo " target folders\n";
+$l = $one($a['id']);
+$ids = array($l['items'][0]['id'], $l['items'][1]['id'], $l['items'][2]['id']);
+$r = fb_dl_target_check('fbtest', array('id' => $a['id'], 'items' => $ids, 'loc' => 's:test', 'path' => ''), $e);
+ok($r && !$r['write'] && strpos($r['why'], 'read') !== false, 'a folder the user cannot write to: told why');
+$f1 = $l['items'][1]['file'];
+file_put_contents("$V/Public/dl2/$f1", 'other');
+$r = fb_dl_target_check('fbtest', array('id' => $a['id'], 'items' => $ids, 'loc' => 's:Public', 'path' => 'dl2', 'move' => 1), $e);
+ok($r['write'] && $r['moveFinished'] === 4 && $r['movePartial'] === 0 && !$r['cross'] && $r['free'] > 0 && $r['conflicts'], 'the check: what is moved, the free space, names already there (' . json_encode($r) . ')');
+$s = fb_dl_save_page('fbtest', array('id' => $a['id'], 'items' => array(array('id' => $ids[1], 'loc' => 's:Public', 'path' => 'dl2', 'move' => 1), array('id' => $ids[0]), array('id' => $ids[2], 'loc' => 's:Public', 'path' => 'dl2', 'move' => 1))), $e);
+$tick();
+ok($s && $s['items'][0]['id'] === $ids[1] && $s['items'][0]['path'] === 'dl2', 'saved: new order, new target folders');
+$bigs = function () use ($V, $big) { return array_filter(glob("$V/Public/dl2/big*.bin"), function ($f) use ($big) { return md5_file($f) === md5_file($big); }); };
+ok(count($bigs()) === 1 && file_get_contents("$V/Public/dl2/$f1") === 'other' && !is_file("$V/Public/dl/$f1") && is_file("$V/Public/dl2/tiny-gguf/sub/config.json") && !is_dir("$V/Public/dl/tiny-gguf"), 'the finished files were moved ("keep both" for a name already there), the empty folders left behind removed');
+ok(!$one($a['id'])['moving'], '... the move is over');
+$l = $one($a['id']);
+$l['state'] = 'run'; fb_dl_save($l);
+ok(fb_dl_save_page('fbtest', array('id' => $a['id'], 'items' => array(array('id' => $ids[1], 'loc' => 's:Public', 'path' => 'dl'))), $e) === null && strpos($e, 'Stop the list first') === 0, 'not while the list runs');
+$l['state'] = 'stop'; $l['items'][0]['state'] = 'stop'; $l['items'][0]['done'] = 10; fb_dl_save($l);
+$part = "$V/Public/dl2/" . fb_dl_part_name($l['items'][0]);
+file_put_contents($part, 'partial');
+$s = fb_dl_save_page('fbtest', array('id' => $a['id'], 'items' => array(array('id' => $ids[1], 'loc' => 's:Public', 'path' => 'dl'), array('id' => $ids[0]), array('id' => $ids[2]))), $e);
+ok($s && !is_file($part) && $one($a['id'])['items'][0]['done'] == 0, 'without moving: the partly downloaded file is removed, the download starts again in the new folder');
+$s = fb_dl_save_page('fbtest', array('id' => $a['id'], 'items' => array(array('id' => $ids[1]), array('new' => $item('n.txt', '/hello.txt')))), $e);
+ok($s && count($s['items']) === 2 && $s['items'][1]['label'] === 'n.txt', 'items removed and a new one added on Save');
+
+echo " deleting\n";
+$l = $one($a['id']); $l['state'] = 'run'; fb_dl_save($l);
+fb_dl_delete('fbtest', array('ids' => array($a['id'])), $e);
+ok($one($a['id']) && strpos($e, 'stop it first') !== false, 'a running list is not deleted');
+$l['state'] = 'stop'; fb_dl_save($l);
+fb_dl_delete('fbtest2', array('ids' => array($a['id'])), $e);
+ok((bool)$one($a['id']), 'another user cannot delete it');
+fb_dl_delete('fbtest', array('ids' => array($a['id'])), $e);
+ok(!$one($a['id']) && count($bigs()) === 1, 'deleted; the downloaded files stay');
+ok((fileperms(fb_dl_dir()) & 0777) === 0700 && (fileperms(fb_dl_file($c['id'])) & 0777) === 0600, 'the lists are readable by root only');
+exit($fails ? 1 : 0);
+PHPEOF
+FB_NO_RUNNER=1 php $NASPHP "$T/t3.php" || RC=1
 HERE_FB=$(cd "$(dirname "$0")/.." && pwd)
 php "$HERE_FB/test/functions.php" "$HERE_FB/src/filebrowser/web" | tr ' ' '\n' | grep -v -x -e opcache_invalidate -e posix_geteuid -e function_exists > "$T/scan.txt"
 php -r 'require getenv("APP") . "/web/lib.php"; echo implode("\n", fb_needed_functions()), "\n";' > "$T/list.txt"

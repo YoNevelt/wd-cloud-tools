@@ -12,8 +12,8 @@
 // The web server runs PHP as root, so every path is checked here: it must stay inside the location after
 // resolving links. New files and folders are given to the signed-in user, as Samba does.
 
-define('FB_VERSION', '1.21');
-define('FB_BUILD', 21);                 // the same number in api.php, dl.php and index.php: all files from one package
+define('FB_VERSION', '1.22');
+define('FB_BUILD', 22);                 // the same number in api.php, dl.php and index.php: all files from one package
 define('FB_NAME', 'File Browser');
 define('FB_PKG', 'filebrowser');
 define('FB_ADMIN_GROUP', 'administrators');
@@ -1504,13 +1504,13 @@ function fb_needed_functions()
         . 'array_unshift array_values base64_encode basename bin2hex ceil chgrp chmod chown chr clearstatcache closedir '
         . 'connection_aborted count crypt decoct define defined dirname disk_free_space disk_total_space end '
         . 'error_get_last escapeshellarg exec explode fclose feof file file_exists file_get_contents file_put_contents '
-        . 'filemtime filesize floor flush fopen fread fseek fwrite getenv gethostname getmypid glob gmdate hash '
-        . 'hash_equals hash_final hash_init hash_update header headers_sent hex2bin html_entity_decode htmlspecialchars '
-        . 'http_response_code ignore_user_abort implode in_array ini_get ini_set is_array is_dir is_executable is_file '
-        . 'is_int is_link is_resource is_scalar is_string is_uploaded_file json_decode json_encode lchgrp lchown lstat '
-        . 'ltrim max microtime min mkdir mt_rand natcasesort ob_end_flush ob_get_level octdec opendir ord parse_url '
-        . 'pathinfo pow preg_match preg_match_all preg_quote preg_replace preg_replace_callback preg_split proc_close '
-        . 'proc_get_status proc_open proc_terminate random_bytes rawurlencode readdir readlink realpath '
+        . 'filemtime filesize flock floor flush fopen fread fseek fwrite getenv gethostname getmypid glob gmdate gmmktime '
+        . 'hash hash_equals hash_final hash_init hash_update header headers_sent hex2bin html_entity_decode '
+        . 'htmlspecialchars http_response_code ignore_user_abort implode in_array ini_get ini_set is_array is_dir '
+        . 'is_executable is_file is_int is_link is_resource is_scalar is_string is_uploaded_file json_decode json_encode '
+        . 'lchgrp lchown lstat ltrim max microtime min mkdir mt_rand natcasesort ob_end_flush ob_get_level octdec opendir '
+        . 'ord parse_url pathinfo pow preg_match preg_match_all preg_quote preg_replace preg_replace_callback preg_split '
+        . 'proc_close proc_get_status proc_open proc_terminate random_bytes range rawurlencode readdir readlink realpath '
         . 'register_shutdown_function rename rmdir round rsort rtrim scandir session_name session_save_path session_start '
         . 'session_status session_write_close set_time_limit setcookie sleep sort stat str_ireplace str_pad str_repeat '
         . 'str_replace str_split strcasecmp stream_copy_to_stream stream_select stream_set_blocking strip_tags stripos '
@@ -1555,7 +1555,7 @@ function fb_jobs($user)
         $running = in_array($j['state'], array('queued', 'running'), true);
         if (!$running && time() - (int)@filemtime($f) > 3600) continue;
         if ($j['state'] === 'running' && time() - (int)@filemtime($f) > 120) $j['state'] = 'stalled';
-        unset($j['items'], $j['args'], $j['url'], $j['hdrs'], $j['dl'], $j['wget']);
+        unset($j['items'], $j['args'], $j['url'], $j['hdrs'], $j['dl'], $j['wget'], $j['moves'], $j['rmdirs'], $j['part'], $j['final']);
         $j['dest'] = '';
         $out[] = $j;
     }
@@ -1602,7 +1602,9 @@ function fb_can_proc()
     return !in_array('proc_open', $off, true);
 }
 
-function fb_wget_start($user, $in, &$error)
+// $opts: 'dry' - only check (an item added to a download list); 'list' / 'listName' / 'part' - run by a download
+// list: the part file has a fixed name and stays when the download stops, so it is continued later
+function fb_wget_start($user, $in, &$error, $opts = array())
 {
     $g = function ($k, $d = '') use ($in) { return isset($in[$k]) && is_scalar($in[$k]) ? trim((string)$in[$k]) : $d; };
     $w = fb_wget_info();
@@ -1624,7 +1626,8 @@ function fb_wget_start($user, $in, &$error)
     $cont = !empty($in['cont']);
     if (file_exists($final) || is_link($final)) {
         if (is_dir($final)) { $error = '"' . $name . '" is a folder.'; return null; }
-        if ($policy === 'skip' && !$cont) { $error = '"' . $name . '" is already there.'; return null; }
+        if ($policy === 'skip' && !$cont && !empty($opts['list'])) return array('skipped' => true);
+        if ($policy === 'skip' && !$cont && empty($opts['dry'])) { $error = '"' . $name . '" is already there.'; return null; }
     }
     // a login goes into the address (both wgets understand it)
     $login = $g('login');
@@ -1665,14 +1668,16 @@ function fb_wget_start($user, $in, &$error)
             $own = array($ids[0], $ids[1]);
         }
     }
+    if (!empty($opts['dry'])) return array('kind' => 'url', 'label' => $name, 'size' => 0);
     $p = fb_paths();
     fb_mkdir_private($p['data']);
     fb_mkdir_private($p['jobs']);
     $id = bin2hex(random_bytes(8));
-    $job = array('id' => $id, 'user' => $user, 'op' => 'wget', 'label' => 'wget ' . $name, 'url' => $url, 'args' => $args, 'gnu' => $w['gnu'],
+    $job = array('id' => $id, 'user' => $user, 'op' => 'wget', 'label' => (!empty($opts['listName']) ? $opts['listName'] . ': ' : 'wget ') . $name, 'url' => $url, 'args' => $args, 'gnu' => $w['gnu'],
         'dir' => $dir, 'final' => $final, 'name' => $name, 'policy' => $policy, 'cont' => $cont, 'own' => $own, 'mode' => fb_new_mode($loc, false),
         'state' => 'queued', 'started' => time(), 'files' => 1, 'filesDone' => 0, 'bytes' => 0, 'bytesDone' => 0, 'speed' => 0,
         'current' => $name, 'errors' => array(), 'items' => array());
+    if (!empty($opts['part'])) { $job['part'] = $dir . '/' . $opts['part']; $job['keepPart'] = true; }
     if (!fb_write_file(fb_job_file($id), json_encode($job))) { $error = 'The download could not be started.'; return null; }
     fb_job_spawn($id);
     return array('id' => $id);
@@ -1901,7 +1906,8 @@ function fb_owner_param($user, $owner, $dir, &$error)
     return array($ids[0], $ids[1]);
 }
 
-function fb_ai_start($user, $in, &$error)
+// $opts as for fb_wget_start ('dry': only check; 'listName': run by a download list)
+function fb_ai_start($user, $in, &$error, $opts = array())
 {
     $g = function ($k, $d = '') use ($in) { return isset($in[$k]) && is_scalar($in[$k]) ? trim((string)$in[$k]) : $d; };
     $w = fb_wget_info();
@@ -1941,6 +1947,13 @@ function fb_ai_start($user, $in, &$error)
         if (!fb_ai_name_ok($name, false) || !preg_match('/^[A-Za-z0-9._-]{1,128}$/', $tag)) { $error = 'Not an Ollama model name and tag.'; return null; }
         $label = 'Ollama ' . $name . ':' . $tag;
     } else { $error = 'Choose Hugging Face or Ollama.'; return null; }
+    if (!empty($opts['dry'])) {
+        $size = 0;
+        foreach ($items as $it) $size += $it['size'];
+        if ($svc === 'ollama') $size = max(0, (float)$g('size', '0'));        // the page asked Ollama for it
+        return array('kind' => $svc, 'label' => $label, 'size' => $size);
+    }
+    if (!empty($opts['listName'])) $label = $opts['listName'] . ': ' . $label;
     $p = fb_paths();
     fb_mkdir_private($p['data']);
     fb_mkdir_private($p['jobs']);
@@ -2024,3 +2037,5 @@ function fb_job_cancel($user, $id)
     @touch(fb_paths()['jobs'] . '/' . $id . '.cancel');
     return true;
 }
+
+require_once __DIR__ . '/dllists.php';

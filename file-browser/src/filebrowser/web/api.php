@@ -15,7 +15,7 @@ register_shutdown_function(function () {
 });
 require __DIR__ . '/lib.php';
 // PHP may still have older copies of these files in its cache right after an update: then drop them
-if (!defined('FB_BUILD') || FB_BUILD !== 21) {
+if (!defined('FB_BUILD') || FB_BUILD !== 22) {
     if (function_exists('opcache_invalidate')) foreach (glob(__DIR__ . '/*.php') ?: array() as $f) @opcache_invalidate($f, true);
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode(array('ok' => false, 'error' => 'The File Browser was just updated. Please reload the page.'));
@@ -94,6 +94,7 @@ if ($action === 'whoami') {
 }
 
 if ($real === '') fb_fail('Your sign-in has expired. Please sign in again.', 401);
+fb_dl_ensure_runner();                                  // the download lists' runner (started at boot; this is in case it stopped)
 
 switch ($action) {
     case 'signout':
@@ -134,6 +135,38 @@ switch ($action) {
         $r = fb_wget_start($user, $in, $error);
         if ($r === null) fb_fail($error);
         fb_reply(array('ok' => true, 'id' => $r['id']));
+
+    // download lists (dllists.php)
+    case 'dl_lists':
+        fb_reply(array('ok' => true, 'lists' => fb_dl_lists($user), 'now' => fb_dl_now()));
+
+    case 'dl_add':
+        $r = fb_dl_add($user, $in, $error);
+        if ($r === null) fb_fail($error);
+        fb_reply(array('ok' => true) + $r);
+
+    case 'dl_check_item':
+        $r = fb_dl_check_item($user, isset($in['item']) ? $in['item'] : null, $error);
+        if ($r === null) fb_fail($error);
+        fb_reply(array('ok' => true, 'item' => array('kind' => $r['kind'], 'label' => $r['label'], 'size' => $r['size'])));
+
+    case 'dl_save':
+        $r = fb_dl_save_page($user, $in, $error);
+        if ($r === null) fb_fail($error);
+        fb_reply(array('ok' => true, 'list' => $r));
+
+    case 'dl_cmd':
+        if (!fb_dl_cmd($user, $in, $error)) fb_fail($error);
+        fb_reply(array('ok' => true, 'message' => $error));
+
+    case 'dl_delete':
+        fb_dl_delete($user, $in, $error);
+        fb_reply(array('ok' => true, 'message' => $error));
+
+    case 'dl_target_check':
+        $r = fb_dl_target_check($user, $in, $error);
+        if ($r === null) fb_fail($error);
+        fb_reply(array('ok' => true) + $r);
 
     case 'keepalive':                                                    // the page reports activity: fb_dashboard_touch() did the rest
         fb_reply(array('ok' => true));
