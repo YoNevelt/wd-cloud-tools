@@ -2,20 +2,26 @@
 // File Browser - one wget download, run in the background by job.php. wget writes to a hidden part file in the
 // target folder (or, with "continue", to the file itself); the progress is its size against the length wget
 // reports. When it is done the file gets its name (as the policy says), its rights and its owner. Cancelled or
-// failed: the part file is removed (a file being continued is kept, so it can be continued again).
+// failed: the part file is removed (a file being continued is kept, so it can be continued again). Run by a download
+// list, the part file has a fixed name and is kept: started again, wget continues it (-c).
 if (PHP_SAPI !== 'cli' || !function_exists('fbj_save')) exit;
 
-$part = $job['dir'] . '/.fb-wget-' . $job['id'] . '.part';
+$part = !empty($job['part']) ? $job['part'] : $job['dir'] . '/.fb-wget-' . $job['id'] . '.part';
 $final = $job['final'];
 $resume = !empty($job['cont']) && is_file($final);
 $out = $resume ? $final : $part;
+$keep = !empty($job['keepPart']);
+if (!$resume && $keep && is_file($part) && (int)@filesize($part) > 0) {
+    $resume = true;                                     // a list's download that was paused or stopped: continued
+    if (!in_array('-c', $job['args'], true)) $job['args'][] = '-c';
+}
 $log = fb_paths()['jobs'] . '/' . $job['id'] . '.log';
 $args = $job['args'];
 $args[] = '-O';
 $args[] = $out;
 $args[] = '--';                                         // the address can never be read as an option
 $args[] = $job['url'];
-$startSize = $resume ? (int)@filesize($final) : 0;
+$startSize = $resume ? (int)@filesize($out) : 0;
 
 // the length and the last percentage from wget's output (GNU: "Length: 123" - the whole file; BusyBox with -S:
 // the server's "Content-Length: 123" - what is left to send; and "  45% |***")
@@ -98,7 +104,7 @@ if ($proc) {                                            // cancelled: stop wget
     if ($st['running']) @proc_terminate($proc, 9);
     @proc_close($proc);
 }
-if ($job['state'] !== 'done') @unlink($part);           // nothing half-done is left (a continued file stays)
+if ($job['state'] !== 'done' && (!$keep || (int)@filesize($part) === 0)) @unlink($part);   // nothing half-done is left (a continued file, a list's part file stay)
 $job['speed'] = 0;
 $job['ended'] = time();
 @unlink($log);

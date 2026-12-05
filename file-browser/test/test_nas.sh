@@ -85,6 +85,9 @@ rm -rf "$APP" "$DATA" /tmp/fb-pkg; cp -a "$HERE/src/filebrowser" /tmp/fb-pkg
 sh /tmp/fb-pkg/install.sh /tmp/fb-pkg "$APP"
 check "installed into Nas_Prog" '[ -f "$APP/web/lib.php" ] && [ ! -e /tmp/fb-pkg ]'
 sh "$APP/init.sh" "$APP"
+sleep 1
+runner() { pid=$(cat "$DATA/lists/.runner.pid" 2>/dev/null); [ -n "$pid" ] && grep -q dlrun.php "/proc/$pid/cmdline" 2>/dev/null; }
+check "the download lists' runner started (one)" 'runner && [ "$(pgrep -fc "web/dlrun.php")" = 1 ]'
 check "page linked" '[ "$(readlink /var/www/apps/filebrowser)" = "$APP/web" ]'
 
 # a second web server: what wget downloads (one that sends slowly, to cancel)
@@ -171,6 +174,7 @@ if [ -n "${PW:-}" ] && [ -d "$PW/node_modules/playwright" ]; then
     check "wget cancelled: nothing left behind" '[ ! -e "$V/FbtPublic/slow.bin" ] && ! ls -a "$V/FbtPublic" | grep -q "fb-wget"'
     check "Hugging Face: the ticked files (README.md, tiny-Q4.gguf, sub/config.json), not the unticked one" '[ -f "$V/FbtPublic/tiny-gguf/README.md" ] && [ "$(stat -c %s "$V/FbtPublic/tiny-gguf/tiny-Q4.gguf")" = 300000 ] && [ -f "$V/FbtPublic/tiny-gguf/sub/config.json" ] && [ ! -e "$V/FbtPublic/tiny-gguf/tiny-Q8.gguf" ]'
     check "Ollama: three parts in blobs and the manifest of tinyllm:latest" '[ "$(ls "$V/FbtPublic/blobs" | grep -c "^sha256-")" = 3 ] && [ -f "$V/FbtPublic/manifests/registry.ollama.ai/library/tinyllm/latest" ]'
+    check "download list: the runner downloaded both items into FbtPublic/Music" 'cmp -s /tmp/fb-web/big.bin "$V/FbtPublic/Music/list-big.bin" && cmp -s /tmp/fb-web/big.bin "$V/FbtPublic/Music/list-b2.bin" && ! ls -a "$V/FbtPublic/Music" | grep -q fb-wget'
     check "the dashboard login kept fresh by the app (its session file touched)" '[ -n "$(find "$S" -name "sess_fbadmin1" -mmin -15)" ]'
     check "edited text saved" 'grep -q "edited in the browser" "$V/FbtShare/Docs/notes.txt"'
     check "settings saved per user" 'grep -q "\"owner\":false" "$DATA/users/fbtadmin.json"'
@@ -180,12 +184,13 @@ else
 fi
 
 echo "disable / remove"
-sh "$APP/stop.sh"
-check "disabled: page gone" '[ ! -e /var/www/apps/filebrowser ]'
-sh "$APP/start.sh"
-check "enabled again" '[ -L /var/www/apps/filebrowser ]'
-sh "$APP/clean.sh"
-check "clean: page gone, settings kept" '[ ! -e /var/www/apps/filebrowser ] && [ -d "$DATA" ]'
+sh "$APP/stop.sh" "$APP"
+check "disabled: page gone, the lists' runner ended" '[ ! -e /var/www/apps/filebrowser ] && sleep 1 && ! runner'
+sh "$APP/start.sh" "$APP"
+sleep 1
+check "enabled again, the runner too" '[ -L /var/www/apps/filebrowser ] && runner'
+sh "$APP/clean.sh" "$APP"
+check "clean: page gone, settings kept, runner ended" '[ ! -e /var/www/apps/filebrowser ] && [ -d "$DATA" ] && sleep 1 && ! runner'
 sh "$APP/remove.sh" "$APP"
 check "removed: app folder gone" '[ ! -e "$APP" ]'
 

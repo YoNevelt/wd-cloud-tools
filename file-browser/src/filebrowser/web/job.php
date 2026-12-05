@@ -36,6 +36,7 @@ function fbj_error($msg)
 if ($job['op'] === 'search') { require __DIR__ . '/search.php'; exit(0); }
 if ($job['op'] === 'wget') { require __DIR__ . '/wget.php'; exit(0); }
 if ($job['op'] === 'ai') { require __DIR__ . '/ai.php'; exit(0); }
+if ($job['op'] === 'relocate') { require __DIR__ . '/relocate.php'; exit(0); }
 
 function fbj_rel($p)
 {
