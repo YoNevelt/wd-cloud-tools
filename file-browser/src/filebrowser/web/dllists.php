@@ -649,6 +649,20 @@ function fb_dl_lists($user)
     return $out;
 }
 
+// how many lists are in which state (the badge on the Download manager button)
+function fb_dl_counts($user)
+{
+    fb_dl_ensure_runner();
+    $c = array('total' => 0, 'stop' => 0, 'ok' => 0, 'err' => 0, 'run' => 0, 'pause' => 0, 'sch' => 0, 'wait' => 0);
+    foreach (fb_dl_all($user) as $l) {
+        $st = fb_dl_public($l)['state'];
+        if ($st === 'pausing' || $st === 'stopping') $st = 'run';
+        $c['total']++;
+        if (isset($c[$st])) $c[$st]++;
+    }
+    return $c;
+}
+
 function fb_dl_own($user, $id, &$error)
 {
     $l = fb_dl_load($id);

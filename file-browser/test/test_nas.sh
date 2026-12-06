@@ -155,6 +155,7 @@ check "a PHP error is answered as text the page can show" 'curl -s -b $J.admin -
 rm -rf /var/www/fbt-x
 check "signed out: refused again" 'api $J.deny "{\"action\":\"signout\"}" >/dev/null; api $J.deny "{\"action\":\"whoami\"}" | jq_ "d[\"user\"]" | grep -qx ""'
 
+check "the badge's count does not keep the dashboard's login alive, a real request does" 'touch -d "-5 min" "$S/sess_fbadmin1"; t=$(stat -c %Y "$S/sess_fbadmin1"); api $J.admin "{\"action\":\"dl_counts\"}" | grep -q "\"total\":0" && [ "$(stat -c %Y "$S/sess_fbadmin1")" = "$t" ] && api $J.admin "{\"action\":\"jobs\"}" >/dev/null && [ "$(stat -c %Y "$S/sess_fbadmin1")" != "$t" ]'
 if [ -n "${PW:-}" ] && [ -d "$PW/node_modules/playwright" ]; then
     echo "the page in a browser"
     head -c 9500000 /dev/urandom > /tmp/fb-up.bin

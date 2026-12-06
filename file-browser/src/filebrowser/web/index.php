@@ -5,7 +5,7 @@
 ini_set('display_errors', '0');
 require __DIR__ . '/lib.php';
 // PHP may still have older copies of these files in its cache right after an update: then drop them
-if (!defined('FB_BUILD') || FB_BUILD !== 22) {
+if (!defined('FB_BUILD') || FB_BUILD !== 23) {
     if (function_exists('opcache_invalidate')) foreach (glob(__DIR__ . '/*.php') ?: array() as $f) @opcache_invalidate($f, true);
     header('Cache-Control: no-store');
     echo '<div style="font:14px Arial;padding:20px">The File Browser was just updated. Please reload the page.</div>';
@@ -92,6 +92,12 @@ if (!$fragment) {
 #fbx .fbx-ib:disabled { opacity: .4; cursor: default; }
 #fbx .fbx-tbtn { height: 30px; border: 1px solid #c9d2d8; background: #fff; border-radius: 3px; padding: 0 10px; cursor: pointer; }
 #fbx .fbx-tbtn[aria-pressed="true"] { background: #0067a6; color: #fff; border-color: #0067a6; }
+#fbx #fbx-wgetb { position: relative; }
+#fbx .fbx-badge { position: absolute; top: -9px; right: -8px; z-index: 3; background: #0067a6; color: #fff; border: 1px solid #fff; border-radius: 9px; padding: 0 6px;
+    font-size: 10.5px; line-height: 15px; font-weight: 600; white-space: nowrap; pointer-events: none; box-shadow: 0 1px 3px rgba(20, 40, 55, .35); }
+#fbx .fbx-badge .fbx-b-stop { color: #ffc266; }
+#fbx .fbx-badge .fbx-b-ok { color: #a8f0b8; }
+#fbx .fbx-badge .fbx-b-err { color: #ffb0a8; }
 #fbx .fbx-path { flex: 1 1 240px; min-width: 0; height: 30px; display: flex; align-items: center; gap: 2px; border: 1px solid #c9d2d8; background: var(--t-pbg); color: var(--t-ptext); border-radius: 3px; padding: 0 8px; overflow: hidden; white-space: nowrap; }
 #fbx .fbx-path button { border: 0; background: none; color: var(--t-ptext); cursor: pointer; padding: 2px 3px; }
 #fbx .fbx-path .fbx-real { margin-left: auto; padding-left: 10px; color: var(--t-ptext); opacity: .7; font-family: Consolas, monospace; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
@@ -283,7 +289,18 @@ if (!$fragment) {
 /* a tick box with its text is clickable only as wide as it is, not across the window */
 #fbx-modal label:has(> input[type=checkbox]), #fbx-modal label:has(> input[type=radio]) { width: fit-content; max-width: 100%; align-self: flex-start; justify-self: start; }
 #fbx-modal [hidden] { display: none !important; }
-/* Download from a URL › Local AI models */
+/* Download manager › Local AI models */
+#fbx-modal .fbx-dd { position: relative; display: inline-flex; }
+#fbx-modal .fbx-dd[hidden] { display: none; }
+#fbx-modal .fbx-ddb { height: 30px; min-width: 9em; border: 1px solid #c9d2d8; border-radius: 3px; background: #fff; padding: 0 24px 0 8px; text-align: left; cursor: pointer; position: relative; white-space: nowrap; }
+#fbx-modal .fbx-ddb::after { content: '\25be'; position: absolute; right: 8px; top: 50%; transform: translateY(-50%); color: #5f6b73; }
+#fbx-modal .fbx-ddb:focus { outline: none; border-color: #7fb3d5; }
+#fbx-modal .fbx-ddl { position: absolute; top: calc(100% + 2px); left: 0; z-index: 20; min-width: 100%; background: #fff; border: 1px solid #9fb0bb; border-radius: 3px; box-shadow: 0 6px 18px rgba(20, 40, 55, .25); padding: 3px 0; }
+#fbx-modal .fbx-ddl [data-fv] { padding: 4px 10px; cursor: default; white-space: nowrap; }
+#fbx-modal .fbx-ddl [data-fv].fbx-cur { background: #0067a6; color: #fff; }
+#fbx-modal .fbx-fmtnote { display: flex; gap: 7px; align-items: flex-start; background: #f2f7fb; border: 1px solid #d6e6f2; border-radius: 3px; padding: 5px 8px; font-size: 12px; color: #3d474d; line-height: 1.35; }
+#fbx-modal .fbx-fmtnote svg { flex: none; margin-top: 1px; }
+#fbx-modal .fbx-fmtnote[hidden] { display: none; }
 #fbx-modal .fbx-radios { display: flex; gap: 22px; align-items: center; }
 #fbx-modal .fbx-radios label { display: inline-flex; gap: 6px; align-items: center; }
 #fbx-modal .fbx-aifiles { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
@@ -444,7 +461,7 @@ if (!$fragment) {
         <div class="fbx-main">
             <div class="fbx-gbar">
                 <button type="button" class="fbx-tbtn" id="fbx-find" title="Find files (Alt+F7)"></button>
-                <button type="button" class="fbx-tbtn" id="fbx-wgetb" title="Download from a URL (wget) or a local AI model (Hugging Face, Ollama) into the folder (Shift+click on Download). Right-click: the download lists"></button>
+                <button type="button" class="fbx-tbtn" id="fbx-wgetb"></button>
                 <span style="flex:1"></span>
                 <div class="fbx-seg" role="group" aria-label="Panels" id="fbx-pmode"><button type="button" data-pm="single" aria-pressed="true">Single</button><button type="button" data-pm="dual" aria-pressed="false">Dual</button></div>
                 <button type="button" class="fbx-tbtn" id="fbx-hidden" aria-pressed="false">Hidden files</button>
@@ -581,8 +598,10 @@ var FBX = (function () {
         data = data || {};
         data.action = action;
         if (S.as) data.as = S.as;
-        touch();
-        KEEP.ask = Date.now();
+        if (!(action === 'dl_counts' || data.passive)) {           // what the page asks by itself is not activity
+            touch();
+            KEEP.ask = Date.now();
+        }
         return fetch(BASE + 'api.php', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-FileBrowser': '1' }, body: JSON.stringify(data) })
             .then(function (r) {
                 return r.text().then(function (t) {
@@ -962,7 +981,8 @@ var FBX = (function () {
             var lead = k[0] === 'upload' || k[0] === 'download' ? svg(k[0], 16, '#0067a6') : '<b>' + k[0] + '</b>';
             var dl = k[2] === 'download', soft = dl && !ok.download && ok.wget;
             return '<button type="button" data-cmd="' + k[2] + '"' + (ok[k[2]] || soft ? '' : ' disabled') + (soft ? ' class="fbx-soft"' : '') +
-                (dl && ok.wget ? ' title="Shift+click: download from a web address into this folder (wget)"' : '') + '>' + lead + ' ' + k[1] + '</button>';
+                (dl ? ' title="Download the ticked items (or the one under the cursor) to this computer (Ctrl+D; several come as one .tar file)' +
+                    (ok.wget ? '. Shift+click: Download manager - download from a URL or a local AI model into this folder' : '') + '"' : '') + '>' + lead + ' ' + k[1] + '</button>';
         }).join('');
     }
 
@@ -1029,7 +1049,7 @@ var FBX = (function () {
         ['cut', 'Cut', 'cut', 'Ctrl+X'], ['copyc', 'Copy', 'copy', 'Ctrl+C'], ['paste', 'Paste', 'paste', 'Ctrl+V'], '-',
         ['copy', 'Copy to...', 'copyto', 'F5'], ['move', 'Move to...', 'moveto', 'F6'], '-',
         ['delete', 'Delete', 'trash', 'F8'], ['rename', 'Rename', 'rename', 'F2'], '-',
-        ['download', 'Download', 'download', 'Ctrl+D'], ['wget', 'Download from a URL...', 'globe', 'Shift+Download'], ['dllists', 'Download lists...', 'list', ''], ['cpath', 'Copy full path', 'pathc', 'Ctrl+Shift+C'], '-',
+        ['download', 'Download', 'download', 'Ctrl+D'], ['wget', 'Download manager...', 'globe', 'Shift+Download'], ['dllists', 'Download lists...', 'list', ''], ['cpath', 'Copy full path', 'pathc', 'Ctrl+Shift+C'], '-',
         ['info', 'Properties', 'info', 'Alt+Enter']];
     // the file menu: only what can run here
     function ctxMenu(x, y, noItem) {
@@ -1727,16 +1747,23 @@ var FBX = (function () {
         });
     }
 
-    // --- wget: download from a web address into this folder (menu, or Shift+click on Download) -----------------
+    // --- Download manager: download from a web address or a local AI model into this folder (its button, the menu,
+    //     or Shift+click on Download), at once or added to a download list -------------------------------------
     function urlName(u) {
         var n = '';
         try { var x = new URL(u); n = decodeURIComponent(x.pathname.split('/').pop() || '') || (x.hostname ? 'index.html' : ''); } catch (e) {}
         return n.replace(/[\/\x00-\x1f]/g, '_').replace(/^\.+$/, '').slice(0, 200);
     }
+    // Hugging Face's file formats, and what each is best for (the note at the bottom of the window)
+    var FMTS = [['', 'any format', 'browsing all available models before choosing a runtime.'],
+        ['gguf', 'GGUF', 'local LLM inference with llama.cpp-based tools. Often available in several quantizations, with support for splitting the model between GPU and system RAM.'],
+        ['safetensors', 'safetensors', 'Hugging Face Transformers, many GPU inference engines, and image generation tools such as ComfyUI. The file extension alone tells you neither the precision nor the VRAM requirement.'],
+        ['mlx', 'MLX', 'running models with MLX on an Apple Silicon Mac.'],
+        ['onnx', 'ONNX', 'deployment with ONNX Runtime or another tool that explicitly asks for ONNX.']];
     // add: { name, onItem(spec, preview) } - the window adds one item to a download list being edited
     function wgetDlg(page, add) {
         var w = S.me.wget, loc = S.loc.id, path = S.path, f = S.lastWget || { nocert: false, agent: false, cont: false, timeout: '', tries: '', rate: '', policy: 'rename' };
-        if (!w) return alertBox('Download from a URL', 'This NAS has no wget.');
+        if (!w) return alertBox('Download manager', 'This NAS has no wget.');
         var named = false;
         var chk = function (id, on, label, hint, off) { return '<label' + (off ? ' style="color:#9aa5ac" title="Not in ' + esc(w.name) + '"' : '') + '><input type="checkbox" id="' + id + '"' + (on && !off ? ' checked' : '') + (off ? ' disabled' : '') + '> ' + label + (hint ? ' <span class="fbx-hint">' + hint + '</span>' : '') + '</label>'; };
         var pol = function (v, l) { return '<option value="' + v + '"' + (f.policy === v ? ' selected' : '') + '>' + l + '</option>'; };
@@ -1764,13 +1791,14 @@ var FBX = (function () {
                     '<label><input type="radio" name="ai-svc" value="hf"' + (a.svc === 'hf' ? ' checked' : '') + '> Hugging Face</label>' +
                     '<label><input type="radio" name="ai-svc" value="ollama"' + (a.svc === 'ollama' ? ' checked' : '') + '> Ollama</label></div>' +
                 '<span>Search</span><div class="fbx-row2"><input type="text" id="ai-q" value="' + esc(a.q) + '" placeholder="a model\'s name, like qwen or llama (empty: the most popular)" spellcheck="false" style="flex:1">' +
-                    '<select id="ai-filter" data-for="hf">' + opt('', 'any format') + opt('gguf', 'GGUF') + opt('safetensors', 'safetensors') + opt('mlx', 'MLX') + opt('onnx', 'ONNX') + '</select>' +
+                    '<span class="fbx-dd" data-for="hf"><button type="button" id="ai-filter" class="fbx-ddb" aria-haspopup="listbox" aria-expanded="false" title="The models\' file format"></button>' +
+                        '<div class="fbx-ddl" id="ai-fmtlist" role="listbox" hidden>' + FMTS.map(function (f) { return '<div role="option" data-fv="' + f[0] + '">' + esc(f[1]) + '</div>'; }).join('') + '</div></span>' +
                     '<select id="ai-sort" data-for="hf">' + opt('downloads', 'most downloaded') + opt('likes', 'most liked') + opt('trendingScore', 'trending') + opt('lastModified', 'recently updated') + '</select>' +
                     '<select id="ai-cap" data-for="ollama">' + opt('', 'any kind') + opt('tools', 'tools') + opt('vision', 'vision') + opt('thinking', 'thinking') + opt('embedding', 'embedding') + '</select>' +
                     '<select id="ai-osort" data-for="ollama">' + opt('', 'popular') + opt('newest', 'newest') + '</select>' +
                     '<button type="button" class="fbx-btn" id="ai-go">Search</button></div>' +
                 '<span>Model</span><select id="ai-model"><option value="">(search first)</option></select>' +
-                '<span data-for="hf">Access token</span><input data-for="hf" type="password" id="ai-token" placeholder="only for gated or private models (hf_...); not saved" autocomplete="new-password" data-lpignore="true" spellcheck="false">' +
+                '<span data-for="hf">Access token</span><div data-for="hf" class="fbx-row2"><input type="password" id="ai-token" placeholder="only for gated or private models (hf_...); not saved" autocomplete="new-password" data-lpignore="true" spellcheck="false" style="flex:1"></div>' +
                 '<span data-for="ollama">Tag</span><div data-for="ollama" class="fbx-row2"><select id="ai-tag" style="flex:1"></select><span id="ai-msize" class="fbx-hint"></span></div>' +
                 '</div>' +
                 '<div data-for="hf" class="fbx-aifiles"><div class="fbx-row2" style="justify-content:space-between"><b>Files</b><span class="fbx-hint" id="ai-sel"></span></div>' +
@@ -1779,18 +1807,24 @@ var FBX = (function () {
                 '<div data-for="ollama" class="fbx-hint">Saved the way Ollama keeps its models: <b>blobs</b> and <b>manifests</b> in the folder below. ' +
                     'Point Ollama there (OLLAMA_MODELS) to use them; models already there share their parts.</div>' +
                 '</div>';
-        var d = modal({ title: add ? 'Add an item to "' + add.name + '"' : 'Download from a URL', size: 'find',
+        var d = modal({ title: add ? 'Add an item to "' + add.name + '"' : 'Download manager', size: 'find',
             body: '<div class="fbx-ftabs" role="tablist"><button type="button" data-ft="wget" aria-pressed="true">wget</button><button type="button" data-ft="ai" aria-pressed="false">Local AI models</button></div>' +
                 '<div class="fbx-fpages">' + pWget + pAi + '</div>' +
                 '<div class="fbx-field"><span>Into</span><div>' + esc(placeLabel(loc, path)) + '</div></div>' +
                 ownerField('copy').replace('Owner of the copies', 'Owner of the files') +
+                '<div class="fbx-fmtnote" id="ai-fmtnote" aria-live="polite" hidden>' + svg('info', 16, '#0067a6') + '<span></span></div>' +
                 '<div class="fbx-hint">The NAS downloads with ' + esc(w.name) + ', so it carries on if you close this page.' +
-                    (add ? ' The item is added when you save the list.' : ' Add to list: collect downloads in a list that runs later or on a schedule (right-click on Download from URL: the lists).') + '</div>' +
+                    (add ? ' The item is added when you save the list.' : ' Add to list: collect downloads in a list that runs later or on a schedule (right-click on Download manager: the lists).') + '</div>' +
                 '<div class="fbx-err" id="fbx-w-err"></div><div class="fbx-hint" id="fbx-w-ok" style="color:#1d6b33"></div>',
             buttons: add ? [{ label: 'Cancel', value: null }, { label: 'Add to "' + add.name + '"', cls: 'fbx-pri', action: function () { addItem(); return false; } }]
                 : [{ label: 'Cancel', value: null }, { label: 'Add to list ▾', action: function (m) { listMenu(m.querySelector('[data-b="1"]')); return false; } },
                     { label: 'Download now', cls: 'fbx-pri', action: function (m) { return onPage() === 'ai' ? startAi(m) : startWget(m); } }],
+            beforeClose: function () { return !fmtClose(); },          // Esc closes the format list first
             onClick: function (e) {
+                var fo = e.target.closest('[data-fv]');
+                if (fo) { fmtPick(fo.getAttribute('data-fv')); q('ai-filter').focus(); return; }
+                if (e.target.closest('#ai-filter')) { if (q('ai-fmtlist').hidden) fmtOpen(); else fmtClose(); return; }
+                fmtClose();
                 var t = e.target.closest('[data-ft]');
                 if (t) showPage(t.getAttribute('data-ft'));
                 if (e.target.id === 'ai-go') search();
@@ -1806,6 +1840,16 @@ var FBX = (function () {
                 if (e.target.id === 'ai-all' || e.target.id === 'ai-none') { ai.files.forEach(function (x) { x.on = e.target.id === 'ai-all'; }); drawFiles(); }
             },
             onKey: function (e) {
+                if (e.target.id === 'ai-filter') {
+                    var l = q('ai-fmtlist'), cur = l.querySelector('.fbx-cur'), vals = FMTS.map(function (x) { return x[0]; });
+                    var i = vals.indexOf(cur && !l.hidden ? cur.getAttribute('data-fv') : q('ai-filter').value);
+                    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                        e.preventDefault();
+                        if (l.hidden) { fmtOpen(); return; }
+                        fmtHi(vals[Math.max(0, Math.min(vals.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))]);
+                    } else if ((e.key === 'Enter' || e.key === ' ') && !l.hidden) { e.preventDefault(); fmtPick(vals[i]); }
+                    return;
+                }
                 if (e.target.id === 'ai-q' && e.key === 'Enter') { e.preventDefault(); search(); return; }
                 if (e.target.id !== 'ai-files' || !ai.files.length) return;
                 var n = ai.files.length;
@@ -1818,7 +1862,7 @@ var FBX = (function () {
             } });
         var m = d.el, q = function (id) { return m.querySelector('#' + id); }, err = q('fbx-w-err');
         var ai = { files: [], cur: -1, sort: { k: '', d: 1 }, models: [], searched: false };
-        q('ai-filter').value = a.filter; q('ai-sort').value = a.sort; q('ai-cap').value = a.cap; q('ai-osort').value = a.osort;
+        fmtPick(a.filter); q('ai-sort').value = a.sort; q('ai-cap').value = a.cap; q('ai-osort').value = a.osort;
         var u = q('fbx-w-url'), nm = q('fbx-w-name');
         u.addEventListener('input', function () { if (!named) nm.value = urlName(u.value.trim()); });
         nm.addEventListener('input', function () { named = nm.value !== ''; });
@@ -1827,10 +1871,46 @@ var FBX = (function () {
             m.querySelectorAll('[data-ft]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-ft') === k)); });
             m.querySelectorAll('[data-fp]').forEach(function (p) { p.classList.toggle('fbx-off', p.getAttribute('data-fp') !== k); });
             err.textContent = '';
+            noteState();
             if (k === 'ai') { if (!ai.searched) search(); q('ai-q').focus(); } else u.focus();
         }
         function svc() { return m.querySelector('input[name=ai-svc]:checked').value; }
+        // the format list: a list of its own (a browser's drop-down does not say which line the mouse is on), with a
+        // note about the format chosen - or the one under the mouse, or under the arrow keys while it is open
+        function fmtNote(v) {
+            var f = FMTS.filter(function (x) { return x[0] === v; })[0] || FMTS[0];
+            q('ai-fmtnote').querySelector('span').innerHTML = '<b>' + esc(f[1]) + '</b> - best for: ' + esc(f[2]);
+        }
+        function fmtPick(v) {
+            var f = FMTS.filter(function (x) { return x[0] === v; })[0] || FMTS[0], b = q('ai-filter');
+            b.value = f[0];
+            b.textContent = f[1];
+            fmtNote(f[0]);
+            fmtClose();
+        }
+        function fmtOpen() {
+            var l = q('ai-fmtlist');
+            l.hidden = false;
+            q('ai-filter').setAttribute('aria-expanded', 'true');
+            fmtHi(q('ai-filter').value);
+        }
+        function fmtClose() {
+            var l = q('ai-fmtlist');
+            if (l.hidden) return false;
+            l.hidden = true;
+            q('ai-filter').setAttribute('aria-expanded', 'false');
+            fmtNote(q('ai-filter').value);
+            return true;
+        }
+        function fmtHi(v) {
+            q('ai-fmtlist').querySelectorAll('[data-fv]').forEach(function (o) { o.classList.toggle('fbx-cur', o.getAttribute('data-fv') === v); o.setAttribute('aria-selected', String(o.getAttribute('data-fv') === v)); });
+            fmtNote(v);
+        }
+        q('ai-fmtlist').addEventListener('mouseover', function (e) { var o = e.target.closest('[data-fv]'); if (o) fmtHi(o.getAttribute('data-fv')); });
+        q('ai-fmtlist').addEventListener('mouseleave', function () { fmtHi(q('ai-filter').value); });
+        function noteState() { q('ai-fmtnote').hidden = onPage() !== 'ai' || svc() !== 'hf'; }
         function svcState() {
+            noteState();
             var s = svc();
             m.querySelectorAll('[data-for]').forEach(function (x) { x.hidden = x.getAttribute('data-for') !== s; });
         }
@@ -1992,6 +2072,7 @@ var FBX = (function () {
                             api('dl_add', { item: item, newName: n, tz: tzName() }).then(function (r2) {
                                 if (!r2.ok) { err.textContent = r2.error; return; }
                                 q('fbx-w-ok').textContent = 'Added to the new list "' + r2.name + '".';
+                                dlBadgePoll();
                                 dlListsDlg(true, r2.id);
                             });
                         });
@@ -2001,6 +2082,7 @@ var FBX = (function () {
                             api('dl_add', { item: item, list: l.id }).then(function (r2) {
                                 if (!r2.ok) { err.textContent = r2.error; return; }
                                 q('fbx-w-ok').textContent = 'Added to "' + r2.name + '".';
+                                dlBadgePoll();
                             });
                         } };
                     }) },
@@ -2047,13 +2129,46 @@ var FBX = (function () {
         if (c.offsetTop - 28 < box.scrollTop) box.scrollTop = c.offsetTop - 28;
         else if (c.offsetTop + c.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = c.offsetTop + c.offsetHeight - box.clientHeight;
     }
+    // the badge on the Download manager button: "7/8 (1,5,1)" - 7 of 8 lists done (1 stopped, 5 finished, 1 failed);
+    // the button's tooltip says the same in words
+    var dlBadgeT = 0;
+    function dlBadge(c) {
+        var b = $('fbx-wgetb'), el = $('fbx-dlbadge');
+        if (!b || !el) return;
+        var tip = 'Download manager: download from a URL (wget) or a local AI model (Hugging Face, Ollama) into this folder, at once or ' +
+            'added to a download list (also Shift+click on Download). Right-click: the download lists.';
+        if (!c || !c.total) { el.hidden = true; b.title = tip; return; }
+        var done = c.stop + c.ok + c.err;
+        el.innerHTML = done + '/' + c.total + ' (<span class="fbx-b-stop">' + c.stop + '</span>,<span class="fbx-b-ok">' + c.ok + '</span>,<span class="fbx-b-err">' + c.err + '</span>)';
+        el.hidden = false;
+        b.title = tip + '\n\nDownload lists: ' + c.total + ' in total, ' + done + ' done - ' + c.stop + ' stopped, ' + c.ok + ' finished, ' + c.err + ' failed' +
+            (c.total - done ? '; ' + (c.total - done) + ' not done yet (' + [c.run ? c.run + ' running' : '', c.pause ? c.pause + ' paused' : '',
+                c.sch ? c.sch + ' scheduled' : '', c.wait ? c.wait + ' not started' : ''].filter(Boolean).join(', ') + ')' : '') + '.';
+    }
+    function dlBadgeCount(lists) {
+        var c = { total: lists.length, stop: 0, ok: 0, err: 0, run: 0, pause: 0, sch: 0, wait: 0 };
+        lists.forEach(function (l) {
+            var k = l.state === 'pausing' || l.state === 'stopping' ? 'run' : l.state;
+            if (c[k] !== undefined && k !== 'total') c[k]++;
+        });
+        return c;
+    }
+    // asked every 30 seconds (10 while a list runs), without keeping the sign-in or the dashboard's login alive
+    function dlBadgePoll() {
+        clearTimeout(dlBadgeT);
+        if (!S.me || !S.me.wget || document.hidden) { dlBadgeT = setTimeout(dlBadgePoll, 30000); return; }
+        api('dl_counts').then(function (r) {
+            if (r.ok) dlBadge(r.counts);
+            dlBadgeT = setTimeout(dlBadgePoll, r.ok && (r.counts.run || r.counts.pause) ? 10000 : 30000);
+        });
+    }
     // the lists: Start now / Resume, Pause, Stop, Edit, Delete; a double-click on a name or a start time changes it there.
-    // fromUrl: opened from the Download from a URL window (then items are added there, not in the editor).
+    // fromUrl: opened from the Download manager window (then items are added there, not in the editor).
     function dlListsDlg(fromUrl, editId) {
         var st = { lists: [], cur: '', ticked: {}, sort: { k: 'name', d: 1 }, isort: { k: '', d: 1 }, edit: null, closed: false, t: 0, first: true };
         var tb = function (id, label) { return '<button type="button" class="fbx-btn" id="' + id + '">' + label + '</button>'; };
         var d = modal({ title: 'Download lists', size: 'find', resizable: true, enter: false,
-            headExtra: '<span class="fbx-hint" style="margin-right:10px">' + (fromUrl ? 'from Download from a URL' : 'they run on the NAS, also with this page closed') + '</span>',
+            headExtra: '<span class="fbx-hint" style="margin-right:10px">' + (fromUrl ? 'from the Download manager' : 'they run on the NAS, also with this page closed') + '</span>',
             body: '<div class="fbx-dtool">' + tb('dl-new', 'New...') + tb('dl-start', 'Start now') + tb('dl-pause', 'Pause') + tb('dl-stop', 'Stop') + tb('dl-edit', 'Edit...') + tb('dl-del', 'Delete') + '</div>' +
                 '<div class="fbx-flist fbx-dlists" id="dl-lists" tabindex="0" role="grid"></div>' +
                 '<div class="fbx-row2" style="justify-content:space-between"><b id="dl-ihead">Items</b><span class="fbx-hint" id="dl-isum"></span></div>' +
@@ -2074,11 +2189,12 @@ var FBX = (function () {
         function byId(id) { for (var i = 0; i < st.lists.length; i++) if (st.lists[i].id === id) return st.lists[i]; return null; }
         function load() {
             clearTimeout(st.t);
-            api('dl_lists').then(function (r) {
+            api('dl_lists', { passive: 1 }).then(function (r) {
                 if (st.closed) return;
                 if (!r.ok) q('dl-err').textContent = r.error;
                 else {
                     st.lists = r.lists;
+                    dlBadge(dlBadgeCount(r.lists));
                     if (st.first && editId) st.cur = editId;
                     if (!byId(st.cur)) st.cur = st.lists.length ? view()[0].id : '';
                     Object.keys(st.ticked).forEach(function (k) { if (!byId(k)) delete st.ticked[k]; });
@@ -2110,7 +2226,7 @@ var FBX = (function () {
                         : '<span data-c="when" title="Double-click: change the start' + (l.sched.type !== 'none' && l.sched.type !== 'once' ? ' (the schedule repeats from it)' : '') + '">' + esc(whenText(l)) + '</span>') +
                     '<span title="' + esc(l.note || '') + '">' + dlPill(l.state) + (l.moving ? ' <span class="fbx-hint">moving files</span>' : '') + '</span>' +
                     '<span class="fbx-r">' + l.items.length + '</span></div>';
-            }).join('') : '<div class="fbx-empty">No lists yet: make one with New, or with Add to list in the Download from a URL window.</div>');
+            }).join('') : '<div class="fbx-empty">No lists yet: make one with New, or with Add to list in the Download manager.</div>');
             dlScroll(box);
             var inl = q('dl-inl');
             if (inl) {
@@ -2136,7 +2252,7 @@ var FBX = (function () {
                 return '<div class="fbx-irow" title="' + esc(it.url || it.label) + '"><span class="fbx-r">' + x.n + '</span><span>' + esc(it.label) + '</span>' +
                     '<span title="' + esc(placeLabel(it.loc, it.path)) + '">' + esc(placeLabel(it.loc, it.path)) + '</span><span class="fbx-r">' + (it.size > 0 ? fmtSize(it.size, false) : '?') + '</span>' +
                     '<span title="' + esc(it.err || '') + '">' + dlItemState(it, l.state) + (it.err ? ' ' + esc(it.err) : '') + '</span></div>';
-            }).join('') : '<div class="fbx-empty">No items: add them in the Download from a URL window (Add to list), or with Edit.</div>');
+            }).join('') : '<div class="fbx-empty">No items: add them in the Download manager (Add to list), or with Edit.</div>');
             var fin = l.items.filter(function (it) { return it.state === 'ok'; }).length;
             q('dl-isum').textContent = l.items.length ? fin + ' of ' + l.items.length + ' finished' : '';
             var n = [];
@@ -2297,7 +2413,7 @@ var FBX = (function () {
         var box = function (attr, i, on, label) { return '<label><input type="checkbox" ' + attr + '="' + i + '"' + (on ? ' checked' : '') + '> ' + label + '</label>'; };
         var notes = [];
         if (busy) notes.push('Target folders can be changed once the list is stopped.');
-        if (fromUrl) notes.push('Add items in the Download from a URL window that is open (Add to list).');
+        if (fromUrl) notes.push('Add items in the Download manager that is open (Add to list).');
         notes.push('The items download one after the other, in this order: Ctrl+↑ and Ctrl+↓ move one; sorting by a column changes the order.');
         var pItems = '<div data-fp="items" class="fbx-fpage">' +
             '<label class="fbx-field"><span>Name</span><input type="text" id="de-name" maxlength="100" value="' + esc(L.name) + '"></label>' +
@@ -2551,7 +2667,7 @@ var FBX = (function () {
                     (j.bytes ? pct + '% · ' + fmtSize(j.bytesDone, false) + ' of ' + fmtSize(j.bytes, false) : fmtSize(j.bytesDone, false) + ' so far') +
                     (j.speed > 0 ? ' · ' + fmtSize(j.speed, false) + '/s' : '') + (left >= 0 ? ' · about ' + (left >= 60 ? Math.round(left / 60) + ' min' : left + ' s') + ' left' : '');
                 if (j.state === 'done') { d.close(); flash('Downloaded: ' + (j.current || name)); refreshAll(); pollJobs(); return; }
-                if (j.state === 'failed') { d.close(); alertBox('Download from a URL', (j.errors || []).join('\n') || 'wget stopped with an error.'); refreshAll(); return; }
+                if (j.state === 'failed') { d.close(); alertBox('Download manager', (j.errors || []).join('\n') || 'wget stopped with an error.'); refreshAll(); return; }
                 if (j.state === 'cancelled') { d.close(); flash('The download was cancelled.'); refreshAll(); return; }
                 t = setTimeout(tick, 700);
             });
@@ -3836,7 +3952,9 @@ var FBX = (function () {
         $('fbx-refresh').innerHTML = svg('refresh'); $('fbx-settings').innerHTML = svg('gear');
         $('fbx-find').innerHTML = svg('find', 15) + 'Find <span class="fbx-hint">Alt+F7</span>';
         $('fbx-find').onclick = function () { findDlg(); };
-        $('fbx-wgetb').innerHTML = svg('globe', 15) + 'Download from URL';
+        $('fbx-wgetb').innerHTML = svg('globe', 15) + 'Download manager<span class="fbx-badge" id="fbx-dlbadge" hidden></span>';
+        dlBadge(null);
+        dlBadgePoll();
         $('fbx-wgetb').onclick = function () { cmd('wget'); };
         $('fbx-wgetb').addEventListener('contextmenu', function (e) { e.preventDefault(); cmd('dllists'); });     // right-click: the download lists
         $('fbx-refresh').onclick = function () { refreshAll(); pollJobs(); };
@@ -3876,10 +3994,23 @@ var FBX = (function () {
         window.addEventListener('resize', function () { menuClose(true); });
         bindPanel(0);
         bindPanel(1);
-        var shift = function (e) { $('fbx').classList.toggle('fbx-shift', e.shiftKey); $('fbx-modal').classList.toggle('fbx-shift', e.shiftKey); };
+        var shiftOn = false;
+        var shift = function (e) {
+            if (!!e.shiftKey === shiftOn) return;
+            shiftOn = !!e.shiftKey;
+            $('fbx').classList.toggle('fbx-shift', shiftOn);
+            $('fbx-modal').classList.toggle('fbx-shift', shiftOn);
+        };
+        // the mouse says whether Shift is held too: a Shift released over a menu, another window or the browser's
+        // own context menu is never seen as released, and the Download button must not stay as if it were held.
+        // Only a mouse that really moved (or clicked): the browser's own moves after a change on the page do not
+        // carry the keys held.
+        document.addEventListener('mousemove', function (e) { if (e.movementX || e.movementY) shift(e); }, true);
+        ['mousedown', 'wheel'].forEach(function (t) { document.addEventListener(t, shift, true); });
         document.addEventListener('keydown', shift);
         document.addEventListener('keyup', shift);
-        window.addEventListener('blur', function () { $('fbx').classList.remove('fbx-shift'); });
+        window.addEventListener('blur', function () { shift({ shiftKey: false }); });
+        document.addEventListener('contextmenu', function () { setTimeout(function () { shift({ shiftKey: false }); }, 0); }, true);
         document.addEventListener('keydown', function (e) {
             if (e.key === 'Escape' && S.set && S.set.window === 'full' && !modalStack.length && document.activeElement && $('fbx').contains(document.activeElement)
                 && !S.qf && document.activeElement.closest && !document.activeElement.closest('.fbx-panel')) setWindow('docked');
@@ -3987,6 +4118,8 @@ var FBX = (function () {
             }
             if (!r.user) { showSignIn(''); return; }
             S.me = r; S.set = normSet(r.settings); S.locs = r.locations;
+            dlBadge(null);
+            dlBadgePoll();
             if (r.maxPiece) S.chunk = Math.min(S.chunk, r.maxPiece);
             applyFont();
             applyTheme();

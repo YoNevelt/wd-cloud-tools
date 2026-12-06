@@ -12,8 +12,8 @@
 // The web server runs PHP as root, so every path is checked here: it must stay inside the location after
 // resolving links. New files and folders are given to the signed-in user, as Samba does.
 
-define('FB_VERSION', '1.22');
-define('FB_BUILD', 22);                 // the same number in api.php, dl.php and index.php: all files from one package
+define('FB_VERSION', '1.23');
+define('FB_BUILD', 23);                 // the same number in api.php, dl.php and index.php: all files from one package
 define('FB_NAME', 'File Browser');
 define('FB_PKG', 'filebrowser');
 define('FB_ADMIN_GROUP', 'administrators');
@@ -206,7 +206,7 @@ function fb_app_user()
     $s = fb_read_json($f);
     if (!$s || !isset($s['user']) || !fb_valid_user_name($s['user'])) return '';
     if (time() - (int)@filemtime($f) > FB_SESSION_IDLE) { @unlink($f); return ''; }
-    if (time() - (int)@filemtime($f) > 60) @touch($f);
+    if (time() - (int)@filemtime($f) > 60 && !defined('FB_PASSIVE')) @touch($f);
     return fb_user_ids($s['user']) !== null ? $s['user'] : '';
 }
 
