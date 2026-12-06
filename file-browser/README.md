@@ -34,7 +34,7 @@ what every account may read there, such as the settings in `/etc` - choose it on
 
 ## Install
 
-1. Download `MyCloudEX2Ultra_filebrowser_1.22.bin` (the newest version) from the [Releases](../../releases) page (or `dist/`).
+1. Download `MyCloudEX2Ultra_filebrowser_1.23.bin` (the newest version) from the [Releases](../../releases) page (or `dist/`).
 2. In the NAS dashboard: **Apps → Install an app manually** → choose the `.bin` file.
 3. Click **Configure**.
 
@@ -189,11 +189,16 @@ Administrators can change the rights - tick Read / Write / Execute for owner, gr
 number (`0755`), plus Set user ID, Set group ID and Sticky - and the owner and group, also for everything inside
 a folder. Other users see the same information without changing it.
 
-### Download from a URL (wget, local AI models)
+### Download manager (wget, local AI models, download lists)
 
-**Download from URL** next to Find, **Download from a URL...** in the right-click menu (also below the rows), or
+**Download manager** next to Find, **Download manager...** in the right-click menu (also below the rows), or
 **Shift+click** on the **Download** button downloads from the internet straight into the current folder - the NAS
 does it with its wget, so it carries on if you close the page. The window has two pages.
+
+A **badge** on the Download manager button counts the download lists, for example **7/8 (1,5,1)**: 7 of the 8
+lists are done - 1 stopped (orange), 5 finished (green), 1 failed (red); the button's tooltip says it in words,
+with what is not done yet (running, paused, scheduled, not started). It is updated every 30 seconds (10 while a
+list runs); asking for it does not keep your sign-in or the dashboard's login alive.
 
 **wget** - one file from any address. You give:
 
@@ -215,7 +220,8 @@ behind (a file being *continued* stays, so it can be continued again).
 **Local AI models** - choose **Hugging Face** or **Ollama**, search (empty: the most popular), and pick the model
 from the list:
 
-* **Hugging Face**: filters for the format (GGUF, safetensors, MLX, ONNX) and the order (most downloaded, most
+* **Hugging Face**: filters for the format (GGUF, safetensors, MLX, ONNX; a note at the bottom of the window says what
+  the chosen format - or the one under the mouse in its list - is best for) and the order (most downloaded, most
   liked, trending, recently updated). The model's files are listed with their sizes - sortable, ticked as you
   like (Space ticks the file under the cursor); in a GGUF repository, which holds one model in many sizes, no
   `.gguf` file is ticked at first, so you choose one. They are saved with their paths, into a folder named after
@@ -340,13 +346,13 @@ Downloads can also be collected in **lists** that run on the NAS later, on a sch
 other, also with the page closed (a small runner in the app, `web/dlrun.php`, does it; it starts with the NAS and
 when the app is turned on).
 
-**Add to list ▾** in the Download from a URL window (any page: wget, Hugging Face, Ollama) opens a menu:
+**Add to list ▾** in the Download manager (any page: wget, Hugging Face, Ollama) opens a menu:
 
 * **New list...** - a new list with this item; its editor opens, to name it and set its schedule;
 * **Add to existing list ›** - the lists, by name;
 * **Edit lists...** - the lists window.
 
-**Right-click on Download from URL** (or **Download lists...** in the right-click menu) opens the lists window on
+**Right-click on Download manager** (or **Download lists...** in the right-click menu) opens the lists window on
 its own. The lists (sorted by name; click a heading to sort, Space ticks) show their **name**, when they are
 **scheduled to start** (↻: the schedule repeats) and their **state**: Not started, Scheduled, In progress,
 Paused, Stopped, Finished, Finished with errors. Below are the items of the highlighted list: target folder,
@@ -364,7 +370,7 @@ The **editor** has three pages:
 
 * **Items** - the name; the items in the order they download (**Move up** / **Move down**, Ctrl+↑ / Ctrl+↓; a
   click on a heading sorts them, which changes the order); **Remove**; **Target folder...** for the ticked items
-  (or the highlighted one); **Add item...** opens the Download from a URL window for this list - not when the
+  (or the highlighted one); **Add item...** opens the Download manager for this list - not when the
   lists were opened from that window, so the windows never open each other in a circle (add items there instead).
   Target folders can only be changed while the list is not running or paused (stop it first). Before anything
   changes, the new folder is checked: may you write there, is there enough free space for what is left to

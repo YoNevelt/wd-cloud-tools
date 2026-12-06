@@ -15,7 +15,7 @@ register_shutdown_function(function () {
 });
 require __DIR__ . '/lib.php';
 // PHP may still have older copies of these files in its cache right after an update: then drop them
-if (!defined('FB_BUILD') || FB_BUILD !== 22) {
+if (!defined('FB_BUILD') || FB_BUILD !== 23) {
     if (function_exists('opcache_invalidate')) foreach (glob(__DIR__ . '/*.php') ?: array() as $f) @opcache_invalidate($f, true);
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode(array('ok' => false, 'error' => 'The File Browser was just updated. Please reload the page.'));
@@ -53,9 +53,12 @@ if ($action !== 'upload_chunk') {
 }
 $s = function ($k) use (&$in) { return isset($in[$k]) && is_scalar($in[$k]) ? (string)$in[$k] : ''; };
 
+// the page asks for some things by itself, now and then (the badge on the Download manager button): that is not
+// working here, so it keeps neither the app's sign-in nor the dashboard's login alive
+if ($action === 'dl_counts' || ($action === 'dl_lists' && !empty($in['passive']))) define('FB_PASSIVE', true);
 $how = '';
 $real = fb_current_user($how);
-if ($how === 'dashboard') fb_dashboard_touch();          // working here keeps the dashboard login alive
+if ($how === 'dashboard' && !defined('FB_PASSIVE')) fb_dashboard_touch();          // working here keeps the dashboard login alive
 $user = $real;
 $error = '';
 $as = $action === 'upload_chunk' ? (isset($_GET['as']) ? (string)$_GET['as'] : '') : $s('as');
@@ -139,6 +142,9 @@ switch ($action) {
     // download lists (dllists.php)
     case 'dl_lists':
         fb_reply(array('ok' => true, 'lists' => fb_dl_lists($user), 'now' => fb_dl_now()));
+
+    case 'dl_counts':
+        fb_reply(array('ok' => true, 'counts' => fb_dl_counts($user)));
 
     case 'dl_add':
         $r = fb_dl_add($user, $in, $error);
