@@ -172,17 +172,16 @@ switch ($in['action']) {
         cv_need($v);
         $old = cv_secret_now($v, $in, 'old', 'old_yubikey_slot', $error);
         if ($old === null) cv_result(false, '', $error);
-        $chal = cv_yk_new_challenge();
+        $chal = cv_yk_new_challenge();                 // a new challenge with every new password
         $new = cv_secret_new($in, 'new', 'new_yubikey_slot', $chal, $error);
         if ($new === null) cv_result(false, '', $error);
+        if (!cv_key_change_begin($vaults, $v, $chal, $error)) cv_result(false, '', $error);
         $ok = cv_change_password($v, $old, $new, $error);
         $old = $new = '';
+        $saved = cv_key_change_end($vaults, $v, $ok);
         if (!$ok) cv_result(false, '', $error);
-        $v['challenge'] = $chal;      // a new challenge with every new password
-        $vaults[$v['id']] = $v;
-        if (!cv_vaults_save($vaults, $error)) cv_result(false, '', 'The password was changed, but the vault list could not be saved: ' . $error);
         $old = count(cv_old_key_backups($v));
-        cv_result(true, 'Key changed.' . ($old ? ' The old masterkey file is kept as a backup in the vault folder (masterkey.cryptomator.*.bkup) - '
+        cv_result(true, 'Key changed.' . ($saved ? '' : ' (The vault list could not be saved just now; the app completes it by itself the next time it reads the list.)') . ($old ? ' The old masterkey file is kept as a backup in the vault folder (masterkey.cryptomator.*.bkup) - '
             . 'it still opens with the OLD key; delete it if that key was compromised.' : ''), '', array('backups' => $old));
 
     case 'recovery_key':
@@ -200,13 +199,13 @@ switch ($in['action']) {
         $chal = cv_yk_new_challenge();
         $new = cv_secret_new($in, 'new', 'new_yubikey_slot', $chal, $error);
         if ($new === null) cv_result(false, '', $error);
+        if (!cv_key_change_begin($vaults, $v, $chal, $error)) cv_result(false, '', $error);
         $ok = cv_recover($v, $pw('recovery_key'), $new, $error);
+        $new = '';
+        $saved = cv_key_change_end($vaults, $v, $ok);
         if (!$ok) cv_result(false, '', $error);
-        $v['challenge'] = $chal;
-        $vaults[$v['id']] = $v;
-        if (!cv_vaults_save($vaults, $error)) cv_result(false, '', 'The new password is set, but the vault list could not be saved: ' . $error);
         $old = count(cv_old_key_backups($v));
-        cv_result(true, 'A new key is set.' . ($old ? ' The old masterkey file is kept as a backup in the vault folder (masterkey.cryptomator.*.bkup) - '
+        cv_result(true, 'A new key is set.' . ($saved ? '' : ' (The vault list could not be saved just now; the app completes it by itself the next time it reads the list.)') . ($old ? ' The old masterkey file is kept as a backup in the vault folder (masterkey.cryptomator.*.bkup) - '
             . 'it still opens with the OLD key; delete it if that key was compromised.' : ''), '', array('backups' => $old));
 
     case 'delete_key_backups':

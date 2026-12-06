@@ -110,7 +110,10 @@ windows follow plugging the key in or out within a few seconds.
   done to a key that was not chosen.
 * **The password** = the key's response to the vault's challenge (40 hex characters), then the password, if you use
   one. Every vault has a random challenge of its own (in `vaults.json`, not secret) - whether it uses a key or not -
-  and every new password gets a new one.
+  and every new password gets a new one. The vault and the list can never disagree about it: a new vault is listed
+  (with its challenge) before it is made, and a new challenge is saved as *pending* before the vault's key changes;
+  if the list cannot be saved afterwards (or the NAS loses power then), the app finishes it the next time it reads
+  the list - the vault's masterkey file changed, so the new challenge is the one.
 * **On a computer** (Cryptomator's desktop app has no YubiKey support), Vault Options › Unlock key › Info shows the command:
   `ykman otp calculate SLOT <challenge>` (or `ykchalresp -SLOT -x <challenge>`) gives the response; type it, then
   the rest of the password, as the password. Without the key, the response is HMAC-SHA1 of the challenge with the
