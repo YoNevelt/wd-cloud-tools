@@ -5,7 +5,7 @@
 ini_set('display_errors', '0');
 require __DIR__ . '/lib.php';
 // PHP may still have older copies of these files in its cache right after an update: then drop them
-if (!defined('FB_BUILD') || FB_BUILD !== 23) {
+if (!defined('FB_BUILD') || FB_BUILD !== 24) {
     if (function_exists('opcache_invalidate')) foreach (glob(__DIR__ . '/*.php') ?: array() as $f) @opcache_invalidate($f, true);
     header('Cache-Control: no-store');
     echo '<div style="font:14px Arial;padding:20px">The File Browser was just updated. Please reload the page.</div>';
@@ -93,11 +93,12 @@ if (!$fragment) {
 #fbx .fbx-tbtn { height: 30px; border: 1px solid #c9d2d8; background: #fff; border-radius: 3px; padding: 0 10px; cursor: pointer; }
 #fbx .fbx-tbtn[aria-pressed="true"] { background: #0067a6; color: #fff; border-color: #0067a6; }
 #fbx #fbx-wgetb { position: relative; }
-#fbx .fbx-badge { position: absolute; top: -9px; right: -8px; z-index: 3; background: #0067a6; color: #fff; border: 1px solid #fff; border-radius: 9px; padding: 0 6px;
+#fbx .fbx-dlbadge[hidden] { display: none; }
+#fbx .fbx-dlbadge { position: absolute; top: -9px; right: -8px; z-index: 3; background: #0067a6; color: #fff; border: 1px solid #fff; border-radius: 9px; padding: 0 6px;
     font-size: 10.5px; line-height: 15px; font-weight: 600; white-space: nowrap; pointer-events: none; box-shadow: 0 1px 3px rgba(20, 40, 55, .35); }
-#fbx .fbx-badge .fbx-b-stop { color: #ffc266; }
-#fbx .fbx-badge .fbx-b-ok { color: #a8f0b8; }
-#fbx .fbx-badge .fbx-b-err { color: #ffb0a8; }
+#fbx .fbx-dlbadge .fbx-b-stop { color: #ffc266; }
+#fbx .fbx-dlbadge .fbx-b-ok { color: #a8f0b8; }
+#fbx .fbx-dlbadge .fbx-b-err { color: #ffb0a8; }
 #fbx .fbx-path { flex: 1 1 240px; min-width: 0; height: 30px; display: flex; align-items: center; gap: 2px; border: 1px solid #c9d2d8; background: var(--t-pbg); color: var(--t-ptext); border-radius: 3px; padding: 0 8px; overflow: hidden; white-space: nowrap; }
 #fbx .fbx-path button { border: 0; background: none; color: var(--t-ptext); cursor: pointer; padding: 2px 3px; }
 #fbx .fbx-path .fbx-real { margin-left: auto; padding-left: 10px; color: var(--t-ptext); opacity: .7; font-family: Consolas, monospace; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
@@ -3952,7 +3953,7 @@ var FBX = (function () {
         $('fbx-refresh').innerHTML = svg('refresh'); $('fbx-settings').innerHTML = svg('gear');
         $('fbx-find').innerHTML = svg('find', 15) + 'Find <span class="fbx-hint">Alt+F7</span>';
         $('fbx-find').onclick = function () { findDlg(); };
-        $('fbx-wgetb').innerHTML = svg('globe', 15) + 'Download manager<span class="fbx-badge" id="fbx-dlbadge" hidden></span>';
+        $('fbx-wgetb').innerHTML = svg('globe', 15) + 'Download manager<span class="fbx-dlbadge" id="fbx-dlbadge" hidden></span>';
         dlBadge(null);
         dlBadgePoll();
         $('fbx-wgetb').onclick = function () { cmd('wget'); };
