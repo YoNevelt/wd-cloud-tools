@@ -800,6 +800,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     return ok && r.top >= 0 ? e.textContent : 'clipped or hidden';
   });
   assert(badge === '0/1 (0,0,0)', 'the badge on the Download manager button, not cut off: ' + badge);
+  assert(await p.$eval('#fbx-badge', e => getComputedStyle(e).position) === 'static', 'the user\'s level label stays as it was (not styled as the list badge)');
   assert(/Download lists: 1 in total, 0 done .*1 scheduled/.test(await p.getAttribute('#fbx-wgetb', 'title')), 'its tooltip says it in words');
   await p.click('#fbx-modal .fbx-mlayer:last-child .fbx-df button:has-text("Close")');
   await p.fill('#fbx-w-name', 'list-b2.bin');

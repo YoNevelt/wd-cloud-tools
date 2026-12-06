@@ -857,10 +857,11 @@ function fb_dl_cmd($user, $in, &$error)
         } elseif ($cmd === 'pause') {
             if ($l['state'] !== 'run' || $l['want'] !== '') continue;
             $l['want'] = 'pause';
-            $l['note'] = '';
+            $l['note'] = 'Paused with the Pause button at ' . fb_dl_when($now, $l['sched']) . '.';
             fb_dl_cancel_running($l);
         } else {
-            if ($l['state'] === 'run' && $l['want'] !== 'stop') { $l['want'] = 'stop'; $l['note'] = ''; fb_dl_cancel_running($l); }
+            $l['note'] = 'Stopped with the Stop button at ' . fb_dl_when($now, $l['sched']) . '.';
+            if ($l['state'] === 'run' && $l['want'] !== 'stop') { $l['want'] = 'stop'; fb_dl_cancel_running($l); }
             elseif ($l['state'] === 'pause') {
                 $l['state'] = 'stop';
                 $l['want'] = '';

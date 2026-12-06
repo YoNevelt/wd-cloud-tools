@@ -724,7 +724,7 @@ $l['state'] = 'run'; $l['items'][1]['state'] = 'run'; $l['items'][1]['job'] = 'f
 @mkdir(fb_paths()['jobs'], 0700, true);
 fb_write_file(fb_job_file('ffffffffffffffff'), json_encode(array('id' => 'ffffffffffffffff', 'user' => 'fbtest', 'op' => 'wget', 'state' => 'running', 'pid' => getmypid(), 'bytes' => 300000, 'bytesDone' => 1000, 'speed' => 5, 'errors' => array(), 'label' => 'x')));
 fb_dl_cmd('fbtest', array('cmd' => 'pause', 'ids' => array($a['id'])), $e);
-ok(is_file(fb_paths()['jobs'] . '/ffffffffffffffff.cancel') && $pub('fbtest', $a['id'])['state'] === 'pausing', 'Pause: the running download is told to stop; the list shows Pausing');
+ok(is_file(fb_paths()['jobs'] . '/ffffffffffffffff.cancel') && $pub('fbtest', $a['id'])['state'] === 'pausing' && strpos($one($a['id'])['note'], 'Paused with the Pause button at ') === 0, 'Pause: the running download is told to stop; the list shows Pausing, and says who paused it');
 fb_write_file(fb_job_file('ffffffffffffffff'), json_encode(array('id' => 'ffffffffffffffff', 'user' => 'fbtest', 'op' => 'wget', 'state' => 'cancelled', 'bytes' => 300000, 'bytesDone' => 1000, 'errors' => array(), 'label' => 'x')));
 $tick();
 $l = $one($a['id']);
