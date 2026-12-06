@@ -2,7 +2,7 @@
 // Cryptomator Vaults (package "cryptomator") - functions shared by the page (index.php) and its API (api.php).
 // Compatible with PHP 7.0+ (OS 5 firmware ships PHP 7.4).
 
-define('CV_VERSION', '1.08');
+define('CV_VERSION', '1.09');
 define('CV_NAME', 'Cryptomator Vaults');
 define('CV_PKG', 'cryptomator');
 define('CV_ADMIN_GROUP', 'administrators');
@@ -363,6 +363,7 @@ function cv_vaults()
     $missing = false;
     foreach ($out as $id => $v) {
         if ($v['challenge'] === '') { $out[$id]['challenge'] = cv_yk_new_challenge(); $missing = true; }
+        if (cv_key_change_settle($out[$id])) $missing = true;
     }
     $e = '';
     if ($missing) cv_vaults_save($out, $e);
@@ -381,6 +382,8 @@ function cv_vault_defaults($v)
     if (isset($v['yubikey']['challenge']) && empty($v['challenge'])) $v['challenge'] = $v['yubikey']['challenge'];   // 1.01/1.02
     unset($v['yubikey']);
     if (isset($v['challenge']) && !preg_match('/^[0-9a-f]{2,126}$/', (string)$v['challenge'])) $v['challenge'] = '';
+    if (isset($v['pending']) && !(is_array($v['pending']) && isset($v['pending']['challenge'], $v['pending']['before'], $v['pending']['at'])
+        && preg_match('/^[0-9a-f]{2,126}$/', (string)$v['pending']['challenge']) && preg_match('/^[0-9a-f]{64}$/', (string)$v['pending']['before']))) unset($v['pending']);
     foreach ($d as $k => $def) {
         if (!isset($v[$k])) {
             $v[$k] = $def;
@@ -389,6 +392,47 @@ function cv_vault_defaults($v)
         }
     }
     return $v;
+}
+
+// A key change in two steps, so the vault and the list cannot get out of step: the new challenge is saved as
+// "pending" - with a checksum of the masterkey file - before the vault's key changes, and becomes the vault's
+// challenge after. When the app could not finish (the list could not be saved, the NAS lost power), the next
+// read of the list does: masterkey file changed - the change happened and the new challenge is the one;
+// unchanged for 10 minutes - it did not, and the pending challenge is dropped. Nothing about the key is stored.
+function cv_masterkey_sum($v)
+{
+    $h = @hash_file('sha256', rtrim($v['path'], '/') . '/masterkey.cryptomator');
+    return is_string($h) ? $h : '';
+}
+
+function cv_key_change_begin(&$vaults, &$v, $challenge, &$error)
+{
+    $sum = cv_masterkey_sum($v);
+    if ($sum === '') { $error = 'The vault\'s masterkey file (masterkey.cryptomator) cannot be read.'; return false; }
+    $v['pending'] = array('challenge' => $challenge, 'before' => $sum, 'at' => time());
+    $vaults[$v['id']] = $v;
+    $e = '';
+    if (!cv_vaults_save($vaults, $e)) { $error = 'Nothing was changed: the vault list could not be saved (' . $e . ').'; return false; }
+    return true;
+}
+
+function cv_key_change_end(&$vaults, &$v, $changed)
+{
+    if ($changed) $v['challenge'] = $v['pending']['challenge'];
+    unset($v['pending']);
+    $vaults[$v['id']] = $v;
+    $e = '';
+    return cv_vaults_save($vaults, $e);
+}
+
+function cv_key_change_settle(&$v)
+{
+    if (empty($v['pending'])) return false;
+    $sum = cv_masterkey_sum($v);
+    if ($sum === '') return false;                      // the vault cannot be read now (a disk missing): later
+    if ($sum !== $v['pending']['before']) { $v['challenge'] = $v['pending']['challenge']; unset($v['pending']); return true; }
+    if (time() - (int)$v['pending']['at'] > 600) { unset($v['pending']); return true; }
+    return false;
 }
 
 function cv_vaults_save($vaults, &$error)
@@ -877,6 +921,11 @@ function cv_create($vaults, $in, &$result, &$error)
     $pw = cv_secret_new($in, 'password', 'yubikey_slot', $v['challenge'], $error);
     if ($pw === null) return false;
 
+    // the vault is listed (with its challenge) before it is made: a vault whose password uses a YubiKey must
+    // never exist without its challenge on disk
+    $vaults[$v['id']] = $v;
+    $saveError = '';
+    if (!cv_vaults_save($vaults, $saveError)) { $error = 'Nothing was created: the vault list could not be saved (' . $saveError . ').'; return false; }
     $args = array('create', '--password:stdin');
     if (!empty($in['recovery_key'])) $args[] = '--print-recovery-key';
     $args[] = $path;
@@ -884,6 +933,8 @@ function cv_create($vaults, $in, &$result, &$error)
     $rc = cv_cli($user, $args, $pw . "\n", $out, $error);
     if ($rc !== 0) {
         if ($error === '') $error = 'Creating the vault failed.';
+        unset($vaults[$v['id']]);
+        cv_vaults_save($vaults, $saveError);
         return false;
     }
     if (!empty($in['recovery_key'])) {
@@ -892,12 +943,6 @@ function cv_create($vaults, $in, &$result, &$error)
         } else {
             $result['recovery_key'] = $m[1];
         }
-    }
-    $vaults[$v['id']] = $v;
-    $saveError = '';
-    if (!cv_vaults_save($vaults, $saveError)) {
-        $error = trim($error . ' ' . $saveError);
-        return false;
     }
     $result['id'] = $v['id'];
     return true;

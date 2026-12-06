@@ -174,6 +174,32 @@ check "the password is the response in hex: opens without the key too (as on a P
 check "change password: YubiKey + password" 'api "{\"action\":\"change_password\",\"id\":\"$YID\",\"old\":\"\",\"old_yubikey_slot\":2,\"new\":\"my phrase\",\"new_yubikey_slot\":2}" | grep -q "\"ok\":true"'
 CHAL2=$(yk_chal "$YID")
 check "... with a new challenge" '[ -n "$CHAL2" ] && [ "$CHAL2" != "$CHAL" ]'
+# the list could not be saved after the vault's key changed (or the NAS lost power then): it is completed later
+yk_edit() { python3 - "$NP/custom/cryptomator/vaults.json" "$YID" "$1" <<'PYEOF'
+import json, sys, hashlib, time
+f, vid, what = sys.argv[1:4]
+l = json.load(open(f))
+for v in l:
+    if v['id'] != vid: continue
+    cur = hashlib.sha256(open(v['path'] + '/masterkey.cryptomator', 'rb').read()).hexdigest()
+    if what == 'changed':      # as left by a change whose list was not saved: the old challenge, the new one pending
+        v['pending'] = {'challenge': v['challenge'], 'before': '0' * 64, 'at': int(time.time())}
+        v['challenge'] = 'ab' * 32
+    elif what == 'unchanged':  # a change that never happened (the masterkey file is as before), 11 minutes ago
+        v['pending'] = {'challenge': 'cd' * 32, 'before': cur, 'at': int(time.time()) - 660}
+    elif what == 'running':    # a change still running
+        v['pending'] = {'challenge': 'ef' * 32, 'before': cur, 'at': int(time.time())}
+json.dump(l, open(f, 'w'))
+PYEOF
+}
+pending() { grep -q '"pending"' "$NP/custom/cryptomator/vaults.json"; }
+yk_edit changed; api '{"action":"status"}' > /dev/null
+check "key changed but the list not saved: the next read takes the new challenge (the masterkey file changed)" '[ "$(yk_chal "$YID")" = "$CHAL2" ] && ! pending'
+yk_edit running; api '{"action":"status"}' > /dev/null
+check "... a change still running is left alone" '[ "$(yk_chal "$YID")" = "$CHAL2" ] && pending'
+yk_edit unchanged; api '{"action":"status"}' > /dev/null
+check "... a change that did not happen is dropped after 10 minutes" '[ "$(yk_chal "$YID")" = "$CHAL2" ] && ! pending'
+check "a wrong old key: nothing changes, nothing pending" 'api "{\"action\":\"change_password\",\"id\":\"$YID\",\"old\":\"nope\",\"old_yubikey_slot\":2,\"new\":\"x y z w\",\"new_yubikey_slot\":2}" | grep -q "Wrong password" && [ "$(yk_chal "$YID")" = "$CHAL2" ] && ! pending'
 check "wrong typed part: just \"Wrong password.\"" '[ "$(api "{\"action\":\"unlock\",\"id\":\"$YID\",\"password\":\"other\",\"yubikey_slot\":2}" | json "d[\"error\"]")" = "Wrong password." ]'
 check "recovery key with slot 2 + password" '[ "$(api "{\"action\":\"recovery_key\",\"id\":\"$YID\",\"password\":\"my phrase\",\"yubikey_slot\":2}" | json "d[\"recovery_key\"]")" = "$YKEY" ]'
 check "the whole password typed: response + password" '[ "$(api "{\"action\":\"recovery_key\",\"id\":\"$YID\",\"password\":\"$(yk_hmac $SEED $CHAL2)my phrase\"}" | json "d[\"recovery_key\"]")" = "$YKEY" ]'
