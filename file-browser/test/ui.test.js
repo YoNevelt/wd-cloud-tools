@@ -257,6 +257,56 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   assert(vw.w < vr.w && vw.w > 300 && vw.h > 150 && vw.head, 'the viewer shrinks only as far as its content allows: ' + JSON.stringify(vw));
   await key('Escape');
 
+  // the viewers: a file shown as what it is (the first switch), beside Text, Hex and Text only
+  await p.click('#fbx-hidden');
+  await openLoc('Root');
+  await p.dblclick('#fbx-grid .fbx-row .fbx-n span:text-is("srv")');
+  await p.dblclick('#fbx-grid .fbx-row .fbx-n span:text-is("fbt-view")');
+  await p.waitForSelector('#fbx-grid .fbx-row .fbx-n span:text-is("readme.md")');
+  const vmodes = async () => (await p.$$eval('#fbx-vmodes button', b => b.map(x => x.textContent + (x.getAttribute('aria-pressed') === 'true' ? '*' : '')))).join('|');
+  const vFile = async (name, sel) => { await p.click('#fbx-grid .fbx-row .fbx-n span:text-is("' + name + '")'); await key('F3'); await p.waitForSelector(sel, { timeout: 8000 }); };
+  await vFile('readme.md', '#fbx-vt .fbx-md h1');
+  assert(await vmodes() === 'Markdown*|Text|Hex|Text only', 'readme.md: Markdown first and chosen: ' + await vmodes());
+  const md = await p.$eval('#fbx-vt .fbx-md', e => ({ h1: e.querySelector('h1').textContent, th: Array.from(e.querySelectorAll('th')).map(x => x.textContent + ':' + x.getAttribute('align')).join(','),
+    tasks: Array.from(e.querySelectorAll('li input[type=checkbox]')).map(x => x.checked + '/' + x.disabled).join(','), script: !!e.querySelector('script'),
+    bad: (() => { const a = Array.from(e.querySelectorAll('a')).filter(x => x.textContent === 'bad link')[0]; return a ? (a.getAttribute('href') || '') + (a.getAttribute('onclick') || '') : 'none'; })() }));
+  assert(md.h1 === 'Model card' && md.th === 'Quant:left,Size:right' && md.tasks === 'true/true,false/true', 'Markdown: heading, table with its alignment, task boxes: ' + JSON.stringify(md));
+  assert(!md.script && md.bad === '', 'Markdown: no script, no javascript: link, no onclick');
+  await p.waitForFunction(() => { const i = document.querySelector('#fbx-vt .fbx-md img'); return i && i.complete && i.naturalWidth === 1; }, null, { timeout: 8000 });
+  assert(/dl\.php\?.*path=srv%2Ffbt-view%2Fpics&name=pic\.png/.test(await p.$eval('#fbx-vt .fbx-md img', e => e.src)), 'a picture next to the file is shown (through dl.php)');
+  assert(await p.title() !== 'pwned', '... and its script did not run');
+  await p.click('#fbx-vt .fbx-md a:text-is("the table")');
+  await p.click('#fbx-vmodes [data-vm=text]');
+  await p.waitForSelector('#fbx-vt .fbx-code');
+  assert(/# Model card/.test(await p.textContent('#fbx-vt .fbx-code')) && await p.isVisible('#fbx-vwrap'), 'Text: the Markdown source');
+  await p.click('#fbx-vmodes [data-vm=md]');
+  await p.click('#fbx-vt .fbx-md a:text-is("linked note")');
+  await p.waitForFunction(() => document.querySelector('#fbx-modal h2') && document.querySelector('#fbx-modal h2').textContent === 'notes.txt' && /linked notes/.test((document.querySelector('#fbx-vt') || {}).textContent || ''), null, { timeout: 8000 });
+  assert(await vmodes() === 'Text*|Hex|Text only', 'a link to another file opens it in the View window');
+  await key('Escape');
+  await vFile('data.json', '#fbx-vt .fbx-code');
+  assert(await vmodes() === 'Formatted*|Text|Hex|Text only' && /"a": 1,/.test(await p.textContent('#fbx-vt .fbx-code')), 'JSON: formatted (indented)');
+  await key('Escape');
+  await vFile('bad.json', '#fbx-vt .fbx-err');
+  assert(/Not valid JSON/.test(await p.textContent('#fbx-vt .fbx-err')) && /\{oops/.test(await p.textContent('#fbx-vt .fbx-code')), 'broken JSON: said so, shown as it is');
+  await key('Escape');
+  await vFile('data.csv', '#fbx-vt .fbx-csv table');
+  const csv = await p.$$eval('#fbx-vt .fbx-csv tr', r => r.map(x => Array.from(x.children).map(c => c.textContent).join('/')).join(' | '));
+  assert(await vmodes() === 'Table*|Text|Hex|Text only' && csv === '#/name/size | 1/Q4/4.9 | 2/F;16/16', 'CSV with ; and quotes: a table: ' + csv);
+  await key('Escape');
+  await vFile('page.html', '#fbx-vt iframe');
+  assert(await vmodes() === 'Page*|Text|Hex|Text only' && await p.$eval('#fbx-vt iframe', e => e.getAttribute('sandbox') === '' && /<h1>Hi/.test(e.srcdoc)), 'HTML: a page of its own without scripts (sandboxed)');
+  await sleep(300);
+  assert(await p.title() !== 'pwned', '... its script did not run');
+  await key('Escape');
+  await vFile('logo.svg', '#fbx-vt img');
+  assert(await vmodes() === 'Picture*|Text|Hex|Text only', 'SVG: Picture, and its text too: ' + await vmodes());
+  await key('Escape');
+  await p.click('#fbx-hidden');
+  await openLoc('FbtShare');
+  await p.dblclick('#fbx-grid .fbx-row .fbx-n span:text-is("Docs")');
+  await p.waitForSelector('#fbx-grid .fbx-row .fbx-n span:text-is("notes.txt")');
+
   // the context menu instead of the browser's, and cut / copy / paste
   await p.click('#fbx-grid .fbx-row .fbx-n span:text-is("notes.txt")', { button: 'right' });
   await p.waitForSelector('#fbx-ctx:not([hidden])');

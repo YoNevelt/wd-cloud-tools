@@ -5,7 +5,7 @@
 ini_set('display_errors', '0');
 require __DIR__ . '/lib.php';
 // PHP may still have older copies of these files in its cache right after an update: then drop them
-if (!defined('FB_BUILD') || FB_BUILD !== 24) {
+if (!defined('FB_BUILD') || FB_BUILD !== 25) {
     if (function_exists('opcache_invalidate')) foreach (glob(__DIR__ . '/*.php') ?: array() as $f) @opcache_invalidate($f, true);
     header('Cache-Control: no-store');
     echo '<div style="font:14px Arial;padding:20px">The File Browser was just updated. Please reload the page.</div>';
@@ -236,6 +236,51 @@ if (!$fragment) {
 #fbx-modal .fbx-view img, #fbx-modal .fbx-view video { max-width: 100%; max-height: 100%; }
 #fbx-modal .fbx-view iframe { width: 100%; height: 100%; border: 0; background: #fff; }
 #fbx-modal .fbx-view pre { margin: 0; align-self: stretch; flex: 1; overflow: auto; padding: 10px; background: #fff; font: 12px/1.45 Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
+#fbx-modal .fbx-view > iframe, #fbx-modal .fbx-view div > iframe { flex: 1; }
+/* View › Markdown: as GitHub shows it */
+#fbx-modal .fbx-md { flex: 1; align-self: stretch; overflow: auto; background: #fff; padding: 18px 32px 28px; font: 14px/1.6 -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif; color: #1f2328; word-wrap: break-word; }
+#fbx-modal .fbx-md > :first-child { margin-top: 0; }
+#fbx-modal .fbx-md h1, #fbx-modal .fbx-md h2, #fbx-modal .fbx-md h3, #fbx-modal .fbx-md h4, #fbx-modal .fbx-md h5, #fbx-modal .fbx-md h6 { margin: 24px 0 12px; font-weight: 600; line-height: 1.25; }
+#fbx-modal .fbx-md h1 { font-size: 2em; padding-bottom: .3em; border-bottom: 1px solid #d1d9e0; }
+#fbx-modal .fbx-md h2 { font-size: 1.5em; padding-bottom: .3em; border-bottom: 1px solid #d1d9e0; }
+#fbx-modal .fbx-md h3 { font-size: 1.25em; }
+#fbx-modal .fbx-md h4 { font-size: 1em; }
+#fbx-modal .fbx-md h5 { font-size: .875em; }
+#fbx-modal .fbx-md h6 { font-size: .85em; color: #59636e; }
+#fbx-modal .fbx-md p, #fbx-modal .fbx-md ul, #fbx-modal .fbx-md ol, #fbx-modal .fbx-md blockquote, #fbx-modal .fbx-md table, #fbx-modal .fbx-md pre, #fbx-modal .fbx-md details, #fbx-modal .fbx-md dl { margin: 0 0 16px; }
+#fbx-modal .fbx-md ul, #fbx-modal .fbx-md ol { padding-left: 2em; }
+#fbx-modal .fbx-md li + li { margin-top: .25em; }
+#fbx-modal .fbx-md li > ul, #fbx-modal .fbx-md li > ol { margin: .25em 0 0; }
+#fbx-modal .fbx-md li.fbx-md-task { list-style: none; margin-left: -1.4em; }
+#fbx-modal .fbx-md li.fbx-md-task input { margin: 0 .3em 0 0; vertical-align: middle; }
+#fbx-modal .fbx-md a { color: #0969da; text-decoration: none; cursor: pointer; }
+#fbx-modal .fbx-md a:hover { text-decoration: underline; }
+#fbx-modal .fbx-md a:not([href]) { color: inherit; cursor: text; text-decoration: none; }
+#fbx-modal .fbx-md code { font: 85%/1.45 Consolas, 'DejaVu Sans Mono', monospace; background: rgba(129, 139, 152, .12); padding: .2em .4em; border-radius: 6px; }
+#fbx-modal .fbx-md pre { position: relative; background: #f6f8fa; border-radius: 6px; padding: 14px 16px; overflow: auto; white-space: pre; word-break: normal; flex: none; }
+#fbx-modal .fbx-md pre code { background: none; padding: 0; font-size: 12.5px; border-radius: 0; }
+#fbx-modal .fbx-md .fbx-md-lang { position: absolute; top: 4px; right: 8px; font: 11px sans-serif; color: #8a959c; }
+#fbx-modal .fbx-md pre.fbx-md-front { border-left: 3px solid #c9d2d8; }
+#fbx-modal .fbx-md blockquote { padding: 0 1em; color: #59636e; border-left: .25em solid #d1d9e0; }
+#fbx-modal .fbx-md blockquote.fbx-md-note { border-color: #0969da; } #fbx-modal .fbx-md blockquote.fbx-md-note > p:first-child strong { color: #0969da; }
+#fbx-modal .fbx-md blockquote.fbx-md-tip { border-color: #1a7f37; } #fbx-modal .fbx-md blockquote.fbx-md-tip > p:first-child strong { color: #1a7f37; }
+#fbx-modal .fbx-md blockquote.fbx-md-important { border-color: #8250df; } #fbx-modal .fbx-md blockquote.fbx-md-important > p:first-child strong { color: #8250df; }
+#fbx-modal .fbx-md blockquote.fbx-md-warning { border-color: #9a6700; } #fbx-modal .fbx-md blockquote.fbx-md-warning > p:first-child strong { color: #9a6700; }
+#fbx-modal .fbx-md blockquote.fbx-md-caution { border-color: #d1242f; } #fbx-modal .fbx-md blockquote.fbx-md-caution > p:first-child strong { color: #d1242f; }
+#fbx-modal .fbx-md table { border-collapse: collapse; display: block; width: max-content; max-width: 100%; overflow: auto; }
+#fbx-modal .fbx-md th, #fbx-modal .fbx-md td { border: 1px solid #d1d9e0; padding: 6px 13px; }
+#fbx-modal .fbx-md th { font-weight: 600; }
+#fbx-modal .fbx-md tr:nth-child(2n) td { background: #f6f8fa; }
+#fbx-modal .fbx-md img { max-width: 100%; max-height: none; }
+#fbx-modal .fbx-md hr { height: .25em; padding: 0; margin: 24px 0; background: #d1d9e0; border: 0; }
+#fbx-modal .fbx-md kbd { font: 11px Consolas, monospace; padding: 3px 5px; border: 1px solid #d1d9e0; border-bottom-color: #b6c0c8; border-radius: 6px; background: #f6f8fa; }
+#fbx-modal .fbx-md summary { cursor: pointer; }
+/* View › Table (CSV, TSV) */
+#fbx-modal .fbx-csv { flex: 1; align-self: stretch; overflow: auto; background: #fff; }
+#fbx-modal .fbx-csv table { border-collapse: collapse; font-size: 12.5px; }
+#fbx-modal .fbx-csv th, #fbx-modal .fbx-csv td { border: 1px solid #e3e8eb; padding: 3px 8px; white-space: nowrap; max-width: 420px; overflow: hidden; text-overflow: ellipsis; }
+#fbx-modal .fbx-csv thead th { position: sticky; top: 0; background: #eef2f4; z-index: 1; }
+#fbx-modal .fbx-csv td.fbx-r, #fbx-modal .fbx-csv th.fbx-r { color: #8a959c; text-align: right; background: #f4f6f7; }
 #fbx-modal textarea.fbx-edit { flex: 1; min-width: 0; min-height: 0; resize: none; border: 0; outline: none; padding: 8px; font: 12px/1.45 Consolas, 'DejaVu Sans Mono', monospace; tab-size: 4; }
 #fbx-modal textarea.fbx-edit[wrap=off] { white-space: pre; overflow: auto; }
 #fbx-modal ul { margin: 0; padding-left: 20px; max-height: 200px; overflow: auto; }
@@ -2678,47 +2723,109 @@ var FBX = (function () {
     }
 
     // --- view and edit -------------------------------------------------------------------------------------
-    function view(it) {
-        var n = it.n, url = dlUrl([n], true), body;
-        var kind = IMG.test(n) ? 'img' : VID.test(n) ? 'video' : AUD.test(n) ? 'audio' : PDF.test(n) ? 'pdf' : 'text';
-        var media = S.view.filter(function (x) { return !x.d && (IMG.test(x.n) || VID.test(x.n) || AUD.test(x.n)); });
-        var idx = media.indexOf(it);
-        var nav = (kind !== 'text' && kind !== 'pdf' && media.length > 1) ?
+    // The View window shows a file as what it is (a viewer for its kind, the first switch), as Text, as Hex, or as
+    // Text only (the readable runs, like strings). A viewer: its switch label, the names it takes, media: it steps
+    // through the folder's pictures, videos and sounds (‹ › and the arrow keys), text: it shows the file's text.
+    var VIEWERS = [
+        { id: 'img', label: 'Picture', re: /\.(jpe?g|png|gif|webp|bmp|ico|avif|svg)$/i, media: true },
+        { id: 'video', label: 'Video', re: VID, media: true },
+        { id: 'audio', label: 'Sound', re: AUD, media: true },
+        { id: 'pdf', label: 'PDF', re: PDF },
+        { id: 'md', label: 'Markdown', re: /\.(md|markdown|mdown|mkdn?|mdwn)$/i, text: true },
+        { id: 'json', label: 'Formatted', re: /\.(json|geojson|webmanifest|ipynb)$/i, text: true },
+        { id: 'csv', label: 'Table', re: /\.(csv|tsv)$/i, text: true },
+        { id: 'html', label: 'Page', re: /\.x?html?$/i, text: true }
+    ];
+    function viewerOf(n) { for (var i = 0; i < VIEWERS.length; i++) if (VIEWERS[i].re.test(n)) return VIEWERS[i]; return null; }
+    // at: { path } to show a file of another folder of the location (a link in a Markdown file)
+    function view(it, at) {
+        var n = it.n, vw = viewerOf(n), loc = S.loc.id, path = at ? at.path : S.path, PAGE = 65536;
+        var fileUrl = function (p, name) {
+            return BASE + 'dl.php?loc=' + encodeURIComponent(loc) + '&path=' + encodeURIComponent(p) + '&name=' + encodeURIComponent(name) + '&inline=1' + (S.as ? '&as=' + encodeURIComponent(S.as) : '');
+        };
+        var url = fileUrl(path, n);
+        var media = at ? [] : S.view.filter(function (x) { var v = !x.d && viewerOf(x.n); return v && v.media; });
+        var idx = vw && vw.media ? media.indexOf(it) : -1;
+        var nav = idx >= 0 && media.length > 1 ?
             '<button type="button" class="fbx-btn" data-nav="-1" aria-label="Previous (Left)">‹</button><button type="button" class="fbx-btn" data-nav="1" aria-label="Next (Right)">›</button>' : '';
-        if (kind === 'img') body = '<div class="fbx-view"><img src="' + esc(url) + '" alt="' + esc(n) + '"></div>';
-        else if (kind === 'video') body = '<div class="fbx-view"><video src="' + esc(url) + '" controls autoplay></video></div>';
-        else if (kind === 'audio') body = '<div class="fbx-view"><audio src="' + esc(url) + '" controls autoplay></audio></div>';
-        else if (kind === 'pdf') body = '<div class="fbx-view"><iframe src="' + esc(url) + '" title="' + esc(n) + '"></iframe></div>';
-        else body = '<div class="fbx-view" id="fbx-vt"><div class="fbx-hint">Loading...</div></div>';
-        var d = modal({ title: n, size: 'ved', resizable: true, body: body, headLeft: kind === 'text' ? '<span class="fbx-switch" id="fbx-vmodes" role="group" aria-label="Show as"></span>' +
-                '<label class="fbx-wrapl" id="fbx-vwrapl" hidden><input type="checkbox" id="fbx-vwrap"' + (S.wrap !== false ? ' checked' : '') + '> Word wrap</label>' : '', headExtra: nav + '<a class="fbx-btn" style="display:inline-flex;align-items:center;text-decoration:none" href="' + esc(dlUrl([n], false)) + '" download>' + svg('download', 14) + '&nbsp;Download</a>',
+        // a picture (but an SVG), a video, a sound or a PDF has no text to show
+        var st = { bytes: [], size: 0, binary: vw && !vw.text && !/\.svg$/i.test(n) ? true : null, text: null, textErr: '', textAsked: null, mode: vw ? vw.id : '' };
+        var d = modal({ title: n, size: 'ved', resizable: true, body: '<div class="fbx-view" id="fbx-vt"><div class="fbx-hint">Loading...</div></div>',
+            headLeft: '<span class="fbx-switch" id="fbx-vmodes" role="group" aria-label="Show as"></span>' +
+                '<label class="fbx-wrapl" id="fbx-vwrapl" hidden><input type="checkbox" id="fbx-vwrap"' + (S.wrap !== false ? ' checked' : '') + '> Word wrap</label>',
+            headExtra: nav + '<a class="fbx-btn" style="display:inline-flex;align-items:center;text-decoration:none" href="' + esc(fileUrl(path, n).replace('&inline=1', '')) + '" download>' + svg('download', 14) + '&nbsp;Download</a>',
             onKey: function (e) {
-                if (idx >= 0 && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) { e.preventDefault(); step(e.key === 'ArrowRight' ? 1 : -1); }
+                if (idx >= 0 && st.mode === vw.id && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) { e.preventDefault(); step(e.key === 'ArrowRight' ? 1 : -1); }
                 if (e.key === 'F3') { e.preventDefault(); d.close(); }
             },
-            onClick: function (e) { var b = e.target.closest('[data-nav]'); if (b) step(+b.getAttribute('data-nav')); } });
+            onClick: onClick });
+        var m = d.el, box = function () { return m.querySelector('#fbx-vt'); };
+        m.querySelector('#fbx-vwrap').addEventListener('change', function (e) {
+            S.wrap = e.target.checked;
+            var c = box() && box().querySelector('.fbx-code');
+            if (c) c.classList.toggle('fbx-wrap', S.wrap);
+        });
         function step(k) {
-            if (idx < 0) return;
             var nx = media[(idx + k + media.length) % media.length];
             d.close();
             for (var i = 0; i < S.view.length; i++) if (S.view[i] === nx) setCur(i + (S.path ? 1 : 0));
             view(nx);
         }
-        if (kind === 'text') textView(n);
-    }
-    // a file that is not a picture, video, sound or PDF: as text, as hex, or "text only" (the readable runs, like strings)
-    function textView(n) {
-        var loc = S.loc.id, path = S.path, PAGE = 65536;
-        var st = { bytes: [], size: 0, binary: false, text: null, textErr: '', mode: '' };
-        function box() { return document.getElementById('fbx-vt'); }
+        function onClick(e) {
+            var b = e.target.closest('[data-nav]');
+            if (b) { step(+b.getAttribute('data-nav')); return; }
+            var x = e.target.closest('[data-vm]');
+            if (x) { st.mode = x.getAttribute('data-vm'); show(); return; }
+            if (e.target.closest('[data-more]')) { loadBytes(true).then(show); return; }
+            var a = e.target.closest('a[data-anchor]');
+            if (a) {
+                e.preventDefault();
+                var h = box().querySelector('[id="md-' + mdSlug(a.getAttribute('data-anchor')) + '"]');
+                if (h) h.scrollIntoView({ block: 'start' });
+                return;
+            }
+            a = e.target.closest('a[data-mdlink]');
+            if (a) { e.preventDefault(); openLink(a.getAttribute('data-mdlink')); }
+        }
+        // a link in a Markdown file to another file or folder of the location
+        function openLink(rel) {
+            var p = mdPath(rel, path);
+            if (!p) { flash('That link leads outside the location.'); return; }
+            if (/\/$/.test(rel.split(/[?#]/)[0]) || !p.name) { d.close(); go(loc, p.name ? (p.path ? p.path + '/' : '') + p.name : p.path); return; }
+            d.close();
+            var same = !at && p.path === S.path ? S.view.filter(function (x) { return x.n === p.name; })[0] : null;
+            if (same && same.d) { go(loc, (p.path ? p.path + '/' : '') + p.name); return; }
+            view(same || { n: p.name, d: false }, same ? null : { path: p.path });
+        }
         function setModes() {
-            var sw = document.getElementById('fbx-vmodes');
-            if (!sw) return;
-            sw.innerHTML = (st.binary ? [] : [['text', 'Text']]).concat([['hex', 'Hex'], ['strings', 'Text only']]).map(function (x) {
-                return '<button type="button" data-vm="' + x[0] + '" aria-pressed="' + (st.mode === x[0]) + '">' + x[1] + '</button>';
+            var list = (vw ? [[vw.id, vw.label]] : []).concat(st.binary === true ? [] : [['text', 'Text']]).concat([['hex', 'Hex'], ['strings', 'Text only']]);
+            m.querySelector('#fbx-vmodes').innerHTML = list.map(function (x) {
+                return '<button type="button" data-vm="' + x[0] + '" aria-pressed="' + (st.mode === x[0]) + '"' + (vw && x[0] === vw.id ? ' title="As it is meant to be seen"' : '') + '>' + x[1] + '</button>';
             }).join('');
+            m.querySelector('#fbx-vwrapl').hidden = !(st.mode === 'text' || st.mode === 'json') || st.text === null;
         }
         function loaded() { return st.bytes.reduce(function (a, b) { return a + b.length; }, 0); }
+        function loadBytes(more) {
+            if (st.bytes.length && !more) return Promise.resolve(true);
+            return api('read_bytes', { loc: loc, path: path, name: n, offset: loaded(), length: PAGE }).then(function (r) {
+                if (!r.ok) { st.bytesErr = r.error; return false; }
+                var bin = atob(r.bytes.data), a = new Uint8Array(bin.length);
+                for (var i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
+                if (!st.bytes.length && st.binary === null) st.binary = r.bytes.binary;
+                st.bytes.push(a);
+                st.size = r.bytes.size;
+                return true;
+            });
+        }
+        function loadText() {
+            if (!st.textAsked) {
+                st.textAsked = api('read_text', { loc: loc, path: path, name: n, mode: 'view' }).then(function (r) {
+                    if (r.ok) st.text = r.file.text; else st.textErr = r.error;
+                    if (!r.ok && /not a text/.test(r.error)) st.binary = true;
+                });
+            }
+            return st.textAsked;
+        }
         function more() {
             var have = loaded();
             return have < st.size ? '<div style="padding:8px;text-align:center"><button type="button" class="fbx-btn" data-more="1">Show more (' + fmtSize(have, false) + ' of ' + fmtSize(st.size, false) + ' shown)</button></div>' : '';
@@ -2752,59 +2859,365 @@ var FBX = (function () {
             if (cur.length >= 4) out.push(cur);
             return out.length ? out.join('\n') : '(no readable text)';
         }
+        // line numbers beside each line; with word wrap the number stays at the start of its line
+        function codeHtml(text) {
+            var lines = text.split('\n');
+            if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
+            return '<div class="fbx-code' + (S.wrap !== false ? ' fbx-wrap' : '') + '">' + lines.map(function (l, i) { return '<i>' + (i + 1) + '</i><span>' + esc(l.replace(/\r$/, '')) + '</span>'; }).join('') + '</div>';
+        }
+        function noText(b) {
+            b.innerHTML = '<div style="text-align:center"><div>' + esc(st.textErr) + '</div><div class="fbx-hint" style="margin-top:8px">Try Hex or Text only, or Download it.</div></div>';
+        }
         function show() {
-            var b = box();
+            var b = box(), mode = st.mode;
             if (!b) return;
             setModes();
-            var wl = document.getElementById('fbx-vwrapl');
-            if (wl) wl.hidden = st.mode !== 'text' || st.text === null;
-            if (st.mode === 'text') {
-                if (st.text === null) { b.innerHTML = '<div style="text-align:center"><div>' + esc(st.textErr) + '</div><div class="fbx-hint" style="margin-top:8px">Try Hex or Text only, or Download it.</div></div>'; return; }
-                // line numbers beside each line; with word wrap the number stays at the start of its line
-                var lines = st.text.split('\n');
-                if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
-                b.innerHTML = '<div class="fbx-code' + (S.wrap !== false ? ' fbx-wrap' : '') + '">' + lines.map(function (l, i) { return '<i>' + (i + 1) + '</i><span>' + esc(l.replace(/\r$/, '')) + '</span>'; }).join('') + '</div>';
+            if (vw && mode === vw.id && !vw.text) {
+                if (vw.id === 'img') b.innerHTML = '<img src="' + esc(url) + '" alt="' + esc(n) + '">';
+                else if (vw.id === 'video') b.innerHTML = '<video src="' + esc(url) + '" controls autoplay></video>';
+                else if (vw.id === 'audio') b.innerHTML = '<audio src="' + esc(url) + '" controls autoplay></audio>';
+                else b.innerHTML = '<iframe src="' + esc(url) + '" title="' + esc(n) + '"></iframe>';
                 return;
             }
-            b.innerHTML = '<div style="flex:1;align-self:stretch;overflow:auto;background:#fff"><pre style="overflow:visible"></pre>' + more() + '</div>';
-            var pre = b.querySelector('pre');
-            pre.style.whiteSpace = st.mode === 'hex' ? 'pre' : 'pre-wrap';
-            pre.textContent = st.mode === 'hex' ? hexText() : stringsText();
-        }
-        function load() {
-            return api('read_bytes', { loc: loc, path: path, name: n, offset: loaded(), length: PAGE }).then(function (r) {
-                if (!r.ok) { var b = box(); if (b) b.innerHTML = '<div>' + esc(r.error) + '</div>'; return false; }
-                var bin = atob(r.bytes.data), a = new Uint8Array(bin.length);
-                for (var i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
-                if (!st.bytes.length) st.binary = r.bytes.binary;
-                st.bytes.push(a);
-                st.size = r.bytes.size;
-                return true;
+            if (mode === 'hex' || mode === 'strings') {
+                b.innerHTML = '<div class="fbx-hint">Loading...</div>';
+                loadBytes(false).then(function (ok) {
+                    if (st.mode !== mode || !box()) return;
+                    if (!ok) { b.innerHTML = '<div>' + esc(st.bytesErr) + '</div>'; return; }
+                    setModes();
+                    b.innerHTML = '<div style="flex:1;align-self:stretch;overflow:auto;background:#fff"><pre style="overflow:visible"></pre>' + more() + '</div>';
+                    var pre = b.querySelector('pre');
+                    pre.style.whiteSpace = mode === 'hex' ? 'pre' : 'pre-wrap';
+                    pre.textContent = mode === 'hex' ? hexText() : stringsText();
+                });
+                return;
+            }
+            b.innerHTML = '<div class="fbx-hint">Loading...</div>';
+            loadText().then(function () {
+                if (st.mode !== mode || !box()) return;
+                setModes();
+                if (st.text === null) { noText(b); return; }
+                if (mode === 'text') { b.innerHTML = codeHtml(st.text); return; }
+                if (mode === 'md') {
+                    b.innerHTML = '<div class="fbx-md"></div>';
+                    b.firstChild.appendChild(mdRender(st.text, function (src) {
+                        var p = mdPath(src, path);
+                        return p && p.name ? fileUrl(p.path, p.name) : '';
+                    }));
+                } else if (mode === 'json') {
+                    var pretty = null, why = '';
+                    try { pretty = JSON.stringify(JSON.parse(st.text), null, 2); } catch (er) { why = er.message; }
+                    b.innerHTML = pretty !== null ? codeHtml(pretty)
+                        : '<div style="flex:1;align-self:stretch;display:flex;flex-direction:column;min-height:0"><div class="fbx-err" style="padding:6px 10px">Not valid JSON (' + esc(why) + '): shown as it is.</div>' + codeHtml(st.text) + '</div>';
+                } else if (mode === 'csv') {
+                    b.innerHTML = csvHtml(st.text, /\.tsv$/i.test(n));
+                } else if (mode === 'html') {
+                    // its own page, without scripts, forms or plug-ins, and without access to this one
+                    b.innerHTML = '<div style="flex:1;align-self:stretch;display:flex;flex-direction:column;min-height:0"><div class="fbx-hint" style="padding:4px 10px">Shown without its scripts; pictures and styles of its own folder are not loaded.</div><iframe sandbox="" referrerpolicy="no-referrer"></iframe></div>';
+                    b.querySelector('iframe').srcdoc = st.text;
+                }
             });
         }
-        var b0 = box();
-        b0.addEventListener('click', function (e) {
-            if (e.target.closest('[data-more]')) { load().then(show); }
-        });
-        document.getElementById('fbx-vmodes').addEventListener('click', function (e) {
-            var x = e.target.closest('[data-vm]');
-            if (x) { st.mode = x.getAttribute('data-vm'); show(); }
-        });
-        document.getElementById('fbx-vwrap').addEventListener('change', function (e) {
-            S.wrap = e.target.checked;
-            var c = box() && box().querySelector('.fbx-code');
-            if (c) c.classList.toggle('fbx-wrap', S.wrap);
-        });
-        load().then(function (ok) {
-            if (!ok) return;
+        // the first look: the viewer for its kind; otherwise text, or hex when it is not text
+        if (st.mode) { show(); return; }
+        loadBytes(false).then(function (ok) {
+            if (!ok) { box().innerHTML = '<div>' + esc(st.bytesErr) + '</div>'; return; }
             if (st.binary) { st.mode = 'hex'; show(); return; }
-            api('read_text', { loc: loc, path: path, name: n, mode: 'view' }).then(function (r) {
-                if (r.ok) st.text = r.file.text; else st.textErr = r.error;
-                st.mode = r.ok ? 'text' : 'hex';
-                if (!r.ok && /not a text/.test(r.error)) st.binary = true;
-                show();
-            });
+            loadText().then(function () { st.mode = st.text !== null ? 'text' : 'hex'; show(); });
         });
+    }
+    // a path in a Markdown file (a link or a picture), from the file's folder: { path, name } in the location, or
+    // null when it leads above the location's top
+    function mdPath(rel, from) {
+        rel = String(rel).split(/[?#]/)[0];
+        try { rel = decodeURIComponent(rel); } catch (e) { /* as it is */ }
+        var segs = rel.charAt(0) === '/' ? [] : (from || '').split('/').filter(Boolean);
+        var parts = rel.split('/');
+        for (var i = 0; i < parts.length; i++) {
+            var s = parts[i];
+            if (s === '' || s === '.') continue;
+            if (s === '..') { if (!segs.length) return null; segs.pop(); continue; }
+            segs.push(s);
+        }
+        if (/\/$/.test(rel)) return { path: segs.join('/'), name: '' };
+        var name = segs.pop() || '';
+        return { path: segs.join('/'), name: name };
+    }
+    function mdSlug(s) { return String(s).toLowerCase().replace(/<[^>]*>/g, '').replace(/&[a-z#0-9]+;/g, '').replace(/[^\wÀ-￿ -]/g, '').trim().replace(/\s+/g, '-'); }
+    // --- Markdown (CommonMark and GitHub's tables, task lists, strikethrough, links), written for this app: the
+    // result goes through mdClean, which keeps only plain formatting (no scripts, styles or event handlers) ---
+    function mdRender(src, picUrl) {
+        var refs = {}, slugs = {};
+        var lines = String(src).replace(/\r\n?/g, '\n').replace(/\t/g, '    ').split('\n');
+        // front matter (--- ... --- at the very top) is shown as a block of its own
+        var front = '';
+        if (lines[0] === '---') {
+            var e = lines.indexOf('---', 1);
+            if (e > 0) { front = '<pre class="fbx-md-front"><code>' + esc(lines.slice(1, e).join('\n')) + '</code></pre>'; lines = lines.slice(e + 1); }
+        }
+        // link definitions ([name]: url "title") may come after their use: collected first (not inside code)
+        var fence = '';
+        lines = lines.map(function (l) {
+            var f = /^ {0,3}(`{3,}|~{3,})/.exec(l);
+            if (f) { if (!fence) fence = f[1]; else if (l.trim().indexOf(fence) === 0 && /^[`~]+$/.test(l.trim())) fence = ''; return l; }
+            if (fence) return l;
+            var d = /^ {0,3}\[([^\]]+)\]:\s*<?([^\s>]+)>?(?:\s+(?:"([^"]*)"|'([^']*)'|\(([^)]*)\)))?\s*$/.exec(l);
+            if (!d) return l;
+            refs[d[1].toLowerCase().trim()] = { url: d[2], title: d[3] || d[4] || d[5] || '' };
+            return null;
+        }).filter(function (l) { return l !== null; });
+        function heading(level, text) {
+            var s = mdSlug(text) || 'section', k = s;
+            for (var i = 1; slugs[k]; i++) k = s + '-' + i;
+            slugs[k] = 1;
+            return '<h' + level + ' id="md-' + esc(k) + '">' + inline(text) + '</h' + level + '>';
+        }
+        function link(bang, text, url, title) {
+            var t = title ? ' title="' + esc(title) + '"' : '';
+            return bang ? '<img src="' + esc(url) + '" alt="' + esc(text) + '"' + t + '>' : '<a href="' + esc(url) + '"' + t + '>' + inline(text) + '</a>';
+        }
+        function inline(s) {
+            var keep = [];
+            var put = function (h) { keep.push(h); return '\u0001' + (keep.length - 1) + '\u0002'; };
+            s = s.replace(/\\([\\`*_{}\[\]()#+\-.!|~<>"'])/g, function (x, c) { return put(esc(c)); });
+            s = s.replace(/(`+)([\s\S]*?[^`])\1(?!`)/g, function (x, t, c) { return put('<code>' + esc(c.replace(/\n/g, ' ').replace(/^ ([\s\S]*) $/, '$1')) + '</code>'); });
+            s = s.replace(/<((?:https?|ftp):\/\/[^\s<>]+)>/gi, function (x, u) { return put('<a href="' + esc(u) + '">' + esc(u) + '</a>'); });
+            s = s.replace(/<([\w.+-]+@[\w-]+(?:\.[\w-]+)+)>/g, function (x, u) { return put('<a href="mailto:' + esc(u) + '">' + esc(u) + '</a>'); });
+            s = s.replace(/(!?)\[((?:[^\[\]]|\[[^\[\]]*\])*)\]\(\s*<?([^\s<>()]*(?:\([^\s()]*\)[^\s<>()]*)*)>?(?:\s+(?:"([^"]*)"|'([^']*)'|\(([^)]*)\)))?\s*\)/g,
+                function (x, bang, text, url, t1, t2, t3) { return put(link(bang, text, url, t1 || t2 || t3 || '')); });
+            s = s.replace(/(!?)\[((?:[^\[\]]|\[[^\[\]]*\])*)\]\s?\[([^\]]*)\]/g, function (x, bang, text, ref) {
+                var r = refs[(ref || text).toLowerCase().trim()];
+                return r ? put(link(bang, text, r.url, r.title)) : x;
+            });
+            s = s.replace(/(!?)\[([^\[\]]+)\](?![(\[])/g, function (x, bang, text) {
+                var r = refs[text.toLowerCase().trim()];
+                return r ? put(link(bang, text, r.url, r.title)) : x;
+            });
+            s = s.replace(/<!--[\s\S]*?-->|<\/?[a-zA-Z][\w-]*(?:\s+[^<>]*?)?\/?>/g, function (x) { return put(x); });   // HTML: cleaned by mdClean
+            s = esc(s);
+            // web addresses on their own become links (kept whole: an _ or * in them is not emphasis)
+            s = s.replace(/(^|[\s(])((?:https?:\/\/|www\.)[^\s<\u0001]*[^\s<\u0001.,:;"')\]!?])/g, function (x, pre, u) {
+                return pre + put('<a href="' + (/^www\./.test(u) ? 'https://' : '') + u + '">' + u + '</a>');
+            });
+            s = s.replace(/(^|[^\w])(\*\*|__)(?=\S)([\s\S]*?\S)\2(?!\w)/g, '$1<strong>$3</strong>');
+            s = s.replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/g, '<strong>$1</strong>');
+            s = s.replace(/~~(?=\S)([\s\S]*?\S)~~/g, '<del>$1</del>');
+            s = s.replace(/(^|[^\w*])\*(?=[^\s*])([\s\S]*?[^\s*])\*(?!\*)/g, '$1<em>$2</em>');
+            s = s.replace(/(^|[^\w])_(?=\S)([\s\S]*?\S)_(?!\w)/g, '$1<em>$2</em>');
+            s = s.replace(/(?: {2,}|\\)\n/g, '<br>\n');
+            for (var guard = 0; guard < 5 && /\u0001\d+\u0002/.test(s); guard++) s = s.replace(/\u0001(\d+)\u0002/g, function (x, k) { return keep[+k]; });
+            return s;
+        }
+        var LIST = /^( {0,3})([-*+]|\d{1,9}[.)])( +|$)(.*)$/;
+        function startsBlock(l) {
+            return /^ {0,3}(`{3,}|~{3,}|#{1,6}(\s|$)|>)/.test(l) || /^ {0,3}([-*_])(\s*\1){2,}\s*$/.test(l) || LIST.test(l);
+        }
+        function cells(row) {
+            row = row.trim().replace(/^\|/, '').replace(/\|$/, '');
+            var out = [], cur = '', code = false;
+            for (var i = 0; i < row.length; i++) {
+                var c = row.charAt(i);
+                if (c === '\\' && row.charAt(i + 1) === '|') { cur += '|'; i++; continue; }
+                if (c === '`') code = !code;
+                if (c === '|' && !code) { out.push(cur.trim()); cur = ''; continue; }
+                cur += c;
+            }
+            out.push(cur.trim());
+            return out;
+        }
+        function blocks(ls) {
+            var out = [], i = 0, para = [];
+            var flush = function () { if (para.length) { out.push('<p>' + inline(para.join('\n').trim()) + '</p>'); para = []; } };
+            while (i < ls.length) {
+                var l = ls[i], m;
+                if (/^\s*$/.test(l)) { flush(); i++; continue; }
+                if ((m = /^( {0,3})(`{3,}|~{3,})\s*([^\s`]*)[^`]*$/.exec(l))) {
+                    flush();
+                    var f = m[2], code = [], ind = m[1].length;
+                    i++;
+                    while (i < ls.length && !(new RegExp('^ {0,3}' + (f.charAt(0) === '`' ? '`' : '~') + '{' + f.length + ',}\\s*$').test(ls[i]))) {
+                        code.push(ls[i].replace(new RegExp('^ {0,' + ind + '}'), ''));
+                        i++;
+                    }
+                    i++;
+                    var lang = m[3].replace(/[^\w+#.-]/g, '');
+                    out.push('<pre>' + (lang ? '<span class="fbx-md-lang">' + esc(lang) + '</span>' : '') + '<code' + (lang ? ' class="language-' + esc(lang.replace(/[^\w-]/g, '')) + '"' : '') + '>' + esc(code.join('\n')) + '</code></pre>');
+                    continue;
+                }
+                if (!para.length && /^ {4}/.test(l)) {
+                    flush();
+                    var ic = [];
+                    while (i < ls.length && (/^ {4}/.test(ls[i]) || /^\s*$/.test(ls[i]))) ic.push(ls[i++].slice(4));
+                    while (ic.length && /^\s*$/.test(ic[ic.length - 1])) ic.pop();
+                    out.push('<pre><code>' + esc(ic.join('\n')) + '</code></pre>');
+                    continue;
+                }
+                if ((m = /^ {0,3}(#{1,6})(?:\s+(.*?))?\s*$/.exec(l))) {
+                    flush();
+                    out.push(heading(m[1].length, (m[2] || '').replace(/\s+#+\s*$/, '').replace(/^#+$/, '')));
+                    i++;
+                    continue;
+                }
+                if (para.length && /^ {0,3}(=+|-+)\s*$/.test(l)) {
+                    out.push(heading(l.trim().charAt(0) === '=' ? 1 : 2, para.join(' ').trim()));
+                    para = [];
+                    i++;
+                    continue;
+                }
+                if (/^ {0,3}([-*_])(\s*\1){2,}\s*$/.test(l)) { flush(); out.push('<hr>'); i++; continue; }
+                if (/^ {0,3}>/.test(l)) {
+                    flush();
+                    var q = [];
+                    while (i < ls.length && !/^\s*$/.test(ls[i]) && (/^ {0,3}>/.test(ls[i]) || !startsBlock(ls[i]))) { q.push(ls[i].replace(/^ {0,3}> ?/, '')); i++; }
+                    // > [!NOTE] and friends (GitHub's alerts)
+                    var al = q.length && /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$/i.exec(q[0]);
+                    if (al) out.push('<blockquote class="fbx-md-' + al[1].toLowerCase() + '"><p><strong>' + al[1].charAt(0) + al[1].slice(1).toLowerCase() + '</strong></p>' + blocks(q.slice(1)) + '</blockquote>');
+                    else out.push('<blockquote>' + blocks(q) + '</blockquote>');
+                    continue;
+                }
+                if ((m = LIST.exec(l)) && !(para.length && (m[4] === '' || (/\d/.test(m[2]) && parseInt(m[2], 10) !== 1)))) {
+                    flush();
+                    var ordered = /\d/.test(m[2]), start = ordered ? parseInt(m[2], 10) : 1, items = [], loose = false, endBlank = false;
+                    while (i < ls.length) {
+                        var lm = LIST.exec(ls[i]);
+                        if (!lm || /\d/.test(lm[2]) !== ordered) break;
+                        if (endBlank) loose = true;
+                        var w = lm[3].length > 4 || lm[4] === '' ? 1 : lm[3].length;
+                        var indent = lm[1].length + lm[2].length + w;
+                        var item = [lm[4]], blank = false;
+                        i++;
+                        while (i < ls.length) {
+                            var t = ls[i];
+                            if (/^\s*$/.test(t)) { item.push(''); blank = true; i++; continue; }
+                            var sp = /^ */.exec(t)[0].length;
+                            if (sp >= indent) { if (blank) loose = true; item.push(t.slice(indent)); blank = false; i++; continue; }
+                            if (blank || startsBlock(t)) break;
+                            item.push(t.trim());
+                            i++;
+                        }
+                        endBlank = false;
+                        while (item.length && item[item.length - 1] === '') { item.pop(); endBlank = true; }
+                        items.push(item);
+                    }
+                    out.push((ordered ? '<ol' + (start !== 1 ? ' start="' + start + '"' : '') + '>' : '<ul>') + items.map(function (it) {
+                        var task = /^\[([ xX])\]\s+/.exec(it[0]), pre = '';
+                        if (task) { it[0] = it[0].slice(task[0].length); pre = '<input type="checkbox" disabled' + (task[1] !== ' ' ? ' checked' : '') + '> '; }
+                        var h = blocks(it);
+                        if (!loose) h = h.replace(/^<p>([\s\S]*?)<\/p>/, '$1');
+                        return '<li' + (task ? ' class="fbx-md-task"' : '') + '>' + pre + h + '</li>';
+                    }).join('\n') + (ordered ? '</ol>' : '</ul>'));
+                    continue;
+                }
+                if (l.indexOf('|') >= 0 && i + 1 < ls.length && /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(ls[i + 1]) && (ls[i + 1].indexOf('|') >= 0 || /^\s*\|/.test(l))) {
+                    flush();
+                    var head = cells(l), al2 = cells(ls[i + 1]).map(function (c) { return /^:-+:$/.test(c) ? 'center' : /-+:$/.test(c) ? 'right' : /^:-/.test(c) ? 'left' : ''; });
+                    var cell = function (tag, c, k) { return '<' + tag + (al2[k] ? ' align="' + al2[k] + '"' : '') + '>' + inline(c) + '</' + tag + '>'; };
+                    var rows = [];
+                    i += 2;
+                    while (i < ls.length && !/^\s*$/.test(ls[i]) && ls[i].indexOf('|') >= 0) rows.push(cells(ls[i++]));
+                    out.push('<table><thead><tr>' + head.map(function (c, k) { return cell('th', c, k); }).join('') + '</tr></thead><tbody>' +
+                        rows.map(function (r) { return '<tr>' + head.map(function (x, k) { return cell('td', r[k] || '', k); }).join('') + '</tr>'; }).join('') + '</tbody></table>');
+                    continue;
+                }
+                if (!para.length && /^ {0,3}(<\/?[a-zA-Z][\w-]*(\s|\/?>|$)|<!--)/.test(l)) {
+                    // a block of HTML, up to an empty line (cleaned by mdClean)
+                    var hb = [];
+                    while (i < ls.length && !/^\s*$/.test(ls[i])) hb.push(ls[i++]);
+                    out.push(hb.join('\n'));
+                    continue;
+                }
+                para.push(l.replace(/^ {1,3}/, ''));
+                i++;
+            }
+            flush();
+            return out.join('\n');
+        }
+        return mdClean(front + blocks(lines), picUrl);
+    }
+    // only plain formatting is kept: known tags and attributes; links to the web open in a new tab, links in the
+    // file (#...) scroll to their heading, links to other files open them here; pictures of the location come
+    // through dl.php. Scripts, styles, frames, forms and event handlers are dropped.
+    var MD_TAGS = 'a abbr b blockquote br center code dd del details div dl dt em figcaption figure h1 h2 h3 h4 h5 h6 hr i img input ins kbd li mark ol p pre q s samp small span strike strong sub summary sup table tbody td tfoot th thead tr tt u ul var'.split(' ');
+    var MD_DROP = 'script style iframe frame frameset object embed noscript template form textarea select button svg math link meta base title head audio video canvas'.split(' ');
+    function mdClean(html, picUrl) {
+        var doc = new DOMParser().parseFromString('<!doctype html><body>' + html + '</body>', 'text/html');
+        var out = document.createDocumentFragment();
+        var num = function (v) { return /^\d{1,5}%?$/.test(v || '') ? v : null; };
+        (function walk(from, to) {
+            Array.prototype.forEach.call(from.childNodes, function (nd) {
+                if (nd.nodeType === 3) { to.appendChild(document.createTextNode(nd.nodeValue)); return; }
+                if (nd.nodeType !== 1) return;
+                var t = nd.tagName.toLowerCase();
+                if (MD_DROP.indexOf(t) >= 0) return;
+                if (MD_TAGS.indexOf(t) < 0) { walk(nd, to); return; }
+                if (t === 'input' && (nd.getAttribute('type') || '').toLowerCase() !== 'checkbox') return;
+                var e = document.createElement(t), g = function (a) { return nd.getAttribute(a); };
+                if (g('title')) e.setAttribute('title', g('title'));
+                if (/^(left|right|center|justify)$/i.test(g('align') || '') && /^(p|div|h[1-6]|td|th|img|table|tr)$/.test(t)) e.setAttribute('align', g('align').toLowerCase());
+                if (t === 'a') {
+                    var h = (g('href') || '').trim();
+                    if (/^#/.test(h)) { e.setAttribute('href', '#'); e.setAttribute('data-anchor', h.slice(1)); }
+                    else if (/^(https?:|mailto:|ftp:)/i.test(h)) { e.setAttribute('href', h); e.setAttribute('target', '_blank'); e.setAttribute('rel', 'noopener noreferrer'); }
+                    else if (h && !/^[a-z][\w+.-]*:/i.test(h) && !/^\/\//.test(h)) { e.setAttribute('href', '#'); e.setAttribute('data-mdlink', h); e.setAttribute('title', h); }
+                } else if (t === 'img') {
+                    var s = (g('src') || '').trim(), u = '';
+                    if (/^https?:\/\//i.test(s) || /^data:image\/(png|jpe?g|gif|webp|svg\+xml)[;,]/i.test(s)) u = s;
+                    else if (s && !/^[a-z][\w+.-]*:/i.test(s) && !/^\/\//.test(s)) u = picUrl(s);
+                    if (!u) { if (g('alt')) to.appendChild(document.createTextNode(g('alt'))); return; }
+                    e.setAttribute('src', u);
+                    e.setAttribute('referrerpolicy', 'no-referrer');
+                    e.setAttribute('loading', 'lazy');
+                    if (g('alt')) e.setAttribute('alt', g('alt'));
+                    if (num(g('width'))) e.setAttribute('width', g('width'));
+                    if (num(g('height'))) e.setAttribute('height', g('height'));
+                } else if (t === 'td' || t === 'th') {
+                    if (/^\d{1,3}$/.test(g('colspan') || '')) e.setAttribute('colspan', g('colspan'));
+                    if (/^\d{1,3}$/.test(g('rowspan') || '')) e.setAttribute('rowspan', g('rowspan'));
+                } else if (t === 'ol') {
+                    if (/^\d{1,9}$/.test(g('start') || '')) e.setAttribute('start', g('start'));
+                } else if (t === 'details') {
+                    if (nd.hasAttribute('open')) e.setAttribute('open', '');
+                } else if (t === 'input') {
+                    e.setAttribute('type', 'checkbox');
+                    e.disabled = true;
+                    if (nd.hasAttribute('checked')) { e.setAttribute('checked', ''); e.checked = true; }
+                } else if (/^h[1-6]$/.test(t)) {
+                    if (/^md-[\wÀ-￿-]+$/.test(g('id') || '')) e.setAttribute('id', g('id'));
+                }
+                var c = g('class') || '';
+                if (/^(language-[\w-]+|fbx-md-[\w-]+)$/.test(c)) e.className = c;
+                walk(nd, e);
+                to.appendChild(e);
+            });
+        })(doc.body, out);
+        return out;
+    }
+    // CSV / TSV as a table (the first row as its heading); a CSV with more ; than , per line is read with ;
+    function csvHtml(text, tab) {
+        var first = text.split('\n')[0] || '';
+        var sep = tab ? '\t' : (first.split(';').length > first.split(',').length ? ';' : ',');
+        var rows = [], row = [], f = '', q = false, MAX = 5000;
+        for (var i = 0; i < text.length && rows.length <= MAX; i++) {
+            var c = text.charAt(i);
+            if (q) {
+                if (c === '"') { if (text.charAt(i + 1) === '"') { f += '"'; i++; } else q = false; }
+                else f += c;
+            } else if (c === '"' && f === '') q = true;
+            else if (c === sep) { row.push(f); f = ''; }
+            else if (c === '\n' || c === '\r') {
+                if (c === '\r' && text.charAt(i + 1) === '\n') i++;
+                row.push(f); f = ''; rows.push(row); row = [];
+            } else f += c;
+        }
+        if (f !== '' || row.length) { row.push(f); rows.push(row); }
+        if (!rows.length) return '<div class="fbx-hint">(empty)</div>';
+        var cut = rows.length > MAX;
+        if (cut) rows = rows.slice(0, MAX);
+        var cols = rows.reduce(function (a, r) { return Math.max(a, r.length); }, 0);
+        var td = function (tag, r) { var h = ''; for (var k = 0; k < cols; k++) h += '<' + tag + '>' + esc(r[k] === undefined ? '' : r[k]) + '</' + tag + '>'; return h; };
+        return '<div class="fbx-csv"><table><thead><tr><th class="fbx-r">#</th>' + td('th', rows[0]) + '</tr></thead><tbody>' +
+            rows.slice(1).map(function (r, k) { return '<tr><td class="fbx-r">' + (k + 1) + '</td>' + td('td', r) + '</tr>'; }).join('') + '</tbody></table>' +
+            (cut ? '<div class="fbx-hint" style="padding:8px">The first ' + MAX + ' rows are shown: Text shows all of it.</div>' : '') + '</div>';
     }
     function edit(name, isNew) {
         var load = isNew ? Promise.resolve({ ok: true, file: { text: '', mtime: null } }) : api('read_text', { loc: S.loc.id, path: S.path, name: name, mode: 'edit' });
