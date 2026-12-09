@@ -76,6 +76,34 @@ echo "tool" > "$V/FbtShare/Docs/tool"
 echo "zip" > "$V/FbtShare/Docs/archive.zip"
 head -c 100000 /dev/urandom > "$V/FbtShare/Docs/blob.dat"; printf 'HELLO-STRING-INSIDE' >> "$V/FbtShare/Docs/blob.dat"
 mkdir -p /srv/fbt-root && echo "a=1" > /srv/fbt-root/app.conf && chmod 600 /srv/fbt-root/app.conf
+# files for the View window's viewers (Markdown, JSON, CSV, HTML, a picture)
+rm -rf /srv/fbt-view && mkdir -p /srv/fbt-view/pics
+cat > /srv/fbt-view/readme.md <<'MDEOF'
+# Model card
+
+Some **bold** text, a [linked note](notes.txt), a [folder](pics/) and [the table](#sizes).
+
+![logo](pics/pic.png)
+
+## Sizes
+
+| Quant | Size |
+|:------|-----:|
+| Q4_K_M | 4.9 GB |
+
+- [x] tested
+- [ ] released
+
+<script>document.title = 'pwned';</script>
+<a href="javascript:alert(1)" onclick="alert(2)">bad link</a>
+MDEOF
+printf 'linked notes\n' > /srv/fbt-view/notes.txt
+python3 -c "import base64,sys; sys.stdout.buffer.write(base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='))" > /srv/fbt-view/pics/pic.png
+printf '{"a":1,"b":[1,2]}' > /srv/fbt-view/data.json
+printf '{oops' > /srv/fbt-view/bad.json
+printf 'name;size\nQ4;4.9\n"F;16";16\n' > /srv/fbt-view/data.csv
+printf '<h1>Hi</h1><script>parent.document.title="pwned"</script>' > /srv/fbt-view/page.html
+printf '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="red"/></svg>' > /srv/fbt-view/logo.svg
 echo "thumb" > "$V/FbtShare/.wdmc/x"
 echo "pub" > "$V/FbtPublic/public.txt"
 chmod -R 777 "$V/FbtShare" "$V/FbtPublic"

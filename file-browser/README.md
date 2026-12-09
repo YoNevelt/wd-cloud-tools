@@ -34,7 +34,7 @@ what every account may read there, such as the settings in `/etc` - choose it on
 
 ## Install
 
-1. Download `MyCloudEX2Ultra_filebrowser_1.24.bin` (the newest version) from the [Releases](../../releases) page (or `dist/`).
+1. Download `MyCloudEX2Ultra_filebrowser_1.25.bin` (the newest version) from the [Releases](../../releases) page (or `dist/`).
 2. In the NAS dashboard: **Apps → Install an app manually** → choose the `.bin` file.
 3. Click **Configure**.
 
@@ -243,10 +243,25 @@ progress window shows which file of how many, the bytes, speed and time left.
 
 ### View and edit
 
-F3 shows pictures, audio, video and PDFs (Left/Right step through the pictures and media in the folder). Any
-other file is shown as **Text** (up to 2 MB), **Hex** (offset, bytes, characters) or **Text only** (the
-readable runs of characters, like `strings`) - switch with the buttons next to its name; a file that is not
-text opens in Hex. Hex and Text only show 64 KB at a time, with **Show more**.
+F3 shows a file as what it is - the first of the buttons next to its name - or as **Text** (up to 2 MB), **Hex**
+(offset, bytes, characters) or **Text only** (the readable runs of characters, like `strings`). Hex and Text only
+show 64 KB at a time, with **Show more**; a file with no viewer of its own opens as Text, or in Hex when it is not
+text. The viewers:
+
+| Button | Files | Shows |
+|---|---|---|
+| **Picture** | jpg, png, gif, webp, bmp, ico, avif, svg | the picture (Left/Right: the other pictures and media in the folder) |
+| **Video**, **Sound** | mp4, m4v, webm, ogv, mov / mp3, m4a, aac, wav, ogg, opus, flac | the player (Left/Right as above) |
+| **PDF** | pdf | the browser's PDF viewer |
+| **Markdown** | md, markdown | as GitHub shows it: headings, lists, task lists, tables, code, quotes and GitHub's note / warning boxes, links, pictures, front matter |
+| **Formatted** | json (also geojson, webmanifest, ipynb) | indented, with line numbers; broken JSON is shown as it is, with the reason |
+| **Table** | csv, tsv | a table (the first row as its heading; `;` instead of `,` is recognised) |
+| **Page** | html, htm | the page, without its scripts, forms or plug-ins |
+
+In Markdown, pictures and links next to the file work: a picture comes from its folder, a link to another file
+opens it in the View window, a link to a folder opens the folder, `#...` scrolls to the heading, web links open in
+a new tab. Only plain formatting is kept from HTML inside the file - scripts, styles, frames, forms and event
+handlers (`onclick` ...) are removed, as are `javascript:` links.
 
 F4 edits a text file of up to 1 MB in the browser. Ctrl+S saves. If the file was changed by someone else in
 the meantime, the app says so instead of overwriting it.
