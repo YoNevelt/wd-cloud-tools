@@ -5,7 +5,7 @@
 ini_set('display_errors', '0');
 require __DIR__ . '/lib.php';
 // PHP may still have older copies of these files in its cache right after an update: then drop them
-if (!defined('FB_BUILD') || FB_BUILD !== 25) {
+if (!defined('FB_BUILD') || FB_BUILD !== 26) {
     if (function_exists('opcache_invalidate')) foreach (glob(__DIR__ . '/*.php') ?: array() as $f) @opcache_invalidate($f, true);
     header('Cache-Control: no-store');
     echo '<div style="font:14px Arial;padding:20px">The File Browser was just updated. Please reload the page.</div>';
@@ -2961,7 +2961,7 @@ var FBX = (function () {
             var f = /^ {0,3}(`{3,}|~{3,})/.exec(l);
             if (f) { if (!fence) fence = f[1]; else if (l.trim().indexOf(fence) === 0 && /^[`~]+$/.test(l.trim())) fence = ''; return l; }
             if (fence) return l;
-            var d = /^ {0,3}\[([^\]]+)\]:\s*<?([^\s>]+)>?(?:\s+(?:"([^"]*)"|'([^']*)'|\(([^)]*)\)))?\s*$/.exec(l);
+            var d = /^ {0,3}\[([^\]]+)\]:\s*<{0,1}([^\s>]+)>?(?:\s+(?:"([^"]*)"|'([^']*)'|\(([^)]*)\)))?\s*$/.exec(l);
             if (!d) return l;
             refs[d[1].toLowerCase().trim()] = { url: d[2], title: d[3] || d[4] || d[5] || '' };
             return null;
@@ -2983,7 +2983,7 @@ var FBX = (function () {
             s = s.replace(/(`+)([\s\S]*?[^`])\1(?!`)/g, function (x, t, c) { return put('<code>' + esc(c.replace(/\n/g, ' ').replace(/^ ([\s\S]*) $/, '$1')) + '</code>'); });
             s = s.replace(/<((?:https?|ftp):\/\/[^\s<>]+)>/gi, function (x, u) { return put('<a href="' + esc(u) + '">' + esc(u) + '</a>'); });
             s = s.replace(/<([\w.+-]+@[\w-]+(?:\.[\w-]+)+)>/g, function (x, u) { return put('<a href="mailto:' + esc(u) + '">' + esc(u) + '</a>'); });
-            s = s.replace(/(!?)\[((?:[^\[\]]|\[[^\[\]]*\])*)\]\(\s*<?([^\s<>()]*(?:\([^\s()]*\)[^\s<>()]*)*)>?(?:\s+(?:"([^"]*)"|'([^']*)'|\(([^)]*)\)))?\s*\)/g,
+            s = s.replace(/(!?)\[((?:[^\[\]]|\[[^\[\]]*\])*)\]\(\s*<{0,1}([^\s<>()]*(?:\([^\s()]*\)[^\s<>()]*)*)>?(?:\s+(?:"([^"]*)"|'([^']*)'|\(([^)]*)\)))?\s*\)/g,
                 function (x, bang, text, url, t1, t2, t3) { return put(link(bang, text, url, t1 || t2 || t3 || '')); });
             s = s.replace(/(!?)\[((?:[^\[\]]|\[[^\[\]]*\])*)\]\s?\[([^\]]*)\]/g, function (x, bang, text, ref) {
                 var r = refs[(ref || text).toLowerCase().trim()];

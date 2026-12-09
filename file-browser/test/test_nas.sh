@@ -128,7 +128,7 @@ for ($i = 0; $i < 60; $i++) { echo str_repeat('x', 100000); flush(); usleep(2500
 PHPEOF
 php -S 127.0.0.1:8096 -t /tmp/fb-web "$HERE/test/ai_fake.php" > /dev/null 2>&1 & WEB2=$!
 FB_AI_HF=http://127.0.0.1:8096/hf FB_AI_OLLAMA=http://127.0.0.1:8096/ollama FB_AI_REG=http://127.0.0.1:8096/reg \
-php -d session.save_path="$S" -d upload_max_filesize=0 -d post_max_size=0 -d disable_functions=fnmatch,ctype_digit -S "127.0.0.1:$PORT" -t /var/www > /tmp/fb-www.log 2>&1 & WWW=$!
+php -d short_open_tag=On -d session.save_path="$S" -d upload_max_filesize=0 -d post_max_size=0 -d disable_functions=fnmatch,ctype_digit -S "127.0.0.1:$PORT" -t /var/www > /tmp/fb-www.log 2>&1 & WWW=$!
 sleep 1
 B="http://127.0.0.1:$PORT"
 J=/tmp/fb-cookies
