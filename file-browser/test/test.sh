@@ -560,7 +560,7 @@ EOF
 export APP V R T FB_ROOT="$R" FB_NAS_PROG="$T/np" FB_JOB_SYNC=1
 export FB_AI_HF=http://127.0.0.1:8097/hf FB_AI_OLLAMA=http://127.0.0.1:8097/ollama FB_AI_REG=http://127.0.0.1:8097/reg
 # like the NAS's PHP, which is built without fnmatch(); the ctype extension may be missing too
-NASPHP="-d disable_functions=fnmatch,ctype_digit,ctype_alpha,ctype_alnum,mb_strlen,iconv"
+NASPHP="-d short_open_tag=On -d disable_functions=fnmatch,ctype_digit,ctype_alpha,ctype_alnum,mb_strlen,iconv"
 echo "server side (lib.php, job.php)"
 php $NASPHP "$T/t.php"; RC=$?
 echo "wget from BusyBox (fewer options)"
@@ -577,6 +577,10 @@ echo $ok ? "  ok    BusyBox wget: downloaded, without the options it does not ha
 exit($ok ? 0 : 1);
 PHPEOF
 FB_WGET="$T/bbwget" php $NASPHP "$T/t2.php" || RC=1
+echo "every PHP file parses with short open tags on (the NAS PHP has them: a <? anywhere starts PHP code)"
+for f in "$APP"/web/*.php; do
+    if php -d short_open_tag=On -l "$f" > /dev/null 2>&1; then echo "  ok    $(basename "$f")"; else echo "  FAIL  $(basename "$f"): $(php -d short_open_tag=On -l "$f" 2>&1 | head -1)"; RC=1; fi
+done
 echo "download lists (dllists.php, dlrun.php)"
 cat > "$T/t3.php" <<'PHPEOF'
 <?php
