@@ -12,8 +12,8 @@
 // The web server runs PHP as root, so every path is checked here: it must stay inside the location after
 // resolving links. New files and folders are given to the signed-in user, as Samba does.
 
-define('FB_VERSION', '1.26');
-define('FB_BUILD', 26);                 // the same number in api.php, dl.php and index.php: all files from one package
+define('FB_VERSION', '1.27');
+define('FB_BUILD', 27);                 // the same number in api.php, dl.php and index.php: all files from one package
 define('FB_NAME', 'File Browser');
 define('FB_PKG', 'filebrowser');
 define('FB_ADMIN_GROUP', 'administrators');
@@ -1504,18 +1504,19 @@ function fb_needed_functions()
         . 'array_unshift array_values base64_encode basename bin2hex ceil chgrp chmod chown chr clearstatcache closedir '
         . 'connection_aborted count crypt decoct define defined dirname disk_free_space disk_total_space end '
         . 'error_get_last escapeshellarg exec explode fclose feof file file_exists file_get_contents file_put_contents '
-        . 'filemtime filesize flock floor flush fopen fread fseek fwrite getenv gethostname getmypid glob gmdate gmmktime '
-        . 'hash hash_equals hash_final hash_init hash_update header headers_sent hex2bin html_entity_decode '
-        . 'htmlspecialchars http_response_code ignore_user_abort implode in_array ini_get ini_set is_array is_dir '
-        . 'is_executable is_file is_int is_link is_resource is_scalar is_string is_uploaded_file json_decode json_encode '
-        . 'lchgrp lchown lstat ltrim max microtime min mkdir mt_rand natcasesort ob_end_flush ob_get_level octdec opendir '
-        . 'ord parse_url pathinfo pow preg_match preg_match_all preg_quote preg_replace preg_replace_callback preg_split '
-        . 'proc_close proc_get_status proc_open proc_terminate random_bytes range rawurlencode readdir readlink realpath '
-        . 'register_shutdown_function rename rmdir round rsort rtrim scandir session_name session_save_path session_start '
-        . 'session_status session_write_close set_time_limit setcookie sleep sort stat str_ireplace str_pad str_repeat '
-        . 'str_replace str_split strcasecmp stream_copy_to_stream stream_select stream_set_blocking strip_tags stripos '
-        . 'strlen strpbrk strpos strrpos strtolower strtoupper substr substr_replace symlink sys_get_temp_dir time touch '
-        . 'trim ucfirst uksort unlink usleep usort'));
+        . 'filemtime filesize flock floor flush fopen fread fseek func_num_args fwrite getenv gethostname getmypid glob '
+        . 'gmdate gmmktime hash hash_equals hash_final hash_init hash_update header headers_sent hex2bin '
+        . 'html_entity_decode htmlspecialchars http_response_code ignore_user_abort implode in_array ini_get ini_set '
+        . 'is_array is_dir is_executable is_file is_int is_link is_resource is_scalar is_string is_uploaded_file '
+        . 'json_decode json_encode lchgrp lchown lstat ltrim max microtime min mkdir mt_rand natcasesort ob_end_flush '
+        . 'ob_get_level octdec opendir ord parse_url pathinfo pow preg_match preg_match_all preg_quote preg_replace '
+        . 'preg_replace_callback preg_split proc_close proc_get_status proc_open proc_terminate random_bytes range '
+        . 'rawurldecode rawurlencode readdir readlink realpath register_shutdown_function rename rmdir round rsort rtrim '
+        . 'scandir session_name session_save_path session_start session_status session_write_close set_time_limit '
+        . 'setcookie sleep sort stat str_ireplace str_pad str_repeat str_replace str_split strcasecmp '
+        . 'stream_copy_to_stream stream_select stream_set_blocking strip_tags stripos strlen strpbrk strpos strrpos '
+        . 'strtolower strtoupper substr substr_replace symlink sys_get_temp_dir time touch trim ucfirst uksort unlink '
+        . 'usleep usort'));
 }
 
 function fb_missing_functions()
@@ -1694,14 +1695,17 @@ function fb_ai_base($k)
     return $t !== false ? rtrim($t, '/') : $d[$k];
 }
 
-// a short request with wget, the answer in memory (at most $max bytes); null when it failed
-function fb_fetch($url, $headers, $max, &$error)
+// a short request with wget, the answer in memory (at most $max bytes); null when it failed. $resp (when given)
+// gets the server's response headers as wget shows them (-S), for a "Link: <...>; rel=\"next\"" of a paged list
+function fb_fetch($url, $headers, $max, &$error, &$resp = null)
 {
+    $wantHead = func_num_args() >= 5;
     $w = fb_wget_info();
     if ($w === null) { $error = 'This NAS has no wget.'; return null; }
     if (!fb_can_proc()) { $error = 'This NAS\'s PHP is not allowed to start programs, so wget cannot run.'; return null; }
     $args = array_merge(array($w['path'], empty($w['gnu']) ? '-q' : '-nv', '-O', '-', '-T', '25'), fb_wget_ca($w));     // errors (like 401) still told
     if (!empty($w['gnu'])) { $args[] = '-t'; $args[] = '2'; }
+    if ($wantHead) $args[] = '-S';
     foreach ($headers as $h) { $args[] = '--header'; $args[] = $h; }
     $args[] = '--';
     $args[] = $url;
@@ -1723,6 +1727,7 @@ function fb_fetch($url, $headers, $max, &$error)
     if ($st['running']) @proc_terminate($p, 9);
     $code = proc_close($p);
     if ($st['running'] === false && isset($st['exitcode']) && $st['exitcode'] >= 0) $code = $st['exitcode'];
+    if ($wantHead) $resp = $errText;
     if (strlen($out) > $max) { $error = 'The answer was too long.'; return null; }
     if ($code !== 0 && $out === '') {
         $e = trim(preg_replace('/\s+/', ' ', $errText));
@@ -1803,6 +1808,52 @@ function fb_ollama_ref($name)
     return strpos($name, '/') === false ? 'library/' . $name : $name;
 }
 
+// Hugging Face buckets (storage without version history, huggingface.co/buckets/<owner>/<name>): what was typed in
+// the search box - a bucket's address (also with /tree/<folder>, or hf://buckets/...), owner/name, or an owner
+function fb_hf_bucket_ref($q)
+{
+    $q = preg_replace('/[?#].*$/', '', trim((string)$q));
+    $rest = preg_replace('#^(?:https?://(?:www\.)?(?:huggingface\.co|hf\.co)/buckets/|hf://buckets/|buckets/)#i', '', $q, 1, $isUrl);
+    $parts = explode('/', trim($rest, '/'));
+    $nm = '/^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/';
+    if (!preg_match($nm, $parts[0])) return null;
+    $name = isset($parts[1]) ? $parts[1] : '';
+    if ($name !== '' && !preg_match($nm, $name)) return null;
+    $prefix = '';
+    if (isset($parts[2])) {
+        if (!in_array($parts[2], array('tree', 'resolve'), true)) return null;
+        $prefix = rawurldecode(implode('/', array_slice($parts, 3)));
+        if ($prefix !== '' && !fb_ai_path_ok($prefix)) return null;
+    }
+    return array('url' => $isUrl > 0, 'owner' => $parts[0], 'name' => $name, 'prefix' => $prefix);
+}
+
+function fb_hf_bucket_entry($j, $prefix)
+{
+    if (!is_array($j) || !isset($j['id']) || !fb_ai_name_ok($j['id'], true)) return null;
+    return array('id' => $j['id'], 'kind' => 'bucket', 'size' => isset($j['size']) ? (float)$j['size'] : 0, 'files' => isset($j['totalFiles']) ? (int)$j['totalFiles'] : 0,
+        'private' => !empty($j['private']), 'prefix' => $prefix, 'downloads' => 0, 'likes' => 0, 'task' => '');
+}
+
+// the buckets the search box names: one bucket, or an owner's (by a part of their name)
+function fb_hf_buckets($ref, $auth, &$error)
+{
+    $base = fb_ai_base('hf') . '/api/buckets/';
+    if ($ref['name'] !== '') {
+        $e = '';
+        $t = fb_fetch($base . $ref['owner'] . '/' . $ref['name'], $auth, 1 << 20, $e);
+        $b = $t !== null ? fb_hf_bucket_entry(json_decode($t, true), $ref['prefix']) : null;
+        if ($b) return array($b);
+    }
+    $t = fb_fetch($base . $ref['owner'] . ($ref['name'] !== '' ? '?search=' . rawurlencode($ref['name']) : ''), $auth, 4 << 20, $error);
+    if ($t === null) return null;
+    $j = json_decode($t, true);
+    if (!is_array($j)) { $error = 'Hugging Face answered with something unexpected.'; return null; }
+    $out = array();
+    foreach ($j as $x) { $b = fb_hf_bucket_entry($x, ''); if ($b) $out[] = $b; if (count($out) >= 100) break; }
+    return $out;
+}
+
 function fb_ai_query($user, $in, &$error)
 {
     $g = function ($k, $d = '') use ($in) { return isset($in[$k]) && is_scalar($in[$k]) ? trim((string)$in[$k]) : $d; };
@@ -1810,22 +1861,78 @@ function fb_ai_query($user, $in, &$error)
     $tok = $g('token');
     $auth = $tok !== '' && preg_match('/^[A-Za-z0-9_.-]{8,200}$/', $tok) ? array('Authorization: Bearer ' . $tok) : array();
     if ($what === 'hf_search') {
-        $q = substr($g('q'), 0, 100);
+        $q = substr($g('q'), 0, 300);
+        $wantModels = !isset($in['models']) || !empty($in['models']);
+        $buckets = array();
+        $note = '';
+        $ref = !empty($in['buckets']) ? fb_hf_bucket_ref($q) : null;
+        if (!empty($in['buckets'])) {
+            if ($q === '') $note = 'Buckets: type an owner (their buckets are listed) or a bucket\'s address.';
+            elseif (!$ref) $note = 'Buckets: that is not an owner or a bucket\'s address.';
+            else {
+                $be = '';
+                $buckets = fb_hf_buckets($ref, $auth, $be);
+                if ($buckets === null) { $buckets = array(); $note = 'Buckets: ' . ($ref['name'] !== '' ? 'that bucket is not there, or it is private (give an access token).' : 'none found for ' . $ref['owner'] . '.'); }
+                elseif (!$buckets) $note = 'Buckets: none found' . ($ref['name'] !== '' ? ' (a private one needs an access token).' : ' for ' . $ref['owner'] . '.');
+            }
+            if ($ref && $ref['url']) $wantModels = false;       // a bucket's address is not a model's name
+        }
+        if (!$wantModels) return array('models' => $buckets, 'note' => $note);
+        $q = substr($q, 0, 100);
         $sort = in_array($g('sort'), array('downloads', 'likes', 'lastModified', 'trendingScore'), true) ? $g('sort') : 'downloads';
         $url = fb_ai_base('hf') . '/api/models?limit=50&direction=-1&sort=' . $sort . ($q !== '' ? '&search=' . rawurlencode($q) : '');
         $f = $g('filter');
         if (in_array($f, array('gguf', 'safetensors', 'mlx', 'onnx', 'transformers'), true)) $url .= '&filter=' . $f;
         $t = fb_fetch($url, $auth, 4 << 20, $error);
-        if ($t === null) return null;
+        if ($t === null) { if ($buckets) return array('models' => $buckets, 'note' => $note); return null; }
         $j = json_decode($t, true);
         if (!is_array($j)) { $error = 'Hugging Face answered with something unexpected.'; return null; }
-        $out = array();
+        $out = $buckets;
         foreach ($j as $m) {
             if (!isset($m['id']) || !fb_ai_name_ok($m['id'], true)) continue;
             $out[] = array('id' => $m['id'], 'downloads' => isset($m['downloads']) ? (int)$m['downloads'] : 0, 'likes' => isset($m['likes']) ? (int)$m['likes'] : 0,
                 'task' => isset($m['pipeline_tag']) ? (string)$m['pipeline_tag'] : '');
         }
-        return array('models' => $out);
+        return array('models' => $out, 'note' => $note);
+    }
+    if ($what === 'hf_bucket_files') {
+        // a bucket's files (or those under one of its folders), 1000 a page, at most 20 pages
+        $id = $g('id');
+        $prefix = trim($g('prefix'), '/');
+        if (!fb_ai_name_ok($id, true)) { $error = 'Not a bucket\'s name (owner/name).'; return null; }
+        if ($prefix !== '' && !fb_ai_path_ok($prefix)) { $error = 'Not a folder of the bucket.'; return null; }
+        $first = fb_ai_base('hf') . '/api/buckets/' . $id . '/tree' . ($prefix !== '' ? '/' . rawurlencode($prefix) : '') . '?recursive=true';
+        $url = $first;
+        $files = array();
+        $more = false;
+        for ($page = 0; $url !== ''; $page++) {
+            if ($page >= 20) { $more = true; break; }
+            $head = '';
+            $t = fb_fetch($url, $auth, 16 << 20, $error, $head);
+            if ($t === null) {
+                if (preg_match('/refused it/', $error)) $error = 'The bucket is not there, or it is private (give an access token).';
+                return null;
+            }
+            $j = json_decode($t, true);
+            if (!is_array($j)) { $error = 'Hugging Face answered with something unexpected.'; return null; }
+            foreach ($j as $f) {
+                if (!isset($f['type'], $f['path']) || $f['type'] !== 'file') continue;
+                if (isset($f['mode']) && ((int)$f['mode'] & 0170000) === 0120000) continue;      // a link, not a file
+                $rel = (string)$f['path'];
+                if ($prefix !== '') {
+                    if (strpos($rel, $prefix . '/') !== 0) continue;
+                    $rel = substr($rel, strlen($prefix) + 1);
+                }
+                if (!fb_ai_path_ok($rel)) continue;
+                $files[] = array('path' => $rel, 'size' => isset($f['size']) ? (float)$f['size'] : 0);
+            }
+            $url = '';
+            if (preg_match_all('/^\s*link:\s*<([^>]+)>\s*;\s*rel="?next"?/mi', $head, $m)) {
+                $next = html_entity_decode(end($m[1]));
+                if (strpos($next, fb_ai_base('hf') . '/api/buckets/' . $id . '/tree') === 0) $url = $next;     // only Hugging Face, only this bucket
+            }
+        }
+        return array('files' => $files, 'more' => $more, 'gated' => false, 'sha' => '');
     }
     if ($what === 'hf_files') {
         $id = $g('id');
@@ -1928,6 +2035,9 @@ function fb_ai_start($user, $in, &$error, $opts = array())
         $id = $g('id');
         if (!fb_ai_name_ok($id, true)) { $error = 'Not a Hugging Face model name (owner/model).'; return null; }
         $rev = preg_match('/^[0-9a-f]{40}$/', $g('rev')) ? $g('rev') : 'main';
+        $bucket = !empty($in['bucket']);
+        $prefix = trim($g('prefix'), '/');
+        if ($bucket && $prefix !== '' && !fb_ai_path_ok($prefix)) { $error = 'Not a folder of the bucket.'; return null; }
         $files = isset($in['files']) && is_array($in['files']) ? $in['files'] : array();
         if (!$files) { $error = 'Tick the files to download.'; return null; }
         if (count($files) > 2000) { $error = 'Too many files.'; return null; }
@@ -1937,10 +2047,11 @@ function fb_ai_start($user, $in, &$error, $opts = array())
             if (!fb_ai_path_ok($p)) { $error = 'Not a valid file name: ' . $p; return null; }
             $rel = $base . $p;
             if (!$admin) foreach (explode('/', $rel) as $seg) if (fb_is_vetoed($seg)) { $error = 'This name is not allowed here: ' . $seg; return null; }
-            $items[] = array('url' => fb_ai_base('hf') . '/' . $id . '/resolve/' . $rev . '/' . implode('/', array_map('rawurlencode', explode('/', $p))),
+            $enc = implode('/', array_map('rawurlencode', explode('/', ($bucket && $prefix !== '' ? $prefix . '/' : '') . $p)));
+            $items[] = array('url' => fb_ai_base('hf') . ($bucket ? '/buckets/' . $id . '/resolve/' : '/' . $id . '/resolve/' . $rev . '/') . $enc,
                 'rel' => $rel, 'size' => isset($f['size']) ? max(0, (float)$f['size']) : 0);
         }
-        $label = 'Hugging Face ' . $id;
+        $label = 'Hugging Face ' . ($bucket ? 'bucket ' : '') . $id;
     } elseif ($svc === 'ollama') {
         $name = strtolower($g('id'));
         $tag = $g('tag', 'latest');

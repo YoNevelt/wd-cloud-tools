@@ -494,6 +494,24 @@ $r = $aq(array('what' => 'hf_files', 'id' => 'acme/gated'));
 ok(isset($r['error']) && strpos($r['error'], 'access token') !== false, 'a gated model without a token: told why');
 ok(isset($aq(array('what' => 'hf_files', 'id' => 'acme/gated', 'token' => 'hf_testtoken123'))['files']), '... with the token: its files');
 ok(isset($aq(array('what' => 'hf_files', 'id' => '../../etc'))['error']), 'Hugging Face: only owner/model names');
+// buckets (huggingface.co/buckets/...)
+$r = $aq(array('what' => 'hf_search', 'q' => 'https://huggingface.co/buckets/acme/mirror', 'models' => 1, 'buckets' => 1));
+ok(isset($r['models']) && count($r['models']) === 1 && $r['models'][0]['id'] === 'acme/mirror' && $r['models'][0]['kind'] === 'bucket' && $r['models'][0]['files'] === 3, 'a bucket\'s address: that bucket (no model search for an address): ' . json_encode($r));
+$r = $aq(array('what' => 'hf_search', 'q' => 'hf://buckets/acme/mirror/tree/models/sub', 'models' => 0, 'buckets' => 1));
+ok(isset($r['models'][0]) && $r['models'][0]['prefix'] === 'models/sub', 'an address with /tree/<folder>: that folder of it');
+$r = $aq(array('what' => 'hf_search', 'q' => 'acme', 'models' => 1, 'buckets' => 1));
+$kinds = isset($r['models']) ? array_map(function ($x) { return (isset($x['kind']) ? $x['kind'] : 'model') . ':' . $x['id']; }, $r['models']) : array();
+ok(in_array('bucket:acme/mirror', $kinds, true) && !in_array('bucket:acme/secret', $kinds, true) && in_array('model:acme/tiny-gguf', $kinds, true), 'both sources: an owner\'s public buckets first, then the models: ' . json_encode($kinds));
+$r = $aq(array('what' => 'hf_search', 'q' => 'acme/secret', 'models' => 0, 'buckets' => 1));
+ok(isset($r['models']) && !$r['models'] && strpos($r['note'], 'private') !== false, 'a private bucket without a token: none, told why: ' . json_encode($r));
+$r = $aq(array('what' => 'hf_search', 'q' => 'acme/secret', 'models' => 0, 'buckets' => 1, 'token' => 'hf_testtoken123'));
+ok(isset($r['models'][0]) && $r['models'][0]['private'] === true, '... with the token: found');
+ok(isset($aq(array('what' => 'hf_search', 'q' => '', 'models' => 0, 'buckets' => 1))['note']) && isset($aq(array('what' => 'hf_search', 'q' => 'a b/c', 'models' => 0, 'buckets' => 1))['note']), 'buckets: nothing typed, or not an owner / address: told what to type');
+$r = $aq(array('what' => 'hf_bucket_files', 'id' => 'acme/mirror'));
+ok(isset($r['files']) && array_column($r['files'], 'path') === array('models/README.md', 'models/sub/tiny-Q4.gguf', 'notes.txt') && $r['files'][1]['size'] == 300000, 'a bucket\'s files over two pages (a link and ../evil left out): ' . json_encode($r));
+$r = $aq(array('what' => 'hf_bucket_files', 'id' => 'acme/mirror', 'prefix' => 'models/sub'));
+ok(isset($r['files']) && array_column($r['files'], 'path') === array('tiny-Q4.gguf'), 'a folder of a bucket: its files, named from there');
+ok(isset($aq(array('what' => 'hf_bucket_files', 'id' => 'acme/secret'))['error']) && isset($aq(array('what' => 'hf_bucket_files', 'id' => 'acme/mirror', 'prefix' => '../x'))['error']), 'a private bucket without a token, a bad folder: refused');
 $r = $aq(array('what' => 'ollama_search', 'q' => 'tiny', 'cap' => 'tools'));
 ok(isset($r['models']) && array_column($r['models'], 'id') === array('tinyllm', 'badllm', 'someone/custom-model') && $r['models'][0]['sizes'] === array('1b', '7b') && $r['models'][0]['pulls'] === '1.2M' && $r['models'][0]['desc'] === 'A tiny model for tests. & more', 'Ollama: the models of a search page: ' . json_encode($r));
 $r = $aq(array('what' => 'ollama_tags', 'id' => 'tinyllm'));
@@ -521,6 +539,15 @@ ok(strpos($ai('fbtest', array('service' => 'hf', 'id' => 'acme/tiny-gguf', 'file
     && strpos($ai('fbtest', array('service' => 'hf', 'id' => 'acme/tiny-gguf', 'files' => array())), 'refused') === 0
     && strpos($ai('fbtest', array('service' => 'hf', 'id' => 'acme/tiny-gguf', 'token' => 'bad token!', 'files' => array($hf('README.md')))), 'refused') === 0, 'bad file names, nothing ticked and a bad token refused');
 ok(strpos($ai('fbtest', array('service' => 'hf', 'id' => 'acme/tiny-gguf', 'files' => array($hf('README.md')), 'loc' => 's:test', 'path' => '')), 'refused: You can only read') === 0, 'not into a read-only share');
+$res = $ai('fbtest', array('service' => 'hf', 'bucket' => 1, 'id' => 'acme/mirror', 'sub' => 1, 'files' => array(array('path' => 'models/README.md', 'size' => 7), array('path' => 'notes.txt', 'size' => 2000))));
+ok($res === 'done' && file_get_contents("$V/Public/own/mirror/models/README.md") === fake_bytes_t('bucket:models/README.md', 7) && filesize("$V/Public/own/mirror/notes.txt") === 2000, 'a bucket: its ticked files (through the CDN redirect), into a folder named after it: ' . $res);
+$res = $ai('fbtest', array('service' => 'hf', 'bucket' => 1, 'id' => 'acme/mirror', 'prefix' => 'models/sub', 'files' => array(array('path' => 'tiny-Q4.gguf', 'size' => 300000))));
+ok($res === 'done' && file_get_contents("$V/Public/own/tiny-Q4.gguf") === fake_bytes_t('bucket:models/sub/tiny-Q4.gguf', 300000), 'a folder of a bucket: its files, without the folders above them: ' . $res);
+@unlink("$V/Public/own/tiny-Q4.gguf");
+ok(strpos($ai('fbtest', array('service' => 'hf', 'bucket' => 1, 'id' => 'acme/secret', 'files' => array(array('path' => 'notes.txt', 'size' => 2000)))), 'failed') === 0
+    && $ai('fbtest', array('service' => 'hf', 'bucket' => 1, 'id' => 'acme/secret', 'token' => 'hf_testtoken123', 'files' => array(array('path' => 'notes.txt', 'size' => 2000)))) === 'done', 'a private bucket: with its token only');
+@unlink("$V/Public/own/notes.txt");
+ok(strpos($ai('fbtest', array('service' => 'hf', 'bucket' => 1, 'id' => 'acme/mirror', 'prefix' => '../etc', 'files' => array(array('path' => 'passwd', 'size' => 1)))), 'refused') === 0, 'a bad folder of a bucket: refused');
 $res = $ai('fbtest', array('service' => 'ollama', 'id' => 'tinyllm', 'tag' => 'latest', 'path' => 'own/ollama'));
 $blobs = glob("$V/Public/own/ollama/blobs/sha256-*");
 ok(strpos($res, 'refused') === 0, 'into a folder that is not there: refused');

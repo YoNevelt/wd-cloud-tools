@@ -34,7 +34,7 @@ what every account may read there, such as the settings in `/etc` - choose it on
 
 ## Install
 
-1. Download `MyCloudEX2Ultra_filebrowser_1.26.bin` (the newest version) from the [Releases](../../releases) page (or `dist/`).
+1. Download `MyCloudEX2Ultra_filebrowser_1.27.bin` (the newest version) from the [Releases](../../releases) page (or `dist/`).
 2. In the NAS dashboard: **Apps → Install an app manually** → choose the `.bin` file.
 3. Click **Configure**.
 
@@ -227,6 +227,15 @@ from the list:
   `.gguf` file is ticked at first, so you choose one. They are saved with their paths, into a folder named after
   the model if you like. Gated or private models need an **access token** (`hf_...`, from your Hugging Face
   settings, with the model's terms accepted on the site); it is used for this download only and not kept (an item added to a download list keeps it, to run later).
+
+  **Source**: *Regular source* (models, the default) and/or *Bucket (mirror)* - Hugging Face's
+  [storage buckets](https://huggingface.co/docs/hub/storage-buckets), often mirrors of models. Buckets cannot be
+  searched by name: type an **owner** (their buckets are listed) or paste a bucket's **address**
+  (`https://huggingface.co/buckets/owner/name`, `hf://buckets/owner/name` or just `owner/name`); an address with
+  `/tree/<folder>` lists only that folder. With both ticked, the buckets come first, then the models. The bucket's
+  files are listed and downloaded the same way (with their paths below the folder, into a folder named after the
+  bucket if you like). A private bucket needs the access token. Hugging Face gives no checksum for bucket files, so
+  they are checked by their size only. One source at least stays ticked.
 * **Ollama**: filters for the kind (tools, vision, thinking, embedding) and newest first; the list shows the
   sizes, pulls and kinds. Choose a **tag** (its size is shown). The model is saved the way Ollama keeps its
   models - `blobs/sha256-...` and `manifests/registry.ollama.ai/library/<model>/<tag>` in the folder - so point

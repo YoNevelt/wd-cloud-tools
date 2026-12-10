@@ -5,7 +5,7 @@
 ini_set('display_errors', '0');
 require __DIR__ . '/lib.php';
 // PHP may still have older copies of these files in its cache right after an update: then drop them
-if (!defined('FB_BUILD') || FB_BUILD !== 26) {
+if (!defined('FB_BUILD') || FB_BUILD !== 27) {
     if (function_exists('opcache_invalidate')) foreach (glob(__DIR__ . '/*.php') ?: array() as $f) @opcache_invalidate($f, true);
     header('Cache-Control: no-store');
     echo '<div style="font:14px Arial;padding:20px">The File Browser was just updated. Please reload the page.</div>';
@@ -1831,11 +1831,15 @@ var FBX = (function () {
                 '<span>Speed limit</span><div><input type="text" id="fbx-w-rate" value="' + esc(f.rate) + '" placeholder="like 500k or 2m" style="width:11em"' + (w.gnu ? '' : ' disabled') + '> <span class="fbx-hint">(--limit-rate)' + (w.gnu ? '' : ' not in ' + esc(w.name)) + '</span></div>' +
                 '</div>' +
                 '<div class="fbx-hint">A login is sent as part of the address.</div></div>';
-        var a = S.lastAi || { svc: 'hf', q: '', filter: 'gguf', sort: 'downloads', cap: '', osort: '', sub: true };
+        var a = S.lastAi || { svc: 'hf', q: '', filter: 'gguf', sort: 'downloads', cap: '', osort: '', sub: true, reg: true, bkt: false };
+        if (a.reg === undefined) { a.reg = true; a.bkt = false; }
         var pAi = '<div data-fp="ai" class="fbx-fpage fbx-off">' +
                 '<div class="fbx-field"><span>From</span><div class="fbx-radios" id="ai-svc">' +
                     '<label><input type="radio" name="ai-svc" value="hf"' + (a.svc === 'hf' ? ' checked' : '') + '> Hugging Face</label>' +
                     '<label><input type="radio" name="ai-svc" value="ollama"' + (a.svc === 'ollama' ? ' checked' : '') + '> Ollama</label></div>' +
+                '<span data-for="hf">Source</span><div data-for="hf" class="fbx-radios">' +
+                    '<label title="Models (repositories) - searched by name"><input type="checkbox" id="ai-src-reg"' + (a.reg ? ' checked' : '') + '> Regular source</label>' +
+                    '<label title="Storage buckets (huggingface.co/buckets/...) - by owner or address; often mirrors of models"><input type="checkbox" id="ai-src-bkt"' + (a.bkt ? ' checked' : '') + '> Bucket (mirror)</label></div>' +
                 '<span>Search</span><div class="fbx-row2"><input type="text" id="ai-q" value="' + esc(a.q) + '" placeholder="a model\'s name, like qwen or llama (empty: the most popular)" spellcheck="false" style="flex:1">' +
                     '<span class="fbx-dd" data-for="hf"><button type="button" id="ai-filter" class="fbx-ddb" aria-haspopup="listbox" aria-expanded="false" title="The models\' file format"></button>' +
                         '<div class="fbx-ddl" id="ai-fmtlist" role="listbox" hidden>' + FMTS.map(function (f) { return '<div role="option" data-fv="' + f[0] + '">' + esc(f[1]) + '</div>'; }).join('') + '</div></span>' +
@@ -1849,7 +1853,7 @@ var FBX = (function () {
                 '</div>' +
                 '<div data-for="hf" class="fbx-aifiles"><div class="fbx-row2" style="justify-content:space-between"><b>Files</b><span class="fbx-hint" id="ai-sel"></span></div>' +
                     '<div class="fbx-flist fbx-alist" id="ai-files" tabindex="0" role="grid"></div>' +
-                    '<label><input type="checkbox" id="ai-sub"' + (a.sub ? ' checked' : '') + '> Into a folder named after the model</label></div>' +
+                    '<label><input type="checkbox" id="ai-sub"' + (a.sub ? ' checked' : '') + '> Into a folder named after the model (or bucket)</label></div>' +
                 '<div data-for="ollama" class="fbx-hint">Saved the way Ollama keeps its models: <b>blobs</b> and <b>manifests</b> in the folder below. ' +
                     'Point Ollama there (OLLAMA_MODELS) to use them; models already there share their parts.</div>' +
                 '</div>';
@@ -1961,6 +1965,26 @@ var FBX = (function () {
             m.querySelectorAll('[data-for]').forEach(function (x) { x.hidden = x.getAttribute('data-for') !== s; });
         }
         m.querySelectorAll('input[name=ai-svc]').forEach(function (r) { r.addEventListener('change', function () { svcState(); ai.models = []; ai.files = []; drawFiles(); search(); }); });
+        // where to look on Hugging Face: models, buckets, or both (one at least)
+        function srcState() {
+            var reg = q('ai-src-reg').checked, bkt = q('ai-src-bkt').checked, s = svc();
+            q('ai-q').placeholder = s !== 'hf' ? 'a model\'s name, like qwen or llama (empty: the most popular)'
+                : !bkt ? 'a model\'s name, like qwen or llama (empty: the most popular)'
+                : !reg ? 'an owner (their buckets are listed) or a bucket\'s address: huggingface.co/buckets/owner/name'
+                : 'a model\'s name, an owner, or a bucket\'s address (huggingface.co/buckets/...)';
+            m.querySelector('.fbx-dd[data-for=hf]').style.display = s === 'hf' && !reg ? 'none' : '';
+            q('ai-sort').style.display = s === 'hf' && !reg ? 'none' : '';
+        }
+        ['ai-src-reg', 'ai-src-bkt'].forEach(function (id) {
+            q(id).addEventListener('change', function () {
+                // the only one ticked stays ticked
+                if (!q('ai-src-reg').checked && !q('ai-src-bkt').checked) { q(id).checked = true; return; }
+                srcState();
+                if (svc() === 'hf') { ai.models = []; ai.files = []; drawFiles(); search(); }
+            });
+        });
+        m.querySelectorAll('input[name=ai-svc]').forEach(function (r) { r.addEventListener('change', srcState); });
+        srcState();
         q('ai-model').addEventListener('change', modelPicked);
         q('ai-tag').addEventListener('change', tagPicked);
         q('ai-token').addEventListener('change', function () { if (svc() === 'hf' && q('ai-model').value) modelPicked(); });
@@ -1969,36 +1993,51 @@ var FBX = (function () {
         function count(n) { return n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n); }
         function search() {
             ai.searched = true;
-            var s = svc(), sel = q('ai-model');
+            var s = svc(), sel = q('ai-model'), my = ai.seq = (ai.seq || 0) + 1;
             err.textContent = 'Searching...';
             sel.innerHTML = '<option value="">searching...</option>';
-            var req = s === 'hf' ? { what: 'hf_search', q: q('ai-q').value.trim(), filter: q('ai-filter').value, sort: q('ai-sort').value, token: q('ai-token').value.trim() }
+            var req = s === 'hf' ? { what: 'hf_search', q: q('ai-q').value.trim(), filter: q('ai-filter').value, sort: q('ai-sort').value, token: q('ai-token').value.trim(),
+                models: q('ai-src-reg').checked ? 1 : 0, buckets: q('ai-src-bkt').checked ? 1 : 0 }
                 : { what: 'ollama_search', q: q('ai-q').value.trim(), cap: q('ai-cap').value, sort: q('ai-osort').value };
             api('ai_query', req).then(function (r) {
-                if (svc() !== s) return;
+                if (svc() !== s || my !== ai.seq) return;   // a newer search was started
                 if (!r.ok) { err.textContent = r.error; sel.innerHTML = '<option value="">(nothing)</option>'; return; }
-                err.textContent = r.models.length ? '' : 'No model matches the search.';
+                err.textContent = r.note || (r.models.length ? '' : 'No model matches the search.');
                 ai.models = r.models;
-                sel.innerHTML = r.models.length ? '<option value="">(' + r.models.length + ' models - choose one)</option>' + r.models.map(function (x) {
+                var nb = r.models.filter(function (x) { return x.kind === 'bucket'; }).length, nm = r.models.length - nb;
+                sel.innerHTML = r.models.length ? '<option value="">(' + [nm ? nm + ' model' + (nm > 1 ? 's' : '') : '', nb ? nb + ' bucket' + (nb > 1 ? 's' : '') : ''].filter(Boolean).join(', ') + ' - choose one)</option>' + r.models.map(function (x) {
+                    if (x.kind === 'bucket') {
+                        // a bucket: "bucket:owner/name[/folder]"
+                        var v = 'bucket:' + x.id + (x.prefix ? '/' + x.prefix : '');
+                        return '<option value="' + esc(v) + '">' + esc('[bucket] ' + x.id + (x.prefix ? ' › ' + x.prefix : '') + '  —  ' + fmtSize(x.size, false) + ' · ' + x.files + ' file' + (x.files === 1 ? '' : 's') + (x.private ? ' · private' : '')) + '</option>';
+                    }
                     var info = s === 'hf' ? count(x.downloads) + ' downloads' + (x.task ? ' · ' + x.task : '') :
                         [x.sizes.join(', '), x.pulls ? x.pulls + ' pulls' : '', x.caps.join(', ')].filter(Boolean).join(' · ');
                     return '<option value="' + esc(x.id) + '" title="' + esc(x.desc || '') + '">' + esc(x.id + (info ? '  —  ' + info : '')) + '</option>';
                 }).join('') : '<option value="">(nothing)</option>';
+                if (r.models.length === 1 && nb === 1) { sel.selectedIndex = 1; modelPicked(); }
                 ai.files = []; drawFiles();
                 q('ai-tag').innerHTML = ''; q('ai-msize').textContent = '';
             });
         }
+        // the chosen entry: a model's id, or a bucket's (with the folder its address named)
+        function picked() {
+            var v = q('ai-model').value, b = /^bucket:([^/]+\/[^/]+)(?:\/(.*))?$/.exec(v);
+            return b ? { bucket: true, id: b[1], prefix: b[2] || '' } : { bucket: false, id: v, prefix: '' };
+        }
         function modelPicked() {
-            var id = q('ai-model').value, s = svc();
+            var id = q('ai-model').value, s = svc(), pk = picked();
             ai.files = []; drawFiles();
             q('ai-tag').innerHTML = ''; q('ai-msize').textContent = '';
             if (!id) return;
             err.textContent = 'Asking ' + (s === 'hf' ? 'Hugging Face' : 'Ollama') + '...';
             if (s === 'hf') {
-                api('ai_query', { what: 'hf_files', id: id, token: q('ai-token').value.trim() }).then(function (r) {
+                api('ai_query', pk.bucket ? { what: 'hf_bucket_files', id: pk.id, prefix: pk.prefix, token: q('ai-token').value.trim() }
+                    : { what: 'hf_files', id: id, token: q('ai-token').value.trim() }).then(function (r) {
                     if (q('ai-model').value !== id) return;
                     if (!r.ok) { err.textContent = r.error; return; }
-                    err.textContent = r.gated ? 'A gated model: accept its terms on huggingface.co and give an access token.' : '';
+                    err.textContent = r.gated ? 'A gated model: accept its terms on huggingface.co and give an access token.'
+                        : r.more ? 'A very large bucket: its first 20,000 files are shown. Name a folder of it (its address with /tree/<folder>) to see the rest.' : '';
                     ai.rev = r.sha;
                     var gguf = r.files.filter(function (x) { return /\.gguf$/i.test(x.path); }).length;
                     // a GGUF repository holds one model in many sizes: none ticked, so one can be chosen
@@ -2076,8 +2115,11 @@ var FBX = (function () {
         function buildAi() {
             var s = svc(), id = q('ai-model').value;
             if (!id) { err.textContent = 'Choose a model.'; return null; }
-            S.lastAi = { svc: s, q: q('ai-q').value.trim(), filter: q('ai-filter').value, sort: q('ai-sort').value, cap: q('ai-cap').value, osort: q('ai-osort').value, sub: q('ai-sub').checked };
-            var req = { service: s, id: id, loc: loc, path: path, owner: ownerValue(m) };
+            S.lastAi = { svc: s, q: q('ai-q').value.trim(), filter: q('ai-filter').value, sort: q('ai-sort').value, cap: q('ai-cap').value, osort: q('ai-osort').value, sub: q('ai-sub').checked,
+                reg: q('ai-src-reg').checked, bkt: q('ai-src-bkt').checked };
+            var pk = s === 'hf' ? picked() : { bucket: false, id: id, prefix: '' };
+            var req = { service: s, id: pk.id, loc: loc, path: path, owner: ownerValue(m) };
+            if (pk.bucket) { req.bucket = 1; req.prefix = pk.prefix; }
             if (s === 'hf') {
                 var on = ai.files.filter(function (x) { return x.on; });
                 if (!on.length) { err.textContent = 'Tick the files to download.'; return null; }
@@ -2089,7 +2131,7 @@ var FBX = (function () {
                 req.tag = q('ai-tag').value || 'latest';
                 req.size = ai.osize || 0;
             }
-            return { kind: 'ai', req: req, label: s === 'hf' ? id : id + ':' + req.tag };
+            return { kind: 'ai', req: req, label: s === 'hf' ? (pk.bucket ? 'bucket ' : '') + pk.id : id + ':' + req.tag };
         }
         function startAi() {
             var b = buildAi();

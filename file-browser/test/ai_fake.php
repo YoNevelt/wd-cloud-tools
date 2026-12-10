@@ -42,6 +42,49 @@ if (strpos($p, '/hf/') === 0) {
         $sib[] = array('rfilename' => '../evil', 'size' => 1);
         fake_json(array('id' => $m[1], 'sha' => $sha, 'gated' => $m[1] === 'acme/gated' ? 'manual' : false, 'siblings' => $sib));
     }
+    // buckets: acme/mirror (public, its tree in two pages), acme/secret (private: hf_testtoken123)
+    $bkAuth = (isset($_SERVER['HTTP_AUTHORIZATION']) ? $_SERVER['HTTP_AUTHORIZATION'] : '') === 'Bearer hf_testtoken123';
+    $bkFiles = array('models/README.md' => 7, 'models/sub/tiny-Q4.gguf' => 300000, 'notes.txt' => 2000);
+    $bkInfo = function ($id) use ($bkFiles) { return array('id' => $id, 'private' => $id === 'acme/secret', 'size' => array_sum($bkFiles), 'totalFiles' => count($bkFiles), 'repoType' => 'bucket'); };
+    if (preg_match('#^/api/buckets/acme/(mirror|secret)$#', $r, $m)) {
+        if ($m[1] === 'secret' && !$bkAuth) { http_response_code(401); exit; }
+        fake_json($bkInfo('acme/' . $m[1]));
+    }
+    if ($r === '/api/buckets/acme') {
+        $l = array($bkInfo('acme/mirror'));
+        if ($bkAuth) $l[] = $bkInfo('acme/secret');
+        if (!empty($q['search'])) $l = array_values(array_filter($l, function ($b) use ($q) { return strpos($b['id'], $q['search']) !== false; }));
+        fake_json($l);
+    }
+    if (preg_match('#^/api/buckets/acme/(mirror|secret)/tree(?:/(.+))?$#', $r, $m)) {
+        if ($m[1] === 'secret' && !$bkAuth) { http_response_code(401); exit; }
+        $pre = isset($m[2]) ? $m[2] . '/' : '';
+        $all = array();
+        foreach ($bkFiles as $f => $n) if ($pre === '' || strpos($f, $pre) === 0) $all[] = array('type' => 'file', 'path' => $f, 'size' => $n, 'xetHash' => md5($f));
+        if ($pre === '') {
+            $all[] = array('type' => 'file', 'path' => 'models/link', 'size' => 5, 'mode' => 0120777);      // a link: left out
+            $all[] = array('type' => 'file', 'path' => '../evil', 'size' => 1);
+        }
+        $page = isset($q['cursor']) ? 1 : 0;
+        $chunks = array_chunk($all, 2);
+        if ($page === 0 && count($chunks) > 1) {
+            $next = 'http://' . $_SERVER['HTTP_HOST'] . '/hf/api/buckets/acme/' . $m[1] . '/tree' . (isset($m[2]) ? '/' . rawurlencode($m[2]) : '') . '?limit=2&recursive=true&cursor=Mg%3D%3D';
+            header('Link: <' . $next . '>; rel="next"');
+        }
+        fake_json($page === 0 ? $chunks[0] : array_merge(array(), ...array_slice($chunks, 1)));
+    }
+    if (preg_match('#^/buckets/acme/(mirror|secret)/resolve/(.+)$#', $r, $m)) {
+        if ($m[1] === 'secret' && !$bkAuth) { http_response_code(401); exit; }
+        if (!isset($bkFiles[$m[2]])) fake_404();
+        header('Location: http://' . $_SERVER['HTTP_HOST'] . '/hf/cdn/' . rawurlencode($m[2]), true, 302);     // to the CDN, as Hugging Face does
+        exit;
+    }
+    if (preg_match('#^/cdn/(.+)$#', $r, $m) && isset($bkFiles[$m[1]])) {
+        $t = fake_bytes('bucket:' . $m[1], $bkFiles[$m[1]]);
+        header('Content-Length: ' . strlen($t));
+        echo $t;
+        exit;
+    }
     if (preg_match('#^/(acme/[a-z-]+)/resolve/([0-9a-z]+)/(.+)$#', $r, $m)) {
         if ($m[1] === 'acme/gated' && (isset($_SERVER['HTTP_AUTHORIZATION']) ? $_SERVER['HTTP_AUTHORIZATION'] : '') !== 'Bearer hf_testtoken123') { http_response_code(401); exit; }
         if ($m[2] !== $sha && $m[2] !== 'main') fake_404();

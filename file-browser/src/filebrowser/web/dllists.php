@@ -324,7 +324,7 @@ function fb_dl_check_item($user, $x, &$error)
         $keys = array('loc', 'path', 'url', 'name', 'policy', 'cont', 'nocert', 'agent', 'login', 'password', 'header', 'timeout', 'tries', 'rate', 'owner');
         $r = fb_wget_start($user, $req, $error, array('dry' => true));
     } elseif ($x['kind'] === 'ai') {
-        $keys = array('service', 'id', 'loc', 'path', 'owner', 'token', 'sub', 'rev', 'tag', 'size');
+        $keys = array('service', 'id', 'loc', 'path', 'owner', 'token', 'sub', 'rev', 'tag', 'size', 'bucket', 'prefix');
         $r = fb_ai_start($user, $req, $error, array('dry' => true));
     } else { $error = 'Bad item.'; return null; }
     if ($r === null) return null;
