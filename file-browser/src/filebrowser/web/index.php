@@ -5,7 +5,7 @@
 ini_set('display_errors', '0');
 require __DIR__ . '/lib.php';
 // PHP may still have older copies of these files in its cache right after an update: then drop them
-if (!defined('FB_BUILD') || FB_BUILD !== 28) {
+if (!defined('FB_BUILD') || FB_BUILD !== 29) {
     if (function_exists('opcache_invalidate')) foreach (glob(__DIR__ . '/*.php') ?: array() as $f) @opcache_invalidate($f, true);
     header('Cache-Control: no-store');
     echo '<div style="font:14px Arial;padding:20px">The File Browser was just updated. Please reload the page.</div>';
@@ -403,12 +403,14 @@ if (!$fragment) {
 #fbx-modal .fbx-frow .fbx-r, #fbx-modal .fbx-prow .fbx-r { text-align: right; justify-self: end; }
 #fbx-modal .fbx-frow.fbx-tick { background: #e3f1fb; }
 #fbx-modal .fbx-frow.fbx-cur, #fbx-modal .fbx-prow.fbx-cur, #fbx-modal .fbx-irow.fbx-cur { box-shadow: inset 0 1px 0 #0067a6, inset 0 -1px 0 #0067a6; }
-#fbx-modal .fbx-difiles { height: 220px; }
-#fbx-modal .fbx-dpfiles { height: 320px; margin-top: 8px; }
+#fbx-modal #di-body { display: flex; flex-direction: column; gap: 14px; flex: 1 0 auto; min-height: 0; }
+#fbx-modal #di-body > .fbx-field { margin: 0; }
+#fbx-modal .fbx-difiles { height: 220px; flex: 1 0 auto; }
+#fbx-modal .fbx-dpfiles { height: 320px; margin-top: 8px; flex: 1 0 auto; }
 #fbx-modal .fbx-fbar { display: flex; align-items: center; gap: 6px; }
 #fbx-modal .fbx-fbar .fbx-bar { flex: 1; width: auto; height: 8px; border-radius: 4px; }
 #fbx-modal .fbx-fbar > span:last-child { width: 34px; text-align: right; font-size: 12px; color: #5f6b73; }
-#fbx-modal .fbx-log { height: 380px; overflow: auto; margin: 0 0 6px; padding: 8px 10px; background: #f7f9fa; border: 1px solid #dde3e7; border-radius: 3px; font: 12px/1.45 Consolas, Menlo, monospace; white-space: pre-wrap; word-break: break-word; outline: none; }
+#fbx-modal .fbx-log { flex: 1 0 auto; height: 380px; overflow: auto; margin: 0 0 6px; padding: 8px 10px; background: #f7f9fa; border: 1px solid #dde3e7; border-radius: 3px; font: 12px/1.45 Consolas, Menlo, monospace; white-space: pre-wrap; word-break: break-word; outline: none; }
 #fbx-modal .fbx-ronote { background: #fff6e0; border: 1px solid #f0d58c; border-radius: 3px; padding: 6px 10px; margin-bottom: 8px; }
 #fbx-modal .fbx-dphead { min-height: 44px; }
 #fbx-modal .fbx-flist:focus { border-color: #7fb3d5; }
@@ -657,9 +659,13 @@ var FBX = (function () {
         touch();
         if (S.me && S.me.how === 'dashboard' && Date.now() - KEEP.ask > 60000) api('keepalive');
     }
+    // after the NAS's web server turned the page away, what the page asks by itself waits until this time
+    var CALM = { until: 0 };
     function api(action, data) {
         data = data || {};
         data.action = action;
+        var bg = action === 'dl_counts' || action === 'jobs' || !!data.passive;
+        if (bg && Date.now() < CALM.until) return Promise.resolve({ ok: false, busy: true, error: 'The NAS is busy; the page asks again in a moment.' });
         if (S.as) data.as = S.as;
         if (!(action === 'dl_counts' || data.passive)) {           // what the page asks by itself is not activity
             touch();
@@ -670,13 +676,19 @@ var FBX = (function () {
                 // the NAS's web server turns requests away when too many come at once (429): wait, then ask again
                 if (r.status === 429) {
                     var n = (data.tries429 || 0);
-                    if (n < 4) {
+                    CALM.until = Math.max(CALM.until, Date.now() + 10000);
+                    if (n < 4 && !bg) {
                         var wait = (parseInt(r.headers.get('Retry-After'), 10) || 0) * 1000 || [1500, 3000, 6000, 10000][n];
                         return new Promise(function (res) { setTimeout(res, wait); }).then(function () { data.tries429 = n + 1; return api(action, data); });
                     }
                     return { ok: false, busy: true, error: 'The NAS is busy: its web server turned the page\'s requests away (too many at once). Try again in a moment.' };
                 }
                 return r.text().then(function (t) {
+                    // an empty 403 is not the app's (its refusals say why): the NAS's web server blocks the page for a while
+                    if (r.status === 403 && !/^\s*\{/.test(t)) {
+                        CALM.until = Math.max(CALM.until, Date.now() + 60000);
+                        return { ok: false, busy: true, error: 'The NAS\'s web server is refusing the page for a while (it got too many requests from it). Wait a minute, then try again.' };
+                    }
                     try { return JSON.parse(t); } catch (e) { return { ok: false, error: 'The page could not use the answer: ' + serverText(r.status, t) + '.' }; }
                 });
             }, function () { return { ok: false, error: 'The NAS did not answer.' }; })
@@ -2268,10 +2280,13 @@ var FBX = (function () {
         return c;
     }
     // asked every 30 seconds (10 while a list runs), without keeping the sign-in or the dashboard's login alive
+    var dlBadgeSeq = 0;
     function dlBadgePoll() {
         clearTimeout(dlBadgeT);
+        var my = ++dlBadgeSeq;
         if (!S.me || !S.me.wget || document.hidden) { dlBadgeT = setTimeout(dlBadgePoll, 30000); return; }
         api('dl_counts').then(function (r) {
+            if (my !== dlBadgeSeq) return;
             if (r.ok) dlBadge(r.counts);
             dlBadgeT = setTimeout(dlBadgePoll, r.ok && (r.counts.run || r.counts.pause) ? 10000 : 30000);
         });
@@ -2332,8 +2347,9 @@ var FBX = (function () {
         function byId(id) { for (var i = 0; i < st.lists.length; i++) if (st.lists[i].id === id) return st.lists[i]; return null; }
         function load() {
             clearTimeout(st.t);
+            var my = st.seq = (st.seq || 0) + 1;
             api('dl_lists', { passive: 1 }).then(function (r) {
-                if (st.closed) return;
+                if (st.closed || my !== st.seq) return;
                 if (!r.ok) q('dl-err').textContent = r.error;
                 else {
                     st.lists = r.lists;
@@ -2346,7 +2362,8 @@ var FBX = (function () {
                     st.first = false;
                 }
                 var busy = st.lists.some(function (l) { return ['run', 'pausing', 'stopping'].indexOf(l.state) >= 0 || l.moving; });
-                st.t = setTimeout(load, busy ? 3000 : 6000);
+                st.t = setTimeout(load, !r.ok ? 20000 : busy ? 3000 : 6000);
+                if (r.ok && q('dl-err').textContent && /busy|refusing/.test(q('dl-err').textContent)) q('dl-err').textContent = '';
             });
         }
         function view() {
@@ -2577,14 +2594,14 @@ var FBX = (function () {
         var start = sc.start || localDT(Math.ceil(Date.now() / 3600000) * 3600);          // the next full hour
         var box = function (attr, i, on, label) { return '<label><input type="checkbox" ' + attr + '="' + i + '"' + (on ? ' checked' : '') + '> ' + label + '</label>'; };
         var notes = [];
-        if (busy) notes.push('Target folders can be changed once the list is stopped.');
+        if (busy) notes.push('An item that is downloading keeps its target folder until it is paused, stopped or finished.');
         if (fromUrl) notes.push('Add items in the Download manager that is open (Add to list).');
         notes.push('The items download one after the other, in this order: Ctrl+↑ and Ctrl+↓ move one; sorting by a column changes the order.');
         var pItems = '<div data-fp="items" class="fbx-fpage">' +
             '<label class="fbx-field"><span>Name</span><input type="text" id="de-name" maxlength="100" value="' + esc(L.name) + '"></label>' +
             '<div class="fbx-dtool">' + (fromUrl ? '' : '<button type="button" class="fbx-btn" id="de-add">Add item...</button>') +
                 '<button type="button" class="fbx-btn" id="de-up">Move up</button><button type="button" class="fbx-btn" id="de-down">Move down</button>' +
-                '<button type="button" class="fbx-btn" id="de-fold"' + (busy ? ' disabled title="Stop the list first"' : '') + '>Target folder...</button>' +
+                '<button type="button" class="fbx-btn" id="de-fold">Target folder...</button>' +
                 '<button type="button" class="fbx-btn" id="de-rem">Remove</button></div>' +
             '<div class="fbx-flist fbx-ditems" id="de-items" tabindex="0" role="grid"></div>' +
             '<div class="fbx-hint" id="de-note">' + esc(notes.join(' ')) + '</div></div>';
@@ -2676,7 +2693,8 @@ var FBX = (function () {
         }
         function targetFolder() {
             var p = picked();
-            if (!p.length || busy) return;
+            if (!p.length) return;
+            if (p.some(function (x) { return x.state === 'run'; })) { err.textContent = 'An item that is downloading keeps its target folder: pause or stop the list, or untick it.'; return; }
             folderPicker(p[0].loc, p[0].path, S.loc ? { loc: S.loc.id, path: S.path } : null).then(function (to) {
                 if (!to) return;
                 var ex = p.filter(function (x) { return !x.isNew && (x.loc !== to.loc || x.path !== to.path); });
@@ -2846,14 +2864,13 @@ var FBX = (function () {
             var it = st.info, dis = st.ro ? ' disabled' : '';
             m.querySelector('.fbx-dh h2').textContent = (st.ro ? 'Item (read only): ' : 'Edit item: ') + it.label;
             m.querySelector('[data-b="3"]').hidden = st.ro;
-            var busyList = ['run', 'pause'].indexOf(it.listState) >= 0;
             var tgt = st.to ? placeLabel(st.to.loc, st.to.path) + ' (new' + (st.move ? ', the files are moved' : '') + ')' : placeLabel(it.loc, it.path);
             var f = function (label, html) { return '<label class="fbx-field"><span>' + label + '</span>' + html + '</label>'; };
             var h = (st.ro ? '<div class="fbx-note fbx-ronote">It is downloading: you can change it once the list is paused or stopped (or this item is finished).</div>' : '') +
                 '<div class="fbx-field"><span>State</span><div>' + dlItemState(it, it.listState) + (it.err ? ' <span class="fbx-hint">' + esc(it.err) + '</span>' : '') +
                     ' <span class="fbx-hint">' + (it.state === 'ok' ? fmtSize(it.size, false) : it.done > 0 ? fmtSize(it.done, false) + (it.size > 0 ? ' of ' + fmtSize(it.size, false) : '') + ' downloaded' : '') + '</span></div></div>' +
                 '<div class="fbx-field"><span>Target folder</span><div style="display:flex;gap:8px;align-items:center;min-width:0"><span id="di-tgt" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(tgt) + '</span>' +
-                    '<button type="button" class="fbx-btn" id="di-fold"' + (st.ro || busyList ? ' disabled title="' + (st.ro ? 'It is downloading' : 'Stop the list first') + '"' : '') + '>Change...</button></div></div>';
+                    '<button type="button" class="fbx-btn" id="di-fold"' + (st.ro ? ' disabled title="It is downloading"' : '') + '>Change...</button></div></div>';
             if (it.kind === 'url') {
                 var pol = function (v, l) { return '<option value="' + v + '"' + ((it.policy || 'rename') === v ? ' selected' : '') + '>' + l + '</option>'; };
                 h += f('Web address', '<input type="text" id="di-url" value="' + esc(it.url) + '"' + dis + '>') +
@@ -3004,9 +3021,10 @@ var FBX = (function () {
         var m = d.el, q = function (id) { return m.querySelector('#' + id); };
         function load() {
             clearTimeout(st.t);
+            var my = st.seq = (st.seq || 0) + 1;
             api('dl_item', { id: listId, item: itemId, passive: 1 }).then(function (r) {
-                if (st.closed) return;
-                if (!r.ok) { q('dp-err').textContent = r.error; return; }
+                if (st.closed || my !== st.seq) return;
+                if (!r.ok) { q('dp-err').textContent = r.error; if (r.busy) st.t = setTimeout(load, 20000); return; }
                 q('dp-err').textContent = '';
                 st.r = r;
                 draw();
@@ -3064,9 +3082,10 @@ var FBX = (function () {
         }
         function load() {
             clearTimeout(st.t);
+            var my = st.seq = (st.seq || 0) + 1;
             api('dl_log', { id: listId, passive: 1 }).then(function (r) {
-                if (st.closed) return;
-                if (!r.ok) { q('lg-err').textContent = r.error; return; }
+                if (st.closed || my !== st.seq) return;
+                if (!r.ok) { q('lg-err').textContent = r.error; if (r.busy) st.t = setTimeout(load, 20000); return; }
                 q('lg-err').textContent = '';
                 show(r);
                 if (['run'].indexOf(r.state) >= 0) st.t = setTimeout(load, 4000);
@@ -3096,7 +3115,8 @@ var FBX = (function () {
         var bar = d.el.querySelector('#fbx-wp-bar'), txt = d.el.querySelector('#fbx-wp-txt');
         var tick = function () {
             api('jobs').then(function (r) {
-                if (closed || !r.ok) return;
+                if (closed) return;
+                if (!r.ok) { if (r.busy) t = setTimeout(tick, 15000); return; }
                 var j = r.jobs.filter(function (x) { return x.id === id; })[0];
                 if (!j) { t = setTimeout(tick, 1000); return; }
                 var pct = j.bytes ? Math.min(100, Math.floor(j.bytesDone * 100 / j.bytes)) : 0;
@@ -3799,10 +3819,13 @@ var FBX = (function () {
 
     // --- background jobs: status bar ------------------------------------------------------------------------
     var pollT = 0;
+    var pollSeq = 0;
     function pollJobs(soon) {
         clearTimeout(pollT);
+        var my = ++pollSeq;                             // one loop: an answer to an older call ends there
         api('jobs').then(function (r) {
-            if (!r.ok) return;
+            if (my !== pollSeq) return;
+            if (!r.ok) { if (r.busy) pollT = setTimeout(pollJobs, 20000); return; }
             var was = S.jobs.filter(function (j) { return j.state === 'running' || j.state === 'queued'; }).map(function (j) { return j.id; });
             S.jobs = r.jobs;
             var running = S.jobs.filter(function (j) { return j.state === 'running' || j.state === 'queued'; });

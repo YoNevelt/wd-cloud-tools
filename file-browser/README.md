@@ -34,7 +34,7 @@ what every account may read there, such as the settings in `/etc` - choose it on
 
 ## Install
 
-1. Download `MyCloudEX2Ultra_filebrowser_1.28.bin` (the newest version) from the [Releases](../../releases) page (or `dist/`).
+1. Download `MyCloudEX2Ultra_filebrowser_1.29.bin` (the newest version) from the [Releases](../../releases) page (or `dist/`).
 2. In the NAS dashboard: **Apps → Install an app manually** → choose the `.bin` file.
 3. Click **Configure**.
 
@@ -418,7 +418,8 @@ The **editor** has three pages:
   click on a heading sorts them, which changes the order); **Remove**; **Target folder...** for the ticked items
   (or the highlighted one); **Add item...** opens the Download manager for this list - not when the
   lists were opened from that window, so the windows never open each other in a circle (add items there instead).
-  Target folders can only be changed while the list is not running or paused (stop it first). Before anything
+  A target folder can be changed for every item except the one that is downloading (pause or stop the list, or
+  wait until that item is finished). Before anything
   changes, the new folder is checked: may you write there, is there enough free space for what is left to
   download (and for what is moved there from another volume), which names are already there. If something was
   already downloaded, you can **move it** to the new folder (instant on the same volume; copied, then removed,
@@ -448,9 +449,13 @@ over 2 GB never finished: it was seen as "the wrong size arrived", and its progr
 downloads (also from a position, as video players ask), tar archives, the hex view, folder sizes and the search
 work with big files. The tests run this on a 32-bit ARM PHP.
 
-**Busy NAS.** When the NAS's web server turns the page's requests away (HTTP 429, too many at once), the page waits
-a moment and asks again (up to four times) instead of showing an error, and the windows ask for updates less often
-(the jobs line every 2 s, a running list every 3 s, the Current progress window every 2.5 s).
+**Busy NAS.** The NAS's web server turns a browser away when it sends too many requests (HTTP 429), and then
+blocks it for a while (an empty HTTP 403). Before 1.29 the page could cause this itself: each refresh of the jobs
+line (and of the badge or the lists window) made while the previous one was still on its way started one more
+update loop, and with a long download running these added up. Now each of them runs once at a time. When a request
+of yours gets a 429, the page waits a moment and asks again (up to four times) instead of showing an error; what the
+page asks by itself waits 10 s after a 429 and a minute after an empty 403, and the windows ask for updates less
+often (the jobs line every 2 s, a running list every 3 s, the Current progress window every 2.5 s).
 
 ## Security
 

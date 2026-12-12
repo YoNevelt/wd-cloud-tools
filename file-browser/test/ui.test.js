@@ -965,14 +965,15 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await p.route('**/api.php', route => {
     let a = '';
     try { a = JSON.parse(route.request().postData() || '{}').action; } catch (e) { }
-    if (a === 'dl_log' && turned < 1) { turned++; return route.fulfill({ status: 429, body: '' }); }
+    if (a === 'dl_item' && turned < 1) { turned++; return route.fulfill({ status: 429, body: '' }); }
     return route.continue();
   });
-  await p.click('#dl-log');
-  await p.waitForFunction(() => /=== Finished/.test((document.querySelector('#lg-text') || {}).textContent || ''), null, { timeout: 12000 });
-  assert(turned === 1 && (await p.textContent('#lg-err')) === '', 'a 429 from the NAS: asked again after a moment, no error shown');
+  await p.locator('#dl-items [data-iid]').nth(1).locator('span').nth(1).dblclick();
+  await p.waitForSelector('#di-name', { timeout: 12000 });
+  assert(turned === 1 && (await p.textContent('#di-err')) === '', 'a 429 from the NAS: asked again after a moment, no error shown');
   await p.click('#fbx-modal .fbx-mlayer:last-child .fbx-df button:has-text("Close")');
   await p.unroute('**/api.php');
+  await sleep(10500);                                   // what the page asks by itself waits 10 s after a 429
   // a Hugging Face item: its files with their state; all the model's files can be listed and ticked
   const lid = await p.getAttribute('#dl-lists .fbx-drow.fbx-cur', 'data-lid');
   const added = await p.evaluate(async lid => {
@@ -990,6 +991,13 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await p.waitForSelector('#di-files .fbx-frow[data-fi]');
   const hfr = await p.$$eval("#di-files .fbx-frow[data-fi]", r => r.map(x => x.children[1].textContent + (x.querySelector("input").checked ? "+" : "-")));
   assert(hfr.join('|') === 'README.md+|sub/config.json+' && /Model/.test(await p.textContent('#di-body')) && /acme\/tiny-gguf/.test(await p.textContent('#di-body')), 'its window: the model, its ticked files: ' + hfr.join('|'));
+  const fh0 = await p.$eval('#di-files', e => e.getBoundingClientRect().height);
+  await p.$eval('#fbx-modal .fbx-mlayer:last-child .fbx-dlg', e => { e.style.height = (e.getBoundingClientRect().height + 200) + 'px'; });
+  await sleep(150);
+  const fh1 = await p.$eval('#di-files', e => e.getBoundingClientRect().height);
+  assert(fh1 > fh0 + 150, 'the window made taller: its file list grows with it (' + Math.round(fh0) + ' -> ' + Math.round(fh1) + ')');
+  const gaps = await p.$$eval('#di-body > *', els => els.slice(0, 4).map((e, i, a) => i ? Math.round(e.getBoundingClientRect().top - a[i - 1].getBoundingClientRect().bottom) : 0).slice(1));
+  assert(gaps.every(g => g >= 12), 'room between the fields at the top: ' + gaps.join(','));
   await p.click('#di-all');
   await p.waitForFunction(() => document.querySelectorAll('#di-files .fbx-frow[data-fi]').length === 4, null, { timeout: 10000 });
   await p.click('#di-files [data-fsort=size]');
@@ -1008,6 +1016,24 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   assert(await p.isHidden('#fbx-dlbadge'), 'deleted: no lists, no badge');
   await key('Escape');
   assert(await p.isHidden('#fbx-modal.fbx-show'), 'closed');
+  // the jobs line asks once at a time: refreshing while it waits for an answer does not start more loops
+  let jobsAsked = 0;
+  await p.route('**/api.php', async route => {
+    let a = '';
+    try { a = JSON.parse(route.request().postData() || '{}').action; } catch (e) { }
+    if (a !== 'jobs') return route.continue();
+    jobsAsked++;
+    await new Promise(r => setTimeout(r, 700));
+    return route.fulfill({ json: { ok: true, jobs: [{ id: 'f0f0f0f0f0f0f0f0', user: 'x', op: 'wget', label: 'a long download', state: 'running', started: Math.floor(Date.now() / 1000), files: 1, filesDone: 0, bytes: 100, bytesDone: 10, speed: 1, current: 'x', errors: [], dest: '' }] } });
+  });
+  for (let i = 0; i < 5; i++) { await p.click('#fbx-refresh'); await sleep(120); }
+  await sleep(1500);
+  const jb = jobsAsked;
+  await sleep(6000);
+  const loops = jobsAsked - jb;
+  await p.unroute('**/api.php');
+  assert(loops >= 1 && loops <= 3, 'refreshed 5 times while the jobs line waited: still one loop (' + loops + ' requests in 6 s)');
+  await sleep(3000);
   await openLoc('FbtShare');
 
   // Ctrl+Right: the folder under the cursor in the right panel

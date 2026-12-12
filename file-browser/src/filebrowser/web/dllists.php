@@ -843,7 +843,6 @@ function fb_dl_save_page_locked($user, $in, &$error)
     if (isset($in['set'])) $l['set'] = fb_dl_clean_set($in['set']);
     if (isset($in['items']) && is_array($in['items'])) {
         if (count($in['items']) > FB_DL_MAX_ITEMS) { $error = 'A list holds at most ' . FB_DL_MAX_ITEMS . ' items.'; return null; }
-        $busy = fb_dl_busy($l);
         $old = array();
         foreach ($l['items'] as $it) $old[$it['id']] = $it;
         $items = array();
@@ -854,7 +853,8 @@ function fb_dl_save_page_locked($user, $in, &$error)
             elseif (isset($x['new'])) { $it = fb_dl_check_item($user, $x['new'], $error); if ($it === null) return null; }
             else continue;
             if (isset($x['loc'], $x['path']) && ((string)$x['loc'] !== (string)$it['req']['loc'] || (string)$x['path'] !== (string)$it['req']['path'])) {
-                if (isset($x['id']) && $busy) { $error = 'Stop the list first to change target folders.'; return null; }
+                // only an item that is downloading keeps its target folder (and none while files are being moved)
+                if (isset($x['id']) && ($it['state'] === 'run' || $l['moving'] !== '')) { $error = $l['moving'] !== '' ? 'The files of the list are still being moved.' : '"' . $it['label'] . '" is downloading: its target folder can be changed once it is paused, stopped or finished.'; return null; }
                 $e = '';
                 $loc = null;
                 $d = fb_resolve_writable($user, (string)$x['loc'], (string)$x['path'], $e, $loc);
@@ -1098,7 +1098,6 @@ function fb_dl_item_save_locked($user, $in, &$error)
     $newLoc = isset($spec['req']['loc']) ? (string)$spec['req']['loc'] : (string)$old['req']['loc'];
     $newPath = isset($spec['req']['path']) ? (string)$spec['req']['path'] : (string)$old['req']['path'];
     $moveTarget = $newLoc !== (string)$old['req']['loc'] || $newPath !== (string)$old['req']['path'];
-    if ($moveTarget && fb_dl_busy($l)) { $error = 'Stop the list first to change the target folder.'; return null; }
     $new = fb_dl_check_item($user, $spec, $error);
     if ($new === null) return null;
     $new['id'] = $old['id'];
