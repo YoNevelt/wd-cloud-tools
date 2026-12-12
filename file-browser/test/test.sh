@@ -179,7 +179,7 @@ $r = fb_list('yonevelt', 's:Public', '', $e);
 $a = array();
 foreach ($r['items'] as $i) $a[$i['n']] = $i;
 ok(isset($a['.wdmc']) && $a['escape-link']['b'] && $r['real'] === realpath("$V/Public"), 'administrator: everything, outside link marked, real path');
-ok($a['Docs']['d'] && !$a['readme.txt']['d'] && $a['readme.txt']['s'] === 6 && $a['readme.txt']['p'][0] === '-', 'kinds, sizes, rights');
+ok($a['Docs']['d'] && !$a['readme.txt']['d'] && $a['readme.txt']['s'] == 6 && $a['readme.txt']['p'][0] === '-', 'kinds, sizes, rights');
 $t = fb_tree('fbtest', 's:Public', '', $e);
 ok($t['dirs'] === array('Docs'), 'tree: folders only');
 
@@ -207,15 +207,15 @@ $u = fb_upload_start('fbtest', 's:Public', 'Docs', 'up.bin', 10, '', $e);
 ok($u && strlen($u['id']) === 32, 'started');
 $part = "$V/Public/Docs/.fb-upload-" . $u['id'] . '.part';
 $s1 = fopen('php://memory', 'r+'); fwrite($s1, 'abcdef'); rewind($s1);
-ok(fb_upload_chunk('fbtest', $u['id'], 0, $s1, $e) === array('have' => 6), 'piece 1');
+ok(fb_upload_chunk('fbtest', $u['id'], 0, $s1, $e) == array('have' => 6), 'piece 1');
 $s2 = fopen('php://memory', 'r+'); fwrite($s2, 'XYZ'); rewind($s2);
 $r = fb_upload_chunk('fbtest', $u['id'], 3, $s2, $e);
-ok($e === 'out of step' && $r['have'] === 6, 'wrong offset: tells where to go on');
+ok($e === 'out of step' && $r['have'] == 6, 'wrong offset: tells where to go on');
 $e = '';
 $s3 = fopen('php://memory', 'r+'); fwrite($s3, 'ghij'); rewind($s3);
 ok(fb_upload_chunk('fbtest2', $u['id'], 6, $s3, $e) === false, "someone else's upload refused");
 rewind($s3);
-ok(fb_upload_chunk('fbtest', $u['id'], 6, $s3, $e) === array('have' => 10), 'piece 2');
+ok(fb_upload_chunk('fbtest', $u['id'], 6, $s3, $e) == array('have' => 10), 'piece 2');
 ok(fb_upload_finish('fbtest', $u['id'], $e) && file_get_contents("$V/Public/Docs/up.bin") === 'abcdefghij' && !file_exists($part), 'finished: in place, no part file');
 if ($root) ok(fileowner("$V/Public/Docs/up.bin") === 1007, 'uploaded file belongs to the user');
 ok(fb_upload_start('fbtest', 's:Public', 'Docs', 'up.bin', 3, '', $e) === null && $e === 'exists', 'exists: asks');
@@ -316,7 +316,7 @@ ok(fb_rename('yonevelt', 'r:', 'srv', 'made', 'made2', $e), 'one level down: cha
 
 echo "properties and rights (Alt+Enter)\n";
 $i = fb_info('fbtest', 's:Public', 'Docs', 'notes.txt', $e);
-ok($i && $i['kind'] === 'file' && $i['size'] === 8 && $i['disk'] >= 0 && $i['real'] === '' && !$i['canChange'] && !isset($i['owners']), 'user: info, no changes, no real path');
+ok($i && $i['kind'] === 'file' && $i['size'] == 8 && $i['disk'] >= 0 && $i['real'] === '' && !$i['canChange'] && !isset($i['owners']), 'user: info, no changes, no real path');
 $i = fb_info('yonevelt', 's:Public', '', 'Docs', $e);
 ok($i['kind'] === 'folder' && $i['inside']['files'] >= 4 && $i['inside']['folders'] >= 1 && $i['inside']['size'] >= 3000000 && !$i['inside']['partial'] && $i['canChange'], 'administrator: folder contents counted: ' . json_encode($i['inside']));
 $i = fb_info('yonevelt', 's:Public', '', 'inside-link', $e);
@@ -674,6 +674,66 @@ ok(file_get_contents("$V/Public/dl/hello.txt") === "hello wget\n" && md5_file("$
 ok(!glob("$V/Public/dl/.fb-*") && !glob("$V/Public/dl/tiny-gguf/sub/.*fb-part"), '... no part files left');
 $jobs = fb_jobs('fbtest');
 ok(count(array_filter($jobs, function ($j) { return strpos($j['label'], 'ISO images: ') === 0; })) >= 2, 'its downloads show in the jobs line with the list\'s name');
+// the log: what each run and download did, without passwords
+$lg = fb_dl_log_get('fbtest', array('id' => $a['id']), $e);
+$tx = $lg ? $lg['text'] : '';
+ok(strpos($tx, '=== Started with Start now: 3 of 3 items to download.') !== false && strpos($tx, 'Item 3 of 3 "Hugging Face acme/tiny-gguf": starting, into Public/dl') !== false, 'the log: the run and each item: ' . substr($tx, 0, 200));
+ok(strpos($tx, 'Hugging Face acme/tiny-gguf: 2 files') !== false && preg_match('/\[1\/2\] tiny-gguf\/README\.md \(7 bytes\): started\./', $tx) && preg_match('/\[2\/2\] tiny-gguf\/sub\/config\.json: done, 2 KB in/', $tx), '... the files of a model, one by one');
+ok(preg_match('/=== Finished\. 3 of 3 items finished; this run: [\d.]+ (KB|bytes) in/', $tx) && strpos($tx, 'finished (') !== false, '... and the totals at the end');
+ok(strpos($tx, 'p@ss') === false && strpos($tx, 'joe:') === false, '... never a password');
+fb_dl_log($a['id'], 'see https://joe:secret@host.example/x?X-Amz-Signature=abc&t=1 Authorization: Bearer hf_abcdefghijk token=zzz');
+$tx = fb_dl_log_get('fbtest', array('id' => $a['id']), $e)['text'];
+ok(strpos($tx, 'secret') === false && strpos($tx, 'Signature') === false && strpos($tx, 'hf_abcdef') === false && strpos($tx, 'zzz') === false && strpos($tx, 'https://***@host.example/x?...') !== false, 'logins, query strings and tokens are hidden in the log');
+ok(fb_dl_log_get('fbtest2', array('id' => $a['id']), $e) === null, 'another user cannot read it');
+// an item's files and progress
+$l = $one($a['id']);
+ok(!empty($l['items'][2]['flist']) && $l['items'][2]['flist'][0]['st'] === 'ok' && $l['items'][2]['flist'][1]['n'] === 'tiny-gguf/sub/config.json', 'the model\'s files and their states are kept with the item');
+$ig = fb_dl_item_get('fbtest', array('id' => $a['id'], 'item' => $l['items'][2]['id']), $e);
+ok($ig && !$ig['running'] && count($ig['files']) === 2 && $ig['files'][1]['st'] === 'ok' && $ig['files'][1]['d'] == 2000 && $ig['item']['model'] === 'acme/tiny-gguf' && $ig['item']['sub'], 'an item\'s window: its files from the disk, with what each has');
+$ig = fb_dl_item_get('fbtest', array('id' => $a['id'], 'item' => $l['items'][0]['id']), $e);
+ok($ig && $ig['item']['login'] === 'joe' && $ig['item']['hasPassword'] && strpos(json_encode($ig), 'p@ss') === false && $ig['files'][0]['st'] === 'ok', '... an address: its login shown, never its password');
+ok(fb_dl_item_get('fbtest2', array('id' => $a['id'], 'item' => $l['items'][0]['id']), $e) === null, '... not for other users');
+// an item changed in its window (a list of its own, in a folder of its own)
+@mkdir("$V/Public/dl3", 0777);
+$ed = fb_dl_add('fbtest', array('item' => $item('hello.txt', '/hello.txt', array('path' => 'dl3', 'login' => 'joe', 'password' => 'p@ss:w')), 'newName' => 'Edits', 'tz' => 'Europe/London'), $e);
+fb_dl_add('fbtest', array('item' => array('kind' => 'ai', 'req' => array('service' => 'hf', 'id' => 'acme/tiny-gguf', 'loc' => 's:Public', 'path' => 'dl3', 'sub' => 1,
+    'files' => array(array('path' => 'README.md', 'size' => 7), array('path' => 'sub/config.json', 'size' => 2000)))), 'list' => $ed['id']), $e);
+fb_dl_add('fbtest', array('item' => $item('big.bin', '/big.bin', array('path' => 'dl3')), 'list' => $ed['id']), $e);
+fb_dl_cmd('fbtest', array('cmd' => 'start', 'ids' => array($ed['id'])), $e);
+$tick(4);
+$l = $one($ed['id']);
+$i0 = $l['items'][0];
+$sv = fb_dl_item_save('fbtest', array('id' => $ed['id'], 'item' => $i0['id'], 'keepPassword' => true,
+    'spec' => array('kind' => 'wget', 'req' => array('loc' => 's:Public', 'path' => 'dl3', 'url' => $W . '/hello.txt', 'name' => 'hello-renamed.txt', 'login' => 'joe', 'password' => ''))), $e);
+$l = $one($ed['id']);
+ok($l['state'] === 'ok' && $sv && $l['items'][0]['id'] === $i0['id'] && $l['items'][0]['req']['name'] === 'hello-renamed.txt' && $l['items'][0]['req']['password'] === 'p@ss:w' && $l['items'][0]['state'] === 'wait', 'an address renamed: it downloads again; its password stays (' . $e . ')');
+fb_dl_item_save('fbtest', array('id' => $ed['id'], 'item' => $i0['id'], 'spec' => array('kind' => 'wget', 'req' => array('loc' => 's:Public', 'path' => 'dl3', 'url' => $W . '/hello.txt', 'name' => 'hello-renamed.txt', 'login' => ''))), $e);
+ok(!isset($one($ed['id'])['items'][0]['req']['password']) || $one($ed['id'])['items'][0]['req']['password'] === '', '... or goes when it is removed');
+$i2 = $l['items'][1];
+$sv = fb_dl_item_save('fbtest', array('id' => $ed['id'], 'item' => $i2['id'], 'spec' => array('kind' => 'ai', 'req' => array('service' => 'hf', 'id' => 'acme/tiny-gguf', 'loc' => 's:Public', 'path' => 'dl3', 'sub' => 1,
+    'files' => array(array('path' => 'README.md', 'size' => 7), array('path' => 'sub/config.json', 'size' => 2000), array('path' => 'tiny-Q4.gguf', 'size' => 300000))))), $e);
+$l = $one($ed['id']);
+ok($sv && count($l['items'][1]['req']['files']) === 3 && $l['items'][1]['state'] === 'wait' && $l['items'][1]['done'] == 2007 && $l['items'][1]['size'] == 302007, 'a model with one more file ticked: it downloads again (the files that are there count as done) (' . $e . ')');
+ok(fb_dl_item_save('fbtest', array('id' => $ed['id'], 'item' => $i2['id'], 'spec' => array('kind' => 'wget', 'req' => array('url' => $W . '/x'))), $e) === null && strpos($e, 'kind') !== false, 'an item keeps its kind');
+ok(fb_dl_item_save('fbtest', array('id' => $ed['id'], 'item' => $i2['id'], 'spec' => array('kind' => 'ai', 'req' => array('service' => 'hf', 'id' => 'acme/tiny-gguf', 'loc' => 's:Public', 'path' => 'dl3', 'files' => array()))), $e) === null && strpos($e, 'Tick') !== false, '... and the same checks as a new one');
+$tx = fb_dl_log_get('fbtest', array('id' => $ed['id']), $e)['text'];
+ok(strpos($tx, 'Item 1 of 3 "hello-renamed.txt": changed in its window (name); it downloads again at the next start.') !== false && strpos($tx, 'changed in its window (files)') !== false, 'changes are in the log');
+fb_dl_cmd('fbtest', array('cmd' => 'start', 'ids' => array($ed['id'])), $e);
+$tick(4);
+$l = $one($ed['id']);
+ok($l['state'] === 'ok' && is_file("$V/Public/dl3/hello-renamed.txt") && is_file("$V/Public/dl3/tiny-gguf/tiny-Q4.gguf") && filesize("$V/Public/dl3/tiny-gguf/tiny-Q4.gguf") === 300000, '... and they download at the next start');
+$tx = fb_dl_log_get('fbtest', array('id' => $ed['id']), $e)['text'];
+ok(strpos($tx, 'tiny-gguf/README.md: already there with the right size (7 bytes), not downloaded again.') !== false, '... the files already there are not downloaded again');
+$l['state'] = 'run'; $l['items'][2]['state'] = 'run'; $l['items'][2]['job'] = 'abababababababab'; fb_dl_save($l);
+ok(fb_dl_item_save('fbtest', array('id' => $ed['id'], 'item' => $l['items'][2]['id'], 'spec' => array('kind' => 'wget', 'req' => array('loc' => 's:Public', 'path' => 'dl3', 'url' => $W . '/big.bin', 'name' => 'big.bin'))), $e) === null && strpos($e, 'downloading') !== false, 'a downloading item cannot be changed');
+ok(fb_dl_item_save('fbtest', array('id' => $ed['id'], 'item' => $l['items'][0]['id'], 'spec' => array('kind' => 'wget', 'req' => array('loc' => 's:Public', 'path' => 'dl2', 'url' => $W . '/hello.txt', 'name' => 'hello-renamed.txt'))), $e) === null && strpos($e, 'Stop the list') !== false, '... nor another item\'s target folder while the list runs');
+fb_dl_delete('fbtest', array('ids' => array($ed['id'])), $e);
+ok($one($ed['id']) === null || $one($ed['id'])['state'] === 'run', '(a running list is not deleted)');
+$l['state'] = 'ok'; $l['items'][2]['state'] = 'ok'; $l['items'][2]['job'] = ''; fb_dl_save($l);
+fb_dl_delete('fbtest', array('ids' => array($ed['id'])), $e);
+ok($one($ed['id']) === null && !is_file(fb_dl_log_file($ed['id'])), 'a deleted list takes its log with it');
+
+
 // a stopped download is continued where it stopped
 $l = $one($a['id']);
 $l['state'] = 'stop';
@@ -700,6 +760,9 @@ fb_dl_cmd('fbtest', array('cmd' => 'start', 'ids' => array($b['id'])), $e);
 $tick(2);
 $l = $one($b['id']);
 ok($l['state'] === 'err' && $l['items'][0]['state'] === 'err' && $l['items'][0]['err'] !== '' && $l['retryAt'] === $t0 + 60, 'an item fails: finished with errors, tried again in a minute');
+$tx = fb_dl_log_get('fbtest', array('id' => $b['id']), $e)['text'];
+ok(strpos($tx, 'nf.txt: FAILED') !== false && strpos($tx, 'wget said:') !== false && strpos($tx, '404') !== false && strpos($tx, 'Item 1 of 1 "nf.txt": FAILED - ') !== false && strpos($tx, '=== Finished with errors.') !== false && strpos($tx, 'tried again at') !== false,
+    'the log: the error, what wget said, and when it is tried again' . (strpos($tx, 'wget said:') !== false ? '' : ': ' . substr($tx, -500)));
 putenv('FB_NOW=' . ($t0 + 61)); $tick(3);
 putenv('FB_NOW=' . ($t0 + 122)); $tick(3);
 putenv('FB_NOW=' . ($t0 + 183)); $tick(3);
@@ -851,6 +914,74 @@ check "users: hidden folders left out inside" "! tar -tf '$T/c.tar' | grep -q wd
 check "administrators: everything" "tar -tf '$T/d.tar' | grep -q 'Docs/.wdmc/thumb'"
 if command -v python3 >/dev/null; then
     check "tar readable by Python's tarfile too" "python3 -c 'import tarfile,sys; t=tarfile.open(sys.argv[1]); assert len(t.getnames())>5' '$T/b.tar'"
+fi
+
+echo "a 32-bit PHP (the NAS is armv7): sizes and positions over 2 GB"
+# a 32-bit PHP: ARMPHP, or PHP for armhf run by qemu (an armhf sysroot with php8.3 in /opt/armroot)
+if [ -z "${ARMPHP:-}" ] && command -v qemu-arm >/dev/null && [ -x /opt/armroot/usr/bin/php8.3 ]; then ARMPHP="qemu-arm -L /opt/armroot /opt/armroot/usr/bin/php8.3 -n"; fi
+if [ -z "${ARMPHP:-}" ]; then echo "  (skipped: no 32-bit PHP here - set ARMPHP)"; else
+B="$V/Public/b32"
+mkdir -p "$B"
+truncate -s 3G "$B/s3"
+truncate -s 5G "$B/s5"
+printf MARK | dd of="$B/s5" bs=1 seek=4831838208 conv=notrunc 2>/dev/null
+fallocate -l 2200M "$B/f22" 2>/dev/null || rm -f "$B/f22"
+export ARMPHP B
+cat > "$T/t32.php" <<'PHPEOF'
+<?php
+require getenv('APP') . '/web/lib.php';
+$fails = 0;
+function ok($c, $what) { global $fails; echo ($c ? "  ok    " : "  FAIL  ") . $what . "\n"; if (!$c) $fails++; }
+$B = getenv('B');
+$e = '';
+ok(PHP_INT_SIZE === 4, 'PHP\'s integers are 32-bit here');
+ok(@filesize("$B/s5") !== 5368709120 && fb_fsize("$B/s3") === 3221225472.0 && fb_fsize("$B/s5") === 5368709120.0, 'sizes over 2 and 4 GB: exact (PHP itself reads ' . @filesize("$B/s5") . ' for 5 GB)');
+if (is_file("$B/f22")) ok(fb_stat_size(stat("$B/f22"), "$B/f22") === 2306867200.0, 'a big file that fills its blocks: exact from its stat');
+$h = fopen("$B/s5", 'rb');
+ok(fb_seek($h, 4831838208.0) && fread($h, 4) === 'MARK', 'to a position past 4 GB');
+ok(fb_bytes_arg('5368709120') === 5368709120.0 && fb_bytes_arg(5368709120.0) === 5368709120.0 && fb_bytes_arg('-1') === -1.0, 'byte counts from the page');
+$r = fb_read_bytes('fbtest', 's:Public', 'b32', 's5', '4831838208', 4, $e);
+ok($r && base64_decode($r['data']) === 'MARK' && $r['size'] === 5368709120.0, 'the hex view past 4 GB (' . $e . ')');
+// a model's file already there (2.2 GB): the download job sees it is complete
+if (is_file("$B/f22")) {
+    $p = fb_paths();
+    @mkdir($p['jobs'], 0700, true);
+    @mkdir($p['data'] . '/lists', 0700, true);
+    $lid = 'abcdefabcdef0123';
+    @unlink(fb_dl_log_file($lid));
+    $mk = function ($id, $size) use ($B, $lid) {
+        $job = array('id' => $id, 'user' => 'fbtest', 'op' => 'ai', 'service' => 'hf', 'label' => 'L: Hugging Face acme/big', 'dir' => $B, 'root' => dirname($B),
+            'model' => 'acme/big', 'tag' => '', 'hdrs' => array(), 'gnu' => true, 'wget' => '/usr/bin/wget', 'ca' => array(), 'own' => array(), 'mode' => 0644, 'dmode' => 0755, 'admin' => false,
+            'state' => 'queued', 'started' => time(), 'files' => 1, 'filesDone' => 0, 'bytes' => $size, 'bytesDone' => 0, 'speed' => 0, 'current' => '', 'errors' => array(), 'items' => array(),
+            'dl' => array(array('url' => 'http://127.0.0.1:9/never', 'rel' => 'f22', 'size' => $size)), 'list' => $lid, 'listTz' => 'Europe/London');
+        fb_write_file(fb_job_file($id), json_encode($job));
+        exec(getenv('ARMPHP') . ' -f ' . escapeshellarg(getenv('APP') . '/web/job.php') . ' ' . $id . ' 2>&1', $o);
+        return fb_read_json(fb_job_file($id));
+    };
+    $j = $mk('3232323232323201', 2306867200.0);
+    $lg = (string)@file_get_contents(fb_dl_log_file($lid));
+    ok($j['state'] === 'done' && $j['flist'][0]['st'] === 'skip' && strpos($lg, '[1/1] f22: already there with the right size (2.1 GB), not downloaded again.') !== false, 'a 2.2 GB model file already there is seen as complete (no "wrong size")');
+    $j = $mk('3232323232323202', 2306867201.0);
+    $lg = (string)@file_get_contents(fb_dl_log_file($lid));
+    ok($j['state'] === 'failed' && $j['flist'][0]['st'] === 'err' && strpos($lg, '[1/1] f22: FAILED') !== false && strpos($lg, 'wget said:') !== false, '... one byte short: it is downloaded, and a failure is logged with what wget said');
+    @unlink("$B/.f22.fb-part");
+}
+exit($fails ? 1 : 0);
+PHPEOF
+U=fbtest $ARMPHP "$T/t32.php" || RC=1
+cat > "$T/dl32.php" <<'EOF'
+<?php
+$_GET = array('loc' => 's:Public', 'path' => 'b32');
+if ($argv[1] === 'range') { $_GET['name'] = 's5'; $_SERVER['HTTP_RANGE'] = 'bytes=4831838208-4831838211'; } else $_GET['names'] = array($argv[1]);
+$_SERVER['REQUEST_METHOD'] = 'GET';
+putenv('FB_TEST_USER=fbtest');
+require getenv('APP') . '/web/dl.php';
+EOF
+check "a download of a file past 4 GB (a range there)" "[ \"\$($ARMPHP '$T/dl32.php' range 2>/dev/null)\" = MARK ]"
+$ARMPHP "$T/dl32.php" s5 2>/dev/null | head -c 1024 > "$T/h5.bin"
+$ARMPHP "$T/dl32.php" s3 2>/dev/null | head -c 1024 > "$T/h3.bin"
+check "tar of files over 2 and 4 GB: their sizes in the headers" "[ \"\$(dd if='$T/h5.bin' bs=1 skip=124 count=11 2>/dev/null)\" = 50000000000 ] && [ \"\$(dd if='$T/h3.bin' bs=1 skip=124 count=11 2>/dev/null)\" = 30000000000 ]"
+rm -rf "$B"
 fi
 
 echo

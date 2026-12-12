@@ -147,6 +147,7 @@ try {
                 if ($s2) $s = $s2;
             }
             $isDir = ($s['mode'] & 0170000) === 0040000;
+            if (!$isDir && ($s['mode'] & 0170000) === 0100000) $s['size'] = fb_stat_size($s, $p);     // over 2 GB on a 32-bit PHP
             if ($isDir && (!$isLink || ($q['links'] && $inside)) && !fbs_any($xdirs, $e) && ($q['depth'] < 0 || $depth < $q['depth'])) $subs[] = $p;
             if (!$isDir) $job['files']++;
             if (fbs_match($p, $e, $s, $isDir)) {

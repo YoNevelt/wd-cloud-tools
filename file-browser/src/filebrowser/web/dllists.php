@@ -89,6 +89,27 @@ function fb_dl_human($b)
     return ($i ? round($b, 1) : $b) . ' ' . $u[$i];
 }
 
+// a line in the list's log, with the list's time zone
+function fb_dl_l($l, $msg)
+{
+    fb_dl_log($l['id'], $msg, isset($l['sched']['tz']) ? $l['sched']['tz'] : '');
+}
+
+function fb_dl_place($it)
+{
+    $loc = isset($it['req']['loc']) ? (string)$it['req']['loc'] : '';
+    $path = isset($it['req']['path']) ? trim((string)$it['req']['path'], '/') : '';
+    return (preg_match('/^s:(.+)$/', $loc, $m) ? $m[1] : $loc) . ($path !== '' ? '/' . $path : '');
+}
+
+// "item 2 of 5 "label""
+function fb_dl_iname($l, $it)
+{
+    $n = 0;
+    foreach ($l['items'] as $k => $x) if ($x['id'] === $it['id']) $n = $k + 1;
+    return 'Item ' . $n . ' of ' . count($l['items']) . ' "' . $it['label'] . '"';
+}
+
 // ---------------------------------------------------------------------------------------------
 // The runner: started when it is not running (its pid in lists/.runner.pid)
 
@@ -345,7 +366,7 @@ function fb_dl_part_name($it)
 
 // what an item has downloaded so far: array(path, path inside the target folder, partial?, bytes)
 // (an Ollama model shares its parts with the other models in its folder, so it is never moved)
-function fb_dl_item_files($user, $it)
+function fb_dl_item_files($user, $it, $all = false)
 {
     $e = '';
     $dir = fb_resolve($user, isset($it['req']['loc']) ? (string)$it['req']['loc'] : '', isset($it['req']['path']) ? (string)$it['req']['path'] : '', $e);
@@ -354,21 +375,28 @@ function fb_dl_item_files($user, $it)
     clearstatcache();
     if ($it['kind'] === 'url') {
         $name = $it['file'] !== '' ? $it['file'] : (string)$it['req']['name'];
-        if ($it['state'] === 'ok' && fb_valid_name($name) && is_file($dir . '/' . $name)) $out[] = array($dir . '/' . $name, $name, false, (float)filesize($dir . '/' . $name));
+        if ($it['state'] === 'ok' && fb_valid_name($name) && is_file($dir . '/' . $name)) $out[] = array($dir . '/' . $name, $name, false, fb_fsize($dir . '/' . $name));
         $p = fb_dl_part_name($it);
-        if (is_file($dir . '/' . $p)) $out[] = array($dir . '/' . $p, $p, true, (float)filesize($dir . '/' . $p));
-    } elseif ($it['kind'] === 'hf' && isset($it['req']['files']) && ($it['done'] > 0 || $it['state'] === 'ok')) {
+        if (is_file($dir . '/' . $p)) $out[] = array($dir . '/' . $p, $p, true, fb_fsize($dir . '/' . $p));
+    } elseif ($it['kind'] === 'hf' && isset($it['req']['files']) && ($all || $it['done'] > 0 || $it['state'] === 'ok')) {
         $id = (string)$it['req']['id'];
         $base = !empty($it['req']['sub']) && strpos($id, '/') !== false ? substr($id, strpos($id, '/') + 1) . '/' : '';
         foreach ($it['req']['files'] as $f) {
             if (!fb_ai_path_ok($f['path'])) continue;
             $rel = $base . $f['path'];
-            if (is_file($dir . '/' . $rel)) $out[] = array($dir . '/' . $rel, $rel, false, (float)filesize($dir . '/' . $rel));
+            if (is_file($dir . '/' . $rel)) $out[] = array($dir . '/' . $rel, $rel, false, fb_fsize($dir . '/' . $rel));
             $pr = (dirname($rel) === '.' ? '' : dirname($rel) . '/') . '.' . basename($rel) . '.fb-part';
-            if (is_file($dir . '/' . $pr)) $out[] = array($dir . '/' . $pr, $pr, true, (float)filesize($dir . '/' . $pr));
+            if (is_file($dir . '/' . $pr)) $out[] = array($dir . '/' . $pr, $pr, true, fb_fsize($dir . '/' . $pr));
         }
     }
     return $out;
+}
+
+// the target folder and the path of an HF item's file in it
+function fb_dl_hf_rel($it, $path)
+{
+    $id = (string)$it['req']['id'];
+    return (!empty($it['req']['sub']) && strpos($id, '/') !== false ? substr($id, strpos($id, '/') + 1) . '/' : '') . $path;
 }
 
 // partly downloaded files of an item are removed (its finished files stay)
@@ -403,6 +431,10 @@ function fb_dl_begin(&$l, $now, $note)
     $l['want'] = '';
     $l['note'] = $note;
     $l['runStart'] = $now;
+    $l['runBytes'] = 0;
+    $n = 0;
+    foreach ($l['items'] as $it) if ($it['state'] === 'wait') $n++;
+    fb_dl_l($l, '=== Started' . ($note === 'manual' ? ' with Start now' : ($note !== '' ? ': ' . $note : ' as scheduled')) . ': ' . $n . ' of ' . count($l['items']) . ' item' . (count($l['items']) === 1 ? '' : 's') . ' to download' . ($n < count($l['items']) ? ' (the others are finished)' : '') . '.');
     $l['retries'] = 0;
     $l['retryAt'] = 0;
     $l['runUntil'] = 0;
@@ -422,9 +454,13 @@ function fb_dl_start_item(&$l, &$it)
         $l['state'] = 'pause';
         $l['ended'] = fb_dl_now();
         $l['note'] = 'Paused: not enough free space for "' . $it['label'] . '" (it needs ' . fb_dl_human($need) . ', ' . fb_dl_human($free) . ' is free).';
+        fb_dl_l($l, $l['note']);
         return;
     }
-    $opts = array('list' => $l['id'], 'listName' => $l['name']);
+    $opts = array('list' => $l['id'], 'listName' => $l['name'], 'tz' => isset($l['sched']['tz']) ? $l['sched']['tz'] : '');
+    fb_dl_l($l, '--- ' . fb_dl_iname($l, $it) . ': starting, into ' . fb_dl_place($it) . ($it['size'] > 0 ? ' (' . fb_dl_human($it['size']) . ($it['done'] > 0 ? ', ' . fb_dl_human($it['done']) . ' already there' : '') . ')' : '') . '.');
+    $it['d0'] = $it['done'];
+    $it['t0'] = fb_dl_now();
     $err = '';
     if ($it['kind'] === 'url') {
         $opts['part'] = fb_dl_part_name($it);
@@ -432,8 +468,8 @@ function fb_dl_start_item(&$l, &$it)
     } else {
         $r = fb_ai_start($l['user'], $it['req'], $err, $opts);
     }
-    if ($r === null) { $it['state'] = 'err'; $it['err'] = $err; return; }
-    if (!empty($r['skipped'])) { $it['state'] = 'ok'; $it['err'] = 'It was already there, so it was skipped.'; return; }
+    if ($r === null) { $it['state'] = 'err'; $it['err'] = $err; fb_dl_l($l, fb_dl_iname($l, $it) . ': FAILED to start - ' . $err); return; }
+    if (!empty($r['skipped'])) { $it['state'] = 'ok'; $it['err'] = 'It was already there, so it was skipped.'; fb_dl_l($l, fb_dl_iname($l, $it) . ': it was already there, so it was skipped.'); return; }
     $it['state'] = 'run';
     $it['job'] = $r['id'];
     $it['speed'] = 0;
@@ -458,7 +494,7 @@ function fb_dl_tick(&$l, $now)
     foreach ($l['items'] as &$it) {
         if ($it['state'] !== 'run') continue;
         $j = $it['job'] !== '' ? fb_read_json(fb_job_file($it['job'])) : null;
-        if (!$j) { $it['state'] = 'wait'; $it['job'] = ''; continue; }       // the job is gone: started again
+        if (!$j) { $it['state'] = 'wait'; $it['job'] = ''; fb_dl_l($l, fb_dl_iname($l, $it) . ': its download is gone; it starts again.'); continue; }       // the job is gone: started again
         $it['done'] = (float)$j['bytesDone'];
         if ($j['bytes'] > $it['size']) $it['size'] = (float)$j['bytes'];
         $it['speed'] = isset($j['speed']) ? (int)$j['speed'] : 0;
@@ -469,27 +505,37 @@ function fb_dl_tick(&$l, $now)
                 $it['state'] = 'wait';                  // the NAS was restarted (or the job was killed): carried on
                 $it['job'] = '';
                 $it['speed'] = 0;
+                if (!empty($j['flist'])) $it['flist'] = $j['flist'];
+                fb_dl_l($l, fb_dl_iname($l, $it) . ': its download ' . ($j['state'] === 'queued' ? 'did not start' : 'is no longer running (the NAS was restarted, or it was ended)') . '; it starts again and continues what it has.');
                 continue;
             }
             $running = true;
             if ($l['want'] !== '' && !file_exists($jobs . '/' . $it['job'] . '.cancel')) @touch($jobs . '/' . $it['job'] . '.cancel');
             continue;
         }
+        if (!empty($j['flist'])) $it['flist'] = $j['flist'];
+        $got = max(0, $it['done'] - (isset($it['d0']) ? $it['d0'] : 0));
+        $l['runBytes'] = (isset($l['runBytes']) ? $l['runBytes'] : 0) + $got;
+        $took = fb_dl_rate($got, isset($it['t0']) && $it['t0'] > 0 ? $now - $it['t0'] : 0);
         if ($j['state'] === 'done') {
             $it['state'] = 'ok';
             $it['err'] = '';
             if ($it['kind'] === 'url' && !empty($j['current'])) $it['file'] = (string)$j['current'];
             if ($it['done'] > $it['size']) $it['size'] = $it['done'];
+            fb_dl_l($l, fb_dl_iname($l, $it) . ': finished (' . $took . ' downloaded this time).');
         } elseif ($j['state'] === 'cancelled') {
             if ($l['want'] === '') {                    // cancelled in the jobs line: the list stops (it would only start it again)
                 $l['want'] = 'stop';
                 $l['note'] = 'Stopped: the download of "' . $it['label'] . '" was cancelled.';
             }
             $it['state'] = $l['want'] === 'stop' ? 'stop' : 'pause';
+            fb_dl_l($l, fb_dl_iname($l, $it) . ': ' . ($it['state'] === 'stop' ? 'stopped' : 'paused') . ' (' . $took . ' downloaded this time).');
         } else {
             $it['state'] = 'err';
             $it['err'] = $j['errors'] ? implode(' / ', array_slice($j['errors'], 0, 3)) : 'It stopped with an error.';
+            fb_dl_l($l, fb_dl_iname($l, $it) . ': FAILED - ' . $it['err'] . ' (' . $took . ' downloaded this time).');
         }
+        unset($it['d0'], $it['t0']);
         $it['job'] = '';
         $it['speed'] = 0;
     }
@@ -500,6 +546,7 @@ function fb_dl_tick(&$l, $now)
         unset($it);
         $l['want'] = '';
         $l['ended'] = $now;
+        fb_dl_l($l, '=== ' . ($l['note'] !== '' ? $l['note'] : ($l['state'] === 'stop' ? 'Stopped.' : 'Paused.')) . ' ' . fb_dl_stats($l, $now));
     }
     if ($l['state'] === 'run' && $l['want'] === '') {
         $lim = $l['set']['limit'];
@@ -512,7 +559,7 @@ function fb_dl_tick(&$l, $now)
         }
         if ($l['want'] !== '') {
             fb_dl_cancel_running($l);
-            if (!$running) { $l['state'] = 'stop'; $l['want'] = ''; $l['ended'] = $now; }
+            if (!$running) { $l['state'] = 'stop'; $l['want'] = ''; $l['ended'] = $now; fb_dl_l($l, '=== ' . $l['note'] . ' ' . fb_dl_stats($l, $now)); }
         }
     }
     // the next item, one at a time, in the list's order
@@ -530,6 +577,7 @@ function fb_dl_tick(&$l, $now)
             $r = $l['set']['retry'];
             if ($err && !empty($r['on']) && $l['retries'] < $r['times']) $l['retryAt'] = $now + $r['every'];
             else $l['retryAt'] = 0;
+            fb_dl_l($l, '=== Finished' . ($err ? ' with errors' : '') . '. ' . fb_dl_stats($l, $now) . ($l['retryAt'] ? ' The failed items are tried again at ' . fb_dl_when($l['retryAt'], $l['sched']) . '.' : ''));
             if ($l['note'] !== '' && strpos($l['note'], 'Trying') === 0) $l['note'] = '';
         }
     }
@@ -541,6 +589,9 @@ function fb_dl_tick(&$l, $now)
         unset($it);
         $l['state'] = 'run';
         $l['note'] = 'Trying the failed items again (' . $l['retries'] . ' of ' . $l['set']['retry']['times'] . ').';
+        $l['runBytes'] = 0;
+        $l['runStart'] = $now;
+        fb_dl_l($l, '=== ' . $l['note']);
     }
     // the schedule
     if ($l['next'] > 0 && $now >= $l['next']) {
@@ -548,8 +599,10 @@ function fb_dl_tick(&$l, $now)
         $late = $now - $due > 90;
         if (in_array($l['state'], array('run', 'pause'), true) || $l['want'] !== '' || $l['moving'] !== '' || !$l['items']) {
             // still running (or paused): this start is left out, as Task Scheduler does
+            if ($l['items']) fb_dl_l($l, 'The start at ' . fb_dl_when($due, $l['sched']) . ' was left out: the list was still ' . ($l['state'] === 'pause' ? 'paused' : 'running') . '.');
         } elseif ($late && empty($l['set']['missed'])) {
             $l['note'] = 'The start at ' . fb_dl_when($due, $l['sched']) . ' was missed.';
+            fb_dl_l($l, $l['note'] . ' (the settings say not to run it late)');
         } else {
             fb_dl_begin($l, $now, $late ? 'Started late: it was due at ' . fb_dl_when($due, $l['sched']) . '.' : '');
         }
@@ -569,6 +622,17 @@ function fb_dl_span($s)
     return round($s / 60) . ' minutes';
 }
 
+// "3 of 5 items finished, 1 failed, 1 not yet; 12.3 GB downloaded in 2 h 3 min (1.7 MB/s)"
+function fb_dl_stats($l, $now)
+{
+    $c = array('ok' => 0, 'err' => 0);
+    $left = 0;
+    foreach ($l['items'] as $it) { if (isset($c[$it['state']])) $c[$it['state']]++; else $left++; }
+    $t = $c['ok'] . ' of ' . count($l['items']) . ' item' . (count($l['items']) === 1 ? '' : 's') . ' finished' . ($c['err'] ? ', ' . $c['err'] . ' failed' : '') . ($left ? ', ' . $left . ' not finished' : '');
+    $b = isset($l['runBytes']) ? $l['runBytes'] : 0;
+    return $t . '; this run: ' . fb_dl_rate($b, $l['runStart'] > 0 ? $now - $l['runStart'] : 0) . '.';
+}
+
 // every list once (the runner): array(something running?, the next time something is due)
 function fb_dl_tick_all()
 {
@@ -581,6 +645,7 @@ function fb_dl_tick_all()
         if ($r === 'delete') {
             foreach ($l['items'] as $it) fb_dl_drop_parts($l['user'], $it);
             @unlink(fb_dl_file($l['id']));
+            @unlink(fb_dl_log_file($l['id']));
             continue;
         }
         if ($r) fb_dl_save($l);
@@ -604,6 +669,7 @@ function fb_dl_app_off()
         $l['want'] = 'pause';
         $l['appOff'] = true;
         $l['note'] = 'Paused while the File Browser was turned off.';
+        fb_dl_l($l, 'The File Browser is being turned off (or updated): the list pauses.');
         fb_dl_cancel_running($l);
         fb_dl_save($l);
     }
@@ -616,7 +682,7 @@ function fb_dl_app_on()
     foreach (fb_dl_all() as $l) {
         if (empty($l['appOff'])) continue;
         $l['appOff'] = false;
-        if (in_array($l['state'], array('run', 'pause'), true)) { $l['state'] = 'run'; $l['want'] = ''; $l['note'] = ''; }
+        if (in_array($l['state'], array('run', 'pause'), true)) { $l['state'] = 'run'; $l['want'] = ''; $l['note'] = ''; fb_dl_l($l, 'The File Browser is on again: the list carries on.'); }
         fb_dl_save($l);
     }
     fb_dl_unlock($lk);
@@ -631,7 +697,8 @@ function fb_dl_public($l)
     foreach ($l['items'] as $it) {
         $items[] = array('id' => $it['id'], 'kind' => $it['kind'], 'label' => $it['label'], 'loc' => (string)$it['req']['loc'], 'path' => (string)$it['req']['path'],
             'size' => $it['size'], 'done' => $it['done'], 'state' => $it['state'], 'err' => $it['err'], 'speed' => $it['speed'],
-            'url' => $it['kind'] === 'url' ? (string)$it['req']['url'] : '', 'login' => !empty($it['req']['login']) || !empty($it['req']['token']));
+            'url' => $it['kind'] === 'url' ? (string)$it['req']['url'] : '', 'login' => !empty($it['req']['login']) || !empty($it['req']['token']),
+            'files' => $it['kind'] === 'hf' && isset($it['req']['files']) ? count($it['req']['files']) : ($it['kind'] === 'ollama' && !empty($it['flist']) ? count($it['flist']) : 1));
     }
     $state = $l['state'];
     if ($state === 'new') $state = $l['next'] ? 'sch' : 'wait';
@@ -693,7 +760,7 @@ function fb_dl_add($user, $in, &$error)
     if ($l && count($l['items']) >= FB_DL_MAX_ITEMS) { $error = 'A list holds at most ' . FB_DL_MAX_ITEMS . ' items.'; $l = null; }
     if ($l) {
         $l['items'][] = $item;
-        if (fb_dl_save($l)) $r = array('id' => $l['id'], 'name' => $l['name']);
+        if (fb_dl_save($l)) { $r = array('id' => $l['id'], 'name' => $l['name']); fb_dl_l($l, 'Added: "' . $item['label'] . '", into ' . fb_dl_place($item) . '.'); }
         else $error = 'The list could not be saved.';
     }
     fb_dl_unlock($lk);
@@ -852,15 +919,17 @@ function fb_dl_cmd($user, $in, &$error)
             if ($l['moving'] !== '') { $msgs[] = 'The files of "' . $l['name'] . '" are still being moved.'; continue; }
             if (!$l['items']) { $msgs[] = '"' . $l['name'] . '" has no items.'; continue; }
             if ($l['want'] !== '') { $msgs[] = '"' . $l['name'] . '" is still ' . ($l['want'] === 'pause' ? 'pausing' : 'stopping') . '.'; continue; }
-            if ($l['state'] === 'pause') { $l['state'] = 'run'; $l['note'] = ''; }
+            if ($l['state'] === 'pause') { $l['state'] = 'run'; $l['note'] = ''; fb_dl_l($l, '=== Resumed with the Resume button.'); }
             elseif ($l['state'] !== 'run') fb_dl_begin($l, $now, 'manual');
         } elseif ($cmd === 'pause') {
             if ($l['state'] !== 'run' || $l['want'] !== '') continue;
             $l['want'] = 'pause';
             $l['note'] = 'Paused with the Pause button at ' . fb_dl_when($now, $l['sched']) . '.';
+            fb_dl_l($l, 'The Pause button was pressed.');
             fb_dl_cancel_running($l);
         } else {
             $l['note'] = 'Stopped with the Stop button at ' . fb_dl_when($now, $l['sched']) . '.';
+            if ($l['state'] === 'run' || $l['state'] === 'pause') fb_dl_l($l, 'The Stop button was pressed.');
             if ($l['state'] === 'run' && $l['want'] !== 'stop') { $l['want'] = 'stop'; fb_dl_cancel_running($l); }
             elseif ($l['state'] === 'pause') {
                 $l['state'] = 'stop';
@@ -891,8 +960,199 @@ function fb_dl_delete($user, $in, &$error)
         if ($l['state'] === 'run' || $l['want'] !== '' || $l['moving'] !== '') { $msgs[] = '"' . $l['name'] . '" is running: stop it first.'; continue; }
         foreach ($l['items'] as $it) fb_dl_drop_parts($user, $it);
         @unlink(fb_dl_file($l['id']));
+        @unlink(fb_dl_log_file($l['id']));
     }
     fb_dl_unlock($lk);
     $error = implode("\n", $msgs);
     return true;
+}
+
+// ---------------------------------------------------------------------------------------------
+// One item: its details and its files with what each has downloaded (the page's item window and "Current
+// progress"), changes to it, and the list's log
+
+// what the page may see of an item (no password, no token)
+function fb_dl_item_info($l, $it)
+{
+    $r = $it['req'];
+    $g = function ($k, $d = '') use ($r) { return isset($r[$k]) && is_scalar($r[$k]) ? $r[$k] : $d; };
+    $o = array('id' => $it['id'], 'kind' => $it['kind'], 'label' => $it['label'], 'state' => $it['state'], 'err' => $it['err'], 'size' => $it['size'],
+        'done' => $it['done'], 'loc' => (string)$g('loc'), 'path' => (string)$g('path'), 'owner' => (string)$g('owner'), 'listState' => $l['state'], 'moving' => $l['moving'] !== '');
+    if ($it['kind'] === 'url') {
+        foreach (array('url', 'name', 'policy', 'header', 'login') as $k) $o[$k] = (string)$g($k);
+        $o['agent'] = !empty($r['agent']);
+        foreach (array('timeout', 'tries', 'rate') as $k) $o[$k] = $g($k, '');
+        $o['cont'] = !empty($r['cont']);
+        $o['nocert'] = !empty($r['nocert']);
+        $o['hasPassword'] = (string)$g('password') !== '';
+        $o['file'] = (string)$it['file'];
+    } else {
+        $o['model'] = (string)$g('id');
+        $o['bucket'] = !empty($r['bucket']);
+        $o['prefix'] = (string)$g('prefix');
+        $o['rev'] = (string)$g('rev');
+        $o['tag'] = (string)$g('tag');
+        $o['sub'] = !empty($r['sub']);
+        $o['hasToken'] = (string)$g('token') !== '';
+        $o['files'] = isset($r['files']) ? $r['files'] : array();
+    }
+    return $o;
+}
+
+// the files of an item from the disk (when it is not downloading): name, size, downloaded, state, error
+function fb_dl_item_disk($user, $it)
+{
+    $e = '';
+    $dir = fb_resolve($user, isset($it['req']['loc']) ? (string)$it['req']['loc'] : '', isset($it['req']['path']) ? (string)$it['req']['path'] : '', $e);
+    $errs = array();
+    if (!empty($it['flist'])) foreach ($it['flist'] as $f) if ($f['e'] !== '') $errs[$f['n']] = $f['e'];
+    $one = function ($rel, $size, $part) use ($dir, $errs, $it) {
+        $f = array('n' => $rel, 's' => (float)$size, 'd' => 0.0, 'st' => 'wait', 'e' => isset($errs[$rel]) ? $errs[$rel] : '');
+        if ($dir === null) return $f;
+        $final = $dir . '/' . $rel;
+        if (is_file($final) && ($it['kind'] !== 'url' || $it['state'] === 'ok')) {
+            $have = fb_fsize($final);
+            if ($size <= 0 || $have === (float)$size) { $f['d'] = $have; $f['s'] = $have; $f['st'] = 'ok'; $f['e'] = ''; return $f; }
+        }
+        if ($part !== '' && is_file($dir . '/' . $part)) { $f['d'] = fb_fsize($dir . '/' . $part); $f['st'] = 'part'; }
+        if ($f['e'] !== '') $f['st'] = 'err';
+        return $f;
+    };
+    $out = array();
+    if ($it['kind'] === 'url') {
+        $name = $it['file'] !== '' ? $it['file'] : (string)$it['req']['name'];
+        $f = $one($name, $it['size'], fb_dl_part_name($it));
+        if ($it['state'] === 'err' && $f['e'] === '') { $f['e'] = $it['err']; $f['st'] = 'err'; }
+        $out[] = $f;
+    } elseif ($it['kind'] === 'hf') {
+        foreach (isset($it['req']['files']) ? $it['req']['files'] : array() as $x) {
+            if (!fb_ai_path_ok($x['path'])) continue;
+            $rel = fb_dl_hf_rel($it, $x['path']);
+            $out[] = $one($rel, $x['size'], (dirname($rel) === '.' ? '' : dirname($rel) . '/') . '.' . basename($rel) . '.fb-part');
+        }
+    } elseif (!empty($it['flist'])) {                   // Ollama: the parts its last download found in the manifest
+        foreach ($it['flist'] as $x) $out[] = $one($x['n'], $x['s'], (dirname($x['n']) === '.' ? '' : dirname($x['n']) . '/') . '.' . basename($x['n']) . '.fb-part');
+    }
+    return $out;
+}
+
+function fb_dl_find_item(&$l, $id)
+{
+    foreach ($l['items'] as $k => $it) if ($it['id'] === $id) return $k;
+    return null;
+}
+
+// an item's window: its details, and its files with their progress (from the running download, or the disk)
+function fb_dl_item_get($user, $in, &$error)
+{
+    $l = fb_dl_own($user, isset($in['id']) ? (string)$in['id'] : '', $error);
+    if ($l === null) return null;
+    $k = fb_dl_find_item($l, isset($in['item']) ? (string)$in['item'] : '');
+    if ($k === null) { $error = 'That item is not in the list any more.'; return null; }
+    $it = $l['items'][$k];
+    $r = array('item' => fb_dl_item_info($l, $it), 'files' => array(), 'running' => false, 'current' => '', 'speed' => 0, 'started' => 0, 'bytes' => 0, 'bytesDone' => 0);
+    if ($it['state'] === 'run' && $it['job'] !== '') {
+        $j = fb_read_json(fb_job_file($it['job']));
+        if ($j) {
+            $r['running'] = in_array($j['state'], array('queued', 'running'), true);
+            $r['current'] = (string)$j['current'];
+            $r['speed'] = isset($j['speed']) ? (int)$j['speed'] : 0;
+            $r['started'] = (int)$j['started'];
+            $r['bytes'] = (float)$j['bytes'];
+            $r['bytesDone'] = (float)$j['bytesDone'];
+            if (!empty($j['flist'])) $r['files'] = $j['flist'];
+            elseif ($j['op'] === 'wget') $r['files'] = array(array('n' => (string)$j['name'], 's' => (float)$j['bytes'], 'd' => (float)$j['bytesDone'], 'st' => 'run', 'e' => ''));
+        }
+    }
+    if (!$r['files']) $r['files'] = fb_dl_item_disk($user, $it);
+    return $r;
+}
+
+// an item changed in its window: the same checks as a new one; its password or token stays unless a new one is given.
+// A new target folder goes the way the list's editor does it (the files can be moved).
+function fb_dl_item_save($user, $in, &$error)
+{
+    $lk = fb_dl_lock();
+    $r = fb_dl_item_save_locked($user, $in, $error);
+    fb_dl_unlock($lk);
+    if ($r) { fb_dl_wake(); fb_dl_ensure_runner(); }
+    return $r;
+}
+
+function fb_dl_item_save_locked($user, $in, &$error)
+{
+    $l = fb_dl_own($user, isset($in['id']) ? (string)$in['id'] : '', $error);
+    if ($l === null) return null;
+    $k = fb_dl_find_item($l, isset($in['item']) ? (string)$in['item'] : '');
+    if ($k === null) { $error = 'That item is not in the list any more.'; return null; }
+    $old = $l['items'][$k];
+    if ($old['state'] === 'run') { $error = 'It is downloading: pause or stop the list to change it.'; return null; }
+    if ($l['moving'] !== '') { $error = 'The files of the list are still being moved.'; return null; }
+    $spec = isset($in['spec']) && is_array($in['spec']) && isset($in['spec']['req']) && is_array($in['spec']['req']) ? $in['spec'] : null;
+    if ($spec === null) { $error = 'Bad item.'; return null; }
+    $kindOk = $old['kind'] === 'url' ? 'wget' : 'ai';
+    if (!isset($spec['kind']) || $spec['kind'] !== $kindOk) { $error = 'An item keeps its kind.'; return null; }
+    foreach (array('password' => 'keepPassword', 'token' => 'keepToken') as $sk => $flag) {
+        if (!empty($in[$flag]) && (!isset($spec['req'][$sk]) || $spec['req'][$sk] === '') && isset($old['req'][$sk])) $spec['req'][$sk] = $old['req'][$sk];
+    }
+    $newLoc = isset($spec['req']['loc']) ? (string)$spec['req']['loc'] : (string)$old['req']['loc'];
+    $newPath = isset($spec['req']['path']) ? (string)$spec['req']['path'] : (string)$old['req']['path'];
+    $moveTarget = $newLoc !== (string)$old['req']['loc'] || $newPath !== (string)$old['req']['path'];
+    if ($moveTarget && fb_dl_busy($l)) { $error = 'Stop the list first to change the target folder.'; return null; }
+    $new = fb_dl_check_item($user, $spec, $error);
+    if ($new === null) return null;
+    $new['id'] = $old['id'];
+    if ($old['kind'] === 'url' && (string)$old['req']['url'] === (string)$new['req']['url']) $new['size'] = $old['size'];       // known once it downloaded
+    $new['req']['loc'] = $old['req']['loc'];            // a new target folder is applied below
+    $new['req']['path'] = $old['req']['path'];
+    $strip = function ($req) { unset($req['password'], $req['token']); ksort($req); return json_encode($req); };
+    $sameWhat = $strip($old['req']) === $strip($new['req']);
+    // partly downloaded files that the item no longer downloads are removed
+    $keep = array();
+    foreach (fb_dl_item_files($user, $new, true) as $f) if ($f[2]) $keep[$f[0]] = 1;
+    $urlChanged = $old['kind'] === 'url' && ((string)$old['req']['url'] !== (string)$new['req']['url'] || (string)$old['req']['name'] !== (string)$new['req']['name']);
+    foreach (fb_dl_item_files($user, $old, true) as $f) if ($f[2] && ($urlChanged || !isset($keep[$f[0]]))) @unlink($f[0]);
+    if ($sameWhat && $old['state'] !== 'err') {
+        $new['state'] = $old['state'];
+        $new['err'] = $old['err'];
+        $new['file'] = $old['file'];
+        if (isset($old['flist'])) $new['flist'] = $old['flist'];
+    } else {
+        $new['state'] = 'wait';
+        if ($old['kind'] === 'hf' && isset($old['flist'])) $new['flist'] = $old['flist'];
+    }
+    $done = 0;
+    foreach (fb_dl_item_files($user, $new, true) as $f) $done += $f[3];
+    $new['done'] = $new['state'] === 'ok' ? max($done, $new['size']) : $done;
+    $l['items'][$k] = $new;
+    $what = array();
+    foreach ($new['req'] as $kk => $v) if (!isset($old['req'][$kk]) || json_encode($old['req'][$kk]) !== json_encode($v)) $what[] = $kk === 'password' || $kk === 'token' ? 'its ' . $kk : $kk;
+    foreach ($old['req'] as $kk => $v) if (!isset($new['req'][$kk])) $what[] = $kk;
+    if ($moveTarget) $what[] = 'target folder';
+    fb_dl_l($l, fb_dl_iname($l, $new) . ': changed in its window' . ($what ? ' (' . implode(', ', array_unique($what)) . ')' : '') . ($new['state'] === 'wait' && $old['state'] !== 'wait' ? '; it downloads again at the next start' : '') . '.');
+    if (!fb_dl_save($l)) { $error = 'The list could not be saved.'; return null; }
+    if ($moveTarget) {
+        $items = array();
+        foreach ($l['items'] as $it) $items[] = $it['id'] === $new['id'] ? array('id' => $it['id'], 'loc' => $newLoc, 'path' => $newPath, 'move' => !empty($in['move'])) : array('id' => $it['id']);
+        return fb_dl_save_page_locked($user, array('id' => $l['id'], 'items' => $items), $error);
+    }
+    return fb_dl_public($l);
+}
+
+// the list's log (its last 512 KB), or cleared
+function fb_dl_log_get($user, $in, &$error)
+{
+    $l = fb_dl_own($user, isset($in['id']) ? (string)$in['id'] : '', $error);
+    if ($l === null) return null;
+    $f = fb_dl_log_file($l['id']);
+    if (!empty($in['clear'])) {
+        if (fb_dl_busy($l) && $l['state'] !== 'pause') { $error = 'The list is running: its log is cleared once it stops.'; return null; }
+        @unlink($f);
+        fb_dl_l($l, 'The log was cleared.');
+    }
+    $size = is_file($f) ? fb_fsize($f) : 0;
+    $t = $size > 0 ? (string)@file_get_contents($f, false, null, (int)max(0, $size - 524288)) : '';
+    if ($size > 524288) $t = '(the beginning is left out: ' . fb_human_bytes($size) . ' in all)' . "\n" . substr($t, strpos($t, "\n") + 1);
+    if (!preg_match('//u', $t)) $t = utf8_encode_fallback($t);
+    return array('text' => $t, 'size' => $size, 'state' => $l['state'], 'name' => $l['name']);
 }

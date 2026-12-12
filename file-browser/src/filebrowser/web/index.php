@@ -5,7 +5,7 @@
 ini_set('display_errors', '0');
 require __DIR__ . '/lib.php';
 // PHP may still have older copies of these files in its cache right after an update: then drop them
-if (!defined('FB_BUILD') || FB_BUILD !== 27) {
+if (!defined('FB_BUILD') || FB_BUILD !== 28) {
     if (function_exists('opcache_invalidate')) foreach (glob(__DIR__ . '/*.php') ?: array() as $f) @opcache_invalidate($f, true);
     header('Cache-Control: no-store');
     echo '<div style="font:14px Arial;padding:20px">The File Browser was just updated. Please reload the page.</div>';
@@ -394,6 +394,23 @@ if (!$fragment) {
 /* the folder chooser */
 #fbx-modal .fbx-fpath { padding: 4px 2px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #fbx-modal .fbx-flist { height: 300px; overflow-y: scroll; border: 1px solid #dde3e7; border-radius: 3px; outline: none; }
+#fbx-modal .fbx-frow, #fbx-modal .fbx-prow { display: grid; align-items: center; min-height: 26px; padding: 0 8px 0 4px; border-bottom: 1px solid #eef1f3; cursor: default; column-gap: 6px; }
+#fbx-modal .fbx-frow { grid-template-columns: 34px minmax(160px, 1fr) 90px 100px 130px; }
+#fbx-modal .fbx-noTick .fbx-frow { grid-template-columns: minmax(160px, 1fr) 90px 100px 130px; }
+#fbx-modal .fbx-prow { grid-template-columns: minmax(160px, 1fr) 90px 100px 150px 130px; }
+#fbx-modal .fbx-frow > span, #fbx-modal .fbx-prow > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#fbx-modal .fbx-frow .fbx-tk { display: flex; justify-content: center; }
+#fbx-modal .fbx-frow .fbx-r, #fbx-modal .fbx-prow .fbx-r { text-align: right; justify-self: end; }
+#fbx-modal .fbx-frow.fbx-tick { background: #e3f1fb; }
+#fbx-modal .fbx-frow.fbx-cur, #fbx-modal .fbx-prow.fbx-cur, #fbx-modal .fbx-irow.fbx-cur { box-shadow: inset 0 1px 0 #0067a6, inset 0 -1px 0 #0067a6; }
+#fbx-modal .fbx-difiles { height: 220px; }
+#fbx-modal .fbx-dpfiles { height: 320px; margin-top: 8px; }
+#fbx-modal .fbx-fbar { display: flex; align-items: center; gap: 6px; }
+#fbx-modal .fbx-fbar .fbx-bar { flex: 1; width: auto; height: 8px; border-radius: 4px; }
+#fbx-modal .fbx-fbar > span:last-child { width: 34px; text-align: right; font-size: 12px; color: #5f6b73; }
+#fbx-modal .fbx-log { height: 380px; overflow: auto; margin: 0 0 6px; padding: 8px 10px; background: #f7f9fa; border: 1px solid #dde3e7; border-radius: 3px; font: 12px/1.45 Consolas, Menlo, monospace; white-space: pre-wrap; word-break: break-word; outline: none; }
+#fbx-modal .fbx-ronote { background: #fff6e0; border: 1px solid #f0d58c; border-radius: 3px; padding: 6px 10px; margin-bottom: 8px; }
+#fbx-modal .fbx-dphead { min-height: 44px; }
 #fbx-modal .fbx-flist:focus { border-color: #7fb3d5; }
 #fbx-modal .fbx-flist .fbx-th { position: sticky; top: 0; background: #eef2f4; border-bottom: 1px solid #c9d2d8; }
 #fbx-modal .fbx-flist .fbx-th button { width: 100%; height: 26px; border: 0; background: none; text-align: left; font-weight: 600; padding: 0 8px; cursor: pointer; }
@@ -650,6 +667,15 @@ var FBX = (function () {
         }
         return fetch(BASE + 'api.php', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-FileBrowser': '1' }, body: JSON.stringify(data) })
             .then(function (r) {
+                // the NAS's web server turns requests away when too many come at once (429): wait, then ask again
+                if (r.status === 429) {
+                    var n = (data.tries429 || 0);
+                    if (n < 4) {
+                        var wait = (parseInt(r.headers.get('Retry-After'), 10) || 0) * 1000 || [1500, 3000, 6000, 10000][n];
+                        return new Promise(function (res) { setTimeout(res, wait); }).then(function () { data.tries429 = n + 1; return api(action, data); });
+                    }
+                    return { ok: false, busy: true, error: 'The NAS is busy: its web server turned the page\'s requests away (too many at once). Try again in a moment.' };
+                }
                 return r.text().then(function (t) {
                     try { return JSON.parse(t); } catch (e) { return { ok: false, error: 'The page could not use the answer: ' + serverText(r.status, t) + '.' }; }
                 });
@@ -2253,11 +2279,11 @@ var FBX = (function () {
     // the lists: Start now / Resume, Pause, Stop, Edit, Delete; a double-click on a name or a start time changes it there.
     // fromUrl: opened from the Download manager window (then items are added there, not in the editor).
     function dlListsDlg(fromUrl, editId) {
-        var st = { lists: [], cur: '', ticked: {}, sort: { k: 'name', d: 1 }, isort: { k: '', d: 1 }, edit: null, closed: false, t: 0, first: true };
+        var st = { lists: [], cur: '', icur: '', ticked: {}, sort: { k: 'name', d: 1 }, isort: { k: '', d: 1 }, edit: null, closed: false, t: 0, first: true };
         var tb = function (id, label) { return '<button type="button" class="fbx-btn" id="' + id + '">' + label + '</button>'; };
         var d = modal({ title: 'Download lists', size: 'find', resizable: true, enter: false,
             headExtra: '<span class="fbx-hint" style="margin-right:10px">' + (fromUrl ? 'from the Download manager' : 'they run on the NAS, also with this page closed') + '</span>',
-            body: '<div class="fbx-dtool">' + tb('dl-new', 'New...') + tb('dl-start', 'Start now') + tb('dl-pause', 'Pause') + tb('dl-stop', 'Stop') + tb('dl-edit', 'Edit...') + tb('dl-del', 'Delete') + '</div>' +
+            body: '<div class="fbx-dtool">' + tb('dl-new', 'New...') + tb('dl-start', 'Start now') + tb('dl-pause', 'Pause') + tb('dl-stop', 'Stop') + tb('dl-edit', 'Edit...') + tb('dl-del', 'Delete') + tb('dl-log', 'Log...') + '</div>' +
                 '<div class="fbx-flist fbx-dlists" id="dl-lists" tabindex="0" role="grid"></div>' +
                 '<div class="fbx-row2" style="justify-content:space-between"><b id="dl-ihead">Items</b><span class="fbx-hint" id="dl-isum"></span></div>' +
                 '<div class="fbx-flist fbx-ditems" id="dl-items" tabindex="0" role="grid"></div>' +
@@ -2274,6 +2300,35 @@ var FBX = (function () {
             st.edit = { id: st.cur, col: c.getAttribute('data-c') };
             draw();
         });
+        // an item: double-click opens its window (read only while it downloads); right-click: its menu
+        q('dl-items').addEventListener('dblclick', function (e) {
+            var r = e.target.closest('[data-iid]');
+            if (r) { st.icur = r.getAttribute('data-iid'); markItem(); itemWin(); }
+        });
+        q('dl-items').addEventListener('contextmenu', function (e) {
+            var r = e.target.closest('[data-iid]');
+            if (!r) return;
+            e.preventDefault();
+            st.icur = r.getAttribute('data-iid');
+            markItem();
+            itemMenu(e.clientX, e.clientY);
+        });
+        function curItem() { var l = byId(st.cur); if (!l) return null; for (var i = 0; i < l.items.length; i++) if (l.items[i].id === st.icur) return l.items[i]; return null; }
+        function itemWin() { var l = byId(st.cur), it = curItem(); if (l && it) dlItemDlg(l.id, it.id, function (saved) { if (saved) load(); }); }
+        function itemMenu(x, y) {
+            var l = byId(st.cur), it = curItem();
+            if (!l || !it) return;
+            var ro = it.state === 'run' || l.moving;
+            menuShow([
+                { label: ro ? 'View details' : 'Edit...', icon: ro ? 'eye' : 'pencil', run: itemWin },
+                { label: 'Current progress', icon: 'list', run: function () { dlProgressDlg(l.id, it.id); } },
+                '-',
+                { label: 'Log of the list...', icon: 'info', run: function () { dlLogDlg(l.id); } }
+            ], x, y);
+        }
+        function markItem() {
+            q('dl-items').querySelectorAll('[data-iid]').forEach(function (r) { r.classList.toggle('fbx-cur', r.getAttribute('data-iid') === st.icur); });
+        }
         function byId(id) { for (var i = 0; i < st.lists.length; i++) if (st.lists[i].id === id) return st.lists[i]; return null; }
         function load() {
             clearTimeout(st.t);
@@ -2291,7 +2346,7 @@ var FBX = (function () {
                     st.first = false;
                 }
                 var busy = st.lists.some(function (l) { return ['run', 'pausing', 'stopping'].indexOf(l.state) >= 0 || l.moving; });
-                st.t = setTimeout(load, busy ? 1500 : 5000);
+                st.t = setTimeout(load, busy ? 3000 : 6000);
             });
         }
         function view() {
@@ -2337,7 +2392,8 @@ var FBX = (function () {
                 return '<button type="button" data-isort="' + c[0] + '"' + (c[0] === 'n' || c[0] === 'size' ? ' class="fbx-r"' : '') + '>' + c[1] + dlArrow(st.isort, c[0]) + '</button>';
             }).join('') + '</div>' + (its.length ? its.map(function (x) {
                 var it = x.it;
-                return '<div class="fbx-irow" title="' + esc(it.url || it.label) + '"><span class="fbx-r">' + x.n + '</span><span>' + esc(it.label) + '</span>' +
+                return '<div class="fbx-irow' + (it.id === st.icur ? ' fbx-cur' : '') + '" data-iid="' + it.id + '" title="' + esc((it.url || it.label) + '\nDouble-click: ' + (it.state === 'run' ? 'its details (read only while it downloads)' : 'change it') + ' · right-click: more') + '">' +
+                    '<span class="fbx-r">' + x.n + '</span><span>' + esc(it.label) + (it.files > 1 ? ' <span class="fbx-hint">(' + it.files + ' files)</span>' : '') + '</span>' +
                     '<span title="' + esc(placeLabel(it.loc, it.path)) + '">' + esc(placeLabel(it.loc, it.path)) + '</span><span class="fbx-r">' + (it.size > 0 ? fmtSize(it.size, false) : '?') + '</span>' +
                     '<span title="' + esc(it.err || '') + '">' + dlItemState(it, l.state) + (it.err ? ' ' + esc(it.err) : '') + '</span></div>';
             }).join('') : '<div class="fbx-empty">No items: add them in the Download manager (Add to list), or with Edit.</div>');
@@ -2360,9 +2416,9 @@ var FBX = (function () {
                 start: t.some(function (l) { return l.items.length && !l.moving && ['run', 'pausing', 'stopping'].indexOf(l.state) < 0; }),
                 pause: t.some(function (l) { return l.state === 'run'; }),
                 stop: t.some(function (l) { return l.state === 'run' || l.state === 'pause'; }),
-                edit: !!byId(st.cur), del: t.length > 0 };
+                edit: !!byId(st.cur), del: t.length > 0, log: !!byId(st.cur) };
             q('dl-start').textContent = t.length && t.every(function (l) { return l.state === 'pause'; }) ? 'Resume' : 'Start now';
-            ['start', 'pause', 'stop', 'edit', 'del'].forEach(function (k) { q('dl-' + k).disabled = !can[k]; });
+            ['start', 'pause', 'stop', 'edit', 'del', 'log'].forEach(function (k) { q('dl-' + k).disabled = !can[k]; });
         }
         function toggle(id) { if (st.ticked[id]) delete st.ticked[id]; else st.ticked[id] = 1; }
         // the highlighted and ticked rows, without drawing the list again (so a double-click still finds its row)
@@ -2419,6 +2475,7 @@ var FBX = (function () {
                     });
                 });
             } else if (k === 'edit') { if (byId(st.cur)) edit(byId(st.cur)); }
+            else if (k === 'log') { if (byId(st.cur)) dlLogDlg(st.cur); }
             else if (k === 'del') {
                 if (!t.length) return;
                 modal({ title: 'Delete', body: '<div>Delete ' + (t.length === 1 ? 'the list "' + esc(t[0].name) + '"' : t.length + ' lists') + '?</div>' +
@@ -2447,6 +2504,8 @@ var FBX = (function () {
             if (h) { var k = h.getAttribute('data-lsort'); st.sort = st.sort.k === k ? { k: k, d: -st.sort.d } : { k: k, d: 1 }; draw(); return; }
             var ih = e.target.closest('[data-isort]');
             if (ih) { var k2 = ih.getAttribute('data-isort'); st.isort = st.isort.k === k2 ? { k: k2, d: -st.isort.d } : { k: k2, d: 1 }; drawItems(); return; }
+            var ir = e.target.closest('[data-iid]');
+            if (ir) { st.icur = ir.getAttribute('data-iid'); markItem(); q('dl-items').focus(); return; }
             var r = e.target.closest('[data-lid]');
             if (r && !e.target.closest('#dl-inl')) {
                 var id = r.getAttribute('data-lid');
@@ -2460,6 +2519,7 @@ var FBX = (function () {
                 if (e.key === 'Enter') { e.preventDefault(); commit(); q('dl-lists').focus(); }
                 return;
             }
+            if (e.target.id === 'dl-items') { itemKey(e); return; }
             if (e.target.id !== 'dl-lists') return;
             var rows = view(), i = -1, k = e.key;
             rows.forEach(function (l, j) { if (l.id === st.cur) i = j; });
@@ -2475,6 +2535,23 @@ var FBX = (function () {
             e.preventDefault();
             if (rows[i]) st.cur = rows[i].id;
             mark();
+        }
+        function itemKey(e) {
+            var rows = Array.prototype.map.call(q('dl-items').querySelectorAll('[data-iid]'), function (r) { return r.getAttribute('data-iid'); });
+            if (!rows.length) return;
+            var i = rows.indexOf(st.icur), k = e.key;
+            if (k === 'ArrowDown') i = Math.min(rows.length - 1, i + 1);
+            else if (k === 'ArrowUp') i = Math.max(0, i - 1);
+            else if (k === 'Home') i = 0;
+            else if (k === 'End') i = rows.length - 1;
+            else if (k === 'Enter') { e.preventDefault(); if (st.icur) itemWin(); return; }
+            else if (k === 'ContextMenu' || (k === 'F10' && e.shiftKey)) { e.preventDefault(); var r = q('dl-items').querySelector('.fbx-cur'); if (r) { var b = r.getBoundingClientRect(); itemMenu(b.left + 40, b.bottom); } return; }
+            else return;
+            e.preventDefault();
+            st.icur = rows[Math.max(0, i)];
+            markItem();
+            var c = q('dl-items').querySelector('.fbx-cur');
+            if (c) c.scrollIntoView({ block: 'nearest' });
         }
         load();
     }
@@ -2730,6 +2807,280 @@ var FBX = (function () {
         };
         run();
     }
+    // --- one item of a download list: its window (changed when it is not downloading, read only while it is),
+    // its files with their progress, and the list's log ---
+    var DLF = { wait: 'Waiting', run: 'Downloading', ok: 'Done', skip: 'Already there', err: 'Failed', stop: 'Stopped', part: 'Partly downloaded' };
+    var DLFP = { wait: 'wait', run: 'run', ok: 'ok', skip: 'ok', err: 'err', stop: 'pause', part: 'pause' };
+    function dlFileState(f) { return '<span class="fbx-pill fbx-p-' + (DLFP[f.st] || 'wait') + '"' + (f.e ? ' title="' + esc(f.e) + '"' : '') + '>' + esc(DLF[f.st] || f.st || '-') + '</span>'; }
+    function dlFileBar(f) {
+        var pct = f.s > 0 ? Math.min(100, Math.floor(f.d * 100 / f.s)) : (f.st === 'ok' || f.st === 'skip' ? 100 : 0);
+        return '<span class="fbx-fbar"><span class="fbx-bar"><i style="width:' + pct + '%"></i></span><span>' + (f.s > 0 || pct ? pct + '%' : '') + '</span></span>';
+    }
+    function dlDur(sec) { sec = Math.max(0, Math.round(sec)); return sec < 60 ? sec + ' s' : sec < 3600 ? Math.floor(sec / 60) + ' min ' + (sec % 60) + ' s' : Math.floor(sec / 3600) + ' h ' + Math.floor(sec % 3600 / 60) + ' min'; }
+    function dlItemDlg(listId, itemId, done) {
+        var st = { info: null, rows: [], all: false, sort: { k: '', d: 1 }, cur: 0, ro: true, to: null, move: false, saved: false };
+        var d = modal({ title: 'Item', size: 'find', resizable: true, enter: false,
+            body: '<div id="di-body" class="fbx-hint">Loading...</div><div class="fbx-err" id="di-err"></div>',
+            buttons: [{ label: 'Current progress', cls: 'fbx-left', action: function () { dlProgressDlg(listId, itemId); return false; } },
+                { label: 'Log...', cls: 'fbx-left', action: function () { dlLogDlg(listId); return false; } },
+                { label: 'Close', value: null }, { label: 'Save', cls: 'fbx-pri', action: function () { save(); return false; } }],
+            onClick: onClick, onKey: onKey,
+            onClose: function () { if (done) done(st.saved); } });
+        var m = d.el, q = function (id) { return m.querySelector('#' + id); }, err = q('di-err');
+        m.querySelector('[data-b="3"]').hidden = true;
+        api('dl_item', { id: listId, item: itemId }).then(function (r) {
+            if (!r.ok) { q('di-body').textContent = ''; err.textContent = r.error; return; }
+            st.info = r.item;
+            st.ro = r.item.state === 'run' || r.item.moving;
+            var base = r.item.sub && r.item.model.indexOf('/') > 0 ? r.item.model.split('/')[1] + '/' : '';
+            var prog = {};
+            (r.files || []).forEach(function (f) { prog[f.n] = f; });
+            if (r.item.kind === 'hf') {
+                st.rows = r.item.files.map(function (f, i) { var p = prog[base + f.path] || {}; return { path: f.path, size: f.size, tk: true, d: p.d || 0, st: p.st || 'wait', e: p.e || '', o: i }; });
+            } else {
+                st.rows = (r.files || []).map(function (f, i) { return { path: f.n, size: f.s, tk: true, d: f.d, st: f.st, e: f.e, o: i }; });
+            }
+            render();
+        });
+        function render() {
+            var it = st.info, dis = st.ro ? ' disabled' : '';
+            m.querySelector('.fbx-dh h2').textContent = (st.ro ? 'Item (read only): ' : 'Edit item: ') + it.label;
+            m.querySelector('[data-b="3"]').hidden = st.ro;
+            var busyList = ['run', 'pause'].indexOf(it.listState) >= 0;
+            var tgt = st.to ? placeLabel(st.to.loc, st.to.path) + ' (new' + (st.move ? ', the files are moved' : '') + ')' : placeLabel(it.loc, it.path);
+            var f = function (label, html) { return '<label class="fbx-field"><span>' + label + '</span>' + html + '</label>'; };
+            var h = (st.ro ? '<div class="fbx-note fbx-ronote">It is downloading: you can change it once the list is paused or stopped (or this item is finished).</div>' : '') +
+                '<div class="fbx-field"><span>State</span><div>' + dlItemState(it, it.listState) + (it.err ? ' <span class="fbx-hint">' + esc(it.err) + '</span>' : '') +
+                    ' <span class="fbx-hint">' + (it.state === 'ok' ? fmtSize(it.size, false) : it.done > 0 ? fmtSize(it.done, false) + (it.size > 0 ? ' of ' + fmtSize(it.size, false) : '') + ' downloaded' : '') + '</span></div></div>' +
+                '<div class="fbx-field"><span>Target folder</span><div style="display:flex;gap:8px;align-items:center;min-width:0"><span id="di-tgt" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(tgt) + '</span>' +
+                    '<button type="button" class="fbx-btn" id="di-fold"' + (st.ro || busyList ? ' disabled title="' + (st.ro ? 'It is downloading' : 'Stop the list first') + '"' : '') + '>Change...</button></div></div>';
+            if (it.kind === 'url') {
+                var pol = function (v, l) { return '<option value="' + v + '"' + ((it.policy || 'rename') === v ? ' selected' : '') + '>' + l + '</option>'; };
+                h += f('Web address', '<input type="text" id="di-url" value="' + esc(it.url) + '"' + dis + '>') +
+                    f('Save as', '<input type="text" id="di-name" value="' + esc(it.name) + '"' + dis + '>') +
+                    f('If the name exists', '<select id="di-pol" style="justify-self:start"' + dis + '>' + pol('rename', 'Keep both (rename the new one)') + pol('overwrite', 'Overwrite') + pol('skip', 'Skip') + '</select>') +
+                    f('Login', '<input type="text" id="di-login" value="' + esc(it.login) + '" autocomplete="off"' + dis + '>') +
+                    f('Password', '<div style="display:flex;gap:10px;align-items:center"><input type="password" id="di-pass" autocomplete="new-password" placeholder="' + (it.hasPassword ? 'kept as it is' : '') + '"' + dis + ' style="flex:1">' +
+                        (it.hasPassword ? '<label><input type="checkbox" id="di-nopass"' + dis + '> Remove it</label>' : '') + '</div>') +
+                    '<div class="fbx-hint">Other wget options stay as they were set: ' + esc([it.cont ? 'continue' : '', it.nocert ? 'no certificate check' : '', it.agent ? 'browser agent' : '', it.timeout ? 'timeout ' + it.timeout + ' s' : '',
+                        it.tries ? it.tries + ' tries' : '', it.rate ? 'rate ' + it.rate : '', it.header ? 'extra header' : ''].filter(Boolean).join(', ') || 'none') + '.</div>';
+            } else if (it.kind === 'hf') {
+                h += '<div class="fbx-field"><span>' + (it.bucket ? 'Bucket' : 'Model') + '</span><div>' + esc(it.model + (it.prefix ? ' › ' + it.prefix : '') + (it.rev && it.rev !== 'main' ? ' @ ' + it.rev.slice(0, 8) : '')) + ' <span class="fbx-hint">(Hugging Face)</span></div></div>' +
+                    '<div class="fbx-field"><span></span><label><input type="checkbox" id="di-sub"' + (it.sub ? ' checked' : '') + dis + '> Into a folder named after the model (or bucket)</label></div>' +
+                    f('Access token', '<div style="display:flex;gap:10px;align-items:center"><input type="password" id="di-token" autocomplete="off" placeholder="' + (it.hasToken ? 'kept as it is' : 'only for gated or private ones') + '"' + dis + ' style="flex:1">' +
+                        (it.hasToken ? '<label><input type="checkbox" id="di-notoken"' + dis + '> Remove it</label>' : '') + '</div>') +
+                    '<div class="fbx-row2" style="justify-content:space-between;align-items:center"><b>Files</b><span class="fbx-hint" id="di-sum"></span>' +
+                        (st.ro ? '' : '<button type="button" class="fbx-btn" id="di-all"' + (st.all ? ' disabled' : '') + '>Show all files of the ' + (it.bucket ? 'bucket' : 'model') + '</button>') + '</div>' +
+                    '<div class="fbx-flist fbx-difiles" id="di-files" tabindex="0" role="grid"></div>';
+            } else {
+                h += '<div class="fbx-field"><span>Model</span><div>' + esc(it.model) + ' <span class="fbx-hint">(Ollama)</span></div></div>' +
+                    f('Tag', '<input type="text" id="di-tag" value="' + esc(it.tag) + '" style="width:16em;justify-self:start"' + dis + '>') +
+                    '<div class="fbx-row2" style="justify-content:space-between"><b>Parts</b><span class="fbx-hint" id="di-sum"></span></div>' +
+                    '<div class="fbx-flist fbx-difiles" id="di-files" tabindex="0" role="grid"></div>';
+            }
+            if (it.kind === 'url' && st.rows.length) h += '<div class="fbx-hint" style="margin-top:6px">On the disk: ' + esc(st.rows[0].path) + ' - ' + (DLF[st.rows[0].st] || '') + (st.rows[0].d > 0 ? ', ' + fmtSize(st.rows[0].d, false) : '') + '.</div>';
+            q('di-body').className = '';
+            q('di-body').innerHTML = h;
+            drawFiles();
+        }
+        function view() {
+            return dlSort(st.rows.slice(), st.sort, function (x, k) { return k === 'tk' ? (x.tk ? 0 : 1) : k === 'size' ? x.size : k === 'd' ? x.d : k === 'st' ? (DLF[x.st] || '') : k === 'o' ? x.o : x.path.toLowerCase(); });
+        }
+        function drawFiles() {
+            var b = q('di-files');
+            if (!b) return;
+            var ollama = st.info.kind === 'ollama';
+            var cols = (ollama ? [] : [['tk', '✓']]).concat([['path', ollama ? 'Part' : 'File'], ['size', 'Size'], ['d', 'Downloaded'], ['st', 'State']]);
+            var rows = view();
+            b.classList.toggle('fbx-noTick', ollama);
+            b.innerHTML = '<div class="fbx-frow fbx-ahead">' + cols.map(function (c) {
+                return '<button type="button" data-fsort="' + c[0] + '"' + (c[0] === 'tk' ? ' class="fbx-tk" title="Sort by ticked"' : c[0] === 'size' || c[0] === 'd' ? ' class="fbx-r"' : '') + '>' + c[1] + dlArrow(st.sort, c[0]) + '</button>';
+            }).join('') + '</div>' + (rows.length ? rows.map(function (x) {
+                var i = st.rows.indexOf(x);
+                return '<div class="fbx-frow' + (i === st.cur ? ' fbx-cur' : '') + (x.tk && !ollama ? ' fbx-tick' : '') + '" data-fi="' + i + '" title="' + esc(x.path + (x.e ? '\n' + x.e : '')) + '">' +
+                    (ollama ? '' : '<span class="fbx-tk"><input type="checkbox" tabindex="-1"' + (x.tk ? ' checked' : '') + (st.ro ? ' disabled' : '') + '></span>') +
+                    '<span>' + esc(x.path) + '</span><span class="fbx-r">' + (x.size > 0 ? fmtSize(x.size, false) : '?') + '</span><span class="fbx-r">' + (x.d > 0 ? fmtSize(x.d, false) : '-') + '</span>' +
+                    '<span>' + dlFileState(x) + '</span></div>';
+            }).join('') : '<div class="fbx-empty">' + (ollama ? 'Its parts are known once it has started (they are read from the model\'s manifest).' : 'No files.') + '</div>');
+            var tk = st.rows.filter(function (x) { return x.tk; }), sz = tk.reduce(function (a, x) { return a + (x.size || 0); }, 0);
+            var ok = st.rows.filter(function (x) { return x.st === 'ok' || x.st === 'skip'; }).length;
+            q('di-sum').textContent = (ollama ? st.rows.length + ' parts' : tk.length + ' of ' + st.rows.length + ' ticked, ' + fmtSize(sz, false)) + ' · ' + ok + ' done';
+            dlScroll(b);
+        }
+        function showAll() {
+            var it = st.info, b = q('di-all');
+            if (b) b.disabled = true;
+            err.textContent = 'Asking Hugging Face...';
+            var tok = q('di-token') ? q('di-token').value.trim() : '';
+            api('ai_query', it.bucket ? { what: 'hf_bucket_files', id: it.model, prefix: it.prefix, token: tok } : { what: 'hf_files', id: it.model, token: tok }).then(function (r) {
+                if (!r.ok) { err.textContent = r.error + (it.hasToken && !tok ? ' (the saved token is not sent from here: type it to see the files of a gated or private one)' : ''); if (b) b.disabled = false; return; }
+                err.textContent = r.more ? 'The bucket has more files than can be listed here; the first ones are shown.' : '';
+                var have = {};
+                st.rows.forEach(function (x) { have[x.path] = x; });
+                r.files.forEach(function (f) {
+                    if (have[f.path]) { if (f.size > 0) have[f.path].size = f.size; return; }
+                    st.rows.push({ path: f.path, size: f.size, tk: false, d: 0, st: 'wait', e: '', o: st.rows.length });
+                });
+                st.all = true;
+                drawFiles();
+            });
+        }
+        function changeTarget() {
+            var it = st.info, cur = st.to || { loc: it.loc, path: it.path };
+            folderPicker(cur.loc, cur.path, S.loc ? { loc: S.loc.id, path: S.path } : null).then(function (to) {
+                if (!to) return;
+                if (to.loc === it.loc && to.path === it.path) { st.to = null; render(); return; }
+                dlTargetCheck(listId, [{ id: it.id }], 0, to, function (move) { st.to = to; st.move = move && it.kind !== 'ollama'; q('di-tgt').textContent = placeLabel(to.loc, to.path) + ' (new' + (st.move ? ', the files are moved' : '') + ')'; });
+            });
+        }
+        function toggleRow(i) { if (st.ro || st.info.kind !== 'hf' || !st.rows[i]) return; st.rows[i].tk = !st.rows[i].tk; drawFiles(); }
+        function onClick(e) {
+            var id = e.target.id;
+            if (id === 'di-all') { showAll(); return; }
+            if (id === 'di-fold') { changeTarget(); return; }
+            var h = e.target.closest('[data-fsort]');
+            if (h) { var k = h.getAttribute('data-fsort'); st.sort = st.sort.k === k ? { k: k, d: -st.sort.d } : { k: k, d: 1 }; drawFiles(); return; }
+            var r = e.target.closest('[data-fi]');
+            if (r) {
+                st.cur = +r.getAttribute('data-fi');
+                if (e.target.closest('.fbx-tk')) toggleRow(st.cur); else drawFiles();
+                q('di-files').focus();
+            }
+        }
+        function onKey(e) {
+            if (e.target.id !== 'di-files' || !st.rows.length) return;
+            var rows = view(), i = rows.indexOf(st.rows[st.cur]), k = e.key;
+            if (k === 'ArrowDown') i = Math.min(rows.length - 1, i + 1);
+            else if (k === 'ArrowUp') i = Math.max(0, i - 1);
+            else if (k === 'Home') i = 0;
+            else if (k === 'End') i = rows.length - 1;
+            else if (k === ' ' || k === 'Insert') { e.preventDefault(); toggleRow(st.cur); if (k === 'Insert') { i = Math.min(rows.length - 1, i + 1); st.cur = st.rows.indexOf(rows[i]); drawFiles(); } return; }
+            else return;
+            e.preventDefault();
+            st.cur = st.rows.indexOf(rows[Math.max(0, i)]);
+            drawFiles();
+        }
+        function save() {
+            var it = st.info, to = st.to || { loc: it.loc, path: it.path }, req, x = { id: listId, item: itemId, move: st.move };
+            if (it.kind === 'url') {
+                var url = q('di-url').value.trim(), name = q('di-name').value.trim();
+                if (!/^(https?|ftp):\/\/\S+$/i.test(url)) { err.textContent = 'Give a web address that starts with http://, https:// or ftp://.'; return; }
+                var ne = nameCheck(name);
+                if (ne) { err.textContent = ne; return; }
+                req = { loc: to.loc, path: to.path, url: url, name: name, policy: q('di-pol').value, cont: it.cont, nocert: it.nocert, agent: it.agent, login: q('di-login').value,
+                    password: q('di-pass').value, header: it.header, timeout: it.timeout, tries: it.tries, rate: it.rate, owner: it.owner };
+                x.keepPassword = !q('di-pass').value && !(q('di-nopass') && q('di-nopass').checked);
+                x.spec = { kind: 'wget', req: req };
+            } else if (it.kind === 'hf') {
+                var files = st.rows.filter(function (r) { return r.tk; }).map(function (r) { return { path: r.path, size: r.size }; });
+                if (!files.length) { err.textContent = 'Tick the files to download.'; return; }
+                req = { service: 'hf', id: it.model, loc: to.loc, path: to.path, owner: it.owner, token: q('di-token').value.trim(), sub: q('di-sub').checked, rev: it.rev, bucket: it.bucket, prefix: it.prefix, files: files };
+                x.keepToken = !req.token && !(q('di-notoken') && q('di-notoken').checked);
+                x.spec = { kind: 'ai', req: req };
+            } else {
+                var tag = q('di-tag').value.trim() || 'latest';
+                req = { service: 'ollama', id: it.model, tag: tag, loc: to.loc, path: to.path, owner: it.owner, size: tag === it.tag ? it.size : 0 };
+                x.spec = { kind: 'ai', req: req };
+            }
+            err.textContent = 'Saving...';
+            api('dl_item_save', x).then(function (r) {
+                if (!r.ok) { err.textContent = r.error; return; }
+                st.saved = true;
+                d.close(1);
+            });
+        }
+    }
+    // what an item is downloading now: its files, each with its progress (refreshed while it runs)
+    function dlProgressDlg(listId, itemId) {
+        var st = { r: null, sort: { k: '', d: 1 }, t: 0, closed: false };
+        var d = modal({ title: 'Current progress', size: 'find', resizable: true, enter: false,
+            body: '<div id="dp-head" class="fbx-dphead">Loading...</div><div class="fbx-flist fbx-dpfiles" id="dp-files" tabindex="0" role="grid"></div><div class="fbx-hint" id="dp-sum"></div><div class="fbx-err" id="dp-err"></div>',
+            buttons: [{ label: 'Log...', cls: 'fbx-left', action: function () { dlLogDlg(listId); return false; } }, { label: 'Close', cls: 'fbx-pri', value: null }],
+            onClick: function (e) {
+                var h = e.target.closest('[data-psort]');
+                if (h) { var k = h.getAttribute('data-psort'); st.sort = st.sort.k === k ? { k: k, d: -st.sort.d } : { k: k, d: 1 }; draw(); }
+            },
+            onClose: function () { st.closed = true; clearTimeout(st.t); } });
+        var m = d.el, q = function (id) { return m.querySelector('#' + id); };
+        function load() {
+            clearTimeout(st.t);
+            api('dl_item', { id: listId, item: itemId, passive: 1 }).then(function (r) {
+                if (st.closed) return;
+                if (!r.ok) { q('dp-err').textContent = r.error; return; }
+                q('dp-err').textContent = '';
+                st.r = r;
+                draw();
+                if (r.running || r.item.state === 'run') st.t = setTimeout(load, 2500);
+            });
+        }
+        function draw() {
+            var r = st.r, it = r.item;
+            m.querySelector('.fbx-dh h2').textContent = 'Current progress: ' + it.label;
+            var h = dlItemState(it, it.listState);
+            if (r.running) {
+                var pct = r.bytes > 0 ? Math.min(100, Math.floor(r.bytesDone * 100 / r.bytes)) : 0, el = r.started ? Date.now() / 1000 - r.started : 0;
+                var left = r.speed > 0 && r.bytes > r.bytesDone ? (r.bytes - r.bytesDone) / r.speed : -1;
+                h += ' <b>' + esc(r.current || '') + '</b><div class="fbx-bar" style="width:100%;height:10px;border-radius:5px;margin:6px 0"><i style="width:' + pct + '%"></i></div>' +
+                    '<div class="fbx-hint">' + (r.bytes > 0 ? pct + '% · ' + fmtSize(r.bytesDone, false) + ' of ' + fmtSize(r.bytes, false) : fmtSize(r.bytesDone, false) + ' so far') +
+                    (r.speed > 0 ? ' · ' + fmtSize(r.speed, false) + '/s' : '') + (el > 0 ? ' · running for ' + dlDur(el) : '') + (left >= 0 ? ' · about ' + dlDur(left) + ' left' : '') + '</div>';
+            } else {
+                h += ' <span class="fbx-hint">' + (it.state === 'run' ? 'Starting...' : 'Not downloading now: this is what is on the disk.') + (it.err ? ' ' + esc(it.err) : '') + '</span>';
+            }
+            q('dp-head').innerHTML = h;
+            var cols = [['n', 'File'], ['s', 'Size'], ['d', 'Downloaded'], ['p', 'Progress'], ['st', 'State']];
+            var rows = dlSort(r.files.map(function (f, i) { return { f: f, i: i }; }), st.sort, function (x, k) {
+                return k === 'n' ? x.f.n.toLowerCase() : k === 's' ? x.f.s : k === 'd' ? x.f.d : k === 'p' ? (x.f.s > 0 ? x.f.d / x.f.s : 0) : k === 'st' ? (DLF[x.f.st] || '') : x.i;
+            });
+            var b = q('dp-files'), top = b.scrollTop;
+            b.innerHTML = '<div class="fbx-prow fbx-ahead">' + cols.map(function (c) {
+                return '<button type="button" data-psort="' + c[0] + '"' + (c[0] === 's' || c[0] === 'd' ? ' class="fbx-r"' : '') + '>' + c[1] + dlArrow(st.sort, c[0]) + '</button>';
+            }).join('') + '</div>' + (rows.length ? rows.map(function (x) {
+                var f = x.f;
+                return '<div class="fbx-prow' + (f.st === 'run' ? ' fbx-cur' : '') + '" title="' + esc(f.n + (f.e ? '\n' + f.e : '')) + '"><span>' + esc(f.n) + '</span><span class="fbx-r">' + (f.s > 0 ? fmtSize(f.s, false) : '?') + '</span>' +
+                    '<span class="fbx-r">' + (f.d > 0 ? fmtSize(f.d, false) : '-') + '</span><span>' + dlFileBar(f) + '</span><span>' + dlFileState(f) + '</span></div>';
+            }).join('') : '<div class="fbx-empty">' + (it.kind === 'ollama' ? 'Its parts are known once it has started.' : 'No files.') + '</div>');
+            b.scrollTop = top;
+            var c = { ok: 0, err: 0 };
+            r.files.forEach(function (f) { if (f.st === 'ok' || f.st === 'skip') c.ok++; else if (f.st === 'err') c.err++; });
+            q('dp-sum').textContent = r.files.length ? c.ok + ' of ' + r.files.length + ' file' + (r.files.length === 1 ? '' : 's') + ' done' + (c.err ? ', ' + c.err + ' failed (hover for the reason)' : '') + '.' : '';
+        }
+        load();
+    }
+    // a list's log: what each run did, the errors with what wget said, and the totals
+    function dlLogDlg(listId) {
+        var st = { t: 0, closed: false };
+        var d = modal({ title: 'Log', size: 'find', resizable: true, enter: false,
+            body: '<pre class="fbx-log" id="lg-text" tabindex="0"></pre><div class="fbx-hint" id="lg-hint"></div><div class="fbx-err" id="lg-err"></div>',
+            buttons: [{ label: 'Clear log', cls: 'fbx-left', action: function () { clear(); return false; } }, { label: 'Refresh', cls: 'fbx-left', action: function () { load(); return false; } },
+                { label: 'Close', cls: 'fbx-pri', value: null }],
+            onClose: function () { st.closed = true; clearTimeout(st.t); } });
+        var m = d.el, q = function (id) { return m.querySelector('#' + id); };
+        function show(r) {
+            var pre = q('lg-text'), end = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 30;
+            m.querySelector('.fbx-dh h2').textContent = 'Log of "' + r.name + '"';
+            pre.textContent = r.text || '(nothing logged yet: the log fills when the list runs)';
+            if (end) pre.scrollTop = pre.scrollHeight;
+            q('lg-hint').textContent = (r.size > 0 ? fmtSize(r.size, false) + ' · ' : '') + 'Times are the list\'s own (its time zone). Addresses are shown without their query part, and passwords and tokens are never written.';
+        }
+        function load() {
+            clearTimeout(st.t);
+            api('dl_log', { id: listId, passive: 1 }).then(function (r) {
+                if (st.closed) return;
+                if (!r.ok) { q('lg-err').textContent = r.error; return; }
+                q('lg-err').textContent = '';
+                show(r);
+                if (['run'].indexOf(r.state) >= 0) st.t = setTimeout(load, 4000);
+            });
+        }
+        function clear() {
+            modal({ title: 'Clear log', body: '<div>Clear the log of this list?</div>', buttons: [{ label: 'Cancel', value: null }, { label: 'Clear', cls: 'fbx-danger', value: 1 }],
+                onClose: function (v) {
+                    if (!v) return;
+                    api('dl_log', { id: listId, clear: 1 }).then(function (r) { if (!r.ok) { q('lg-err').textContent = r.error; return; } show(r); });
+                } });
+        }
+        load();
+    }
     // the progress of a download, with Cancel (Hide leaves it running; the line above the keys still shows it)
     function wgetProgress(id, name) {
         var t = 0, closed = false;
@@ -2757,7 +3108,7 @@ var FBX = (function () {
                 if (j.state === 'done') { d.close(); flash('Downloaded: ' + (j.current || name)); refreshAll(); pollJobs(); return; }
                 if (j.state === 'failed') { d.close(); alertBox('Download manager', (j.errors || []).join('\n') || 'wget stopped with an error.'); refreshAll(); return; }
                 if (j.state === 'cancelled') { d.close(); flash('The download was cancelled.'); refreshAll(); return; }
-                t = setTimeout(tick, 700);
+                t = setTimeout(tick, 1500);
             });
         };
         tick();
@@ -3462,7 +3813,7 @@ var FBX = (function () {
                 }
             });
             drawJob();
-            if (running.length) pollT = setTimeout(pollJobs, 1000);
+            if (running.length) pollT = setTimeout(pollJobs, 2000);
         });
         if (soon) refreshAll();
     }

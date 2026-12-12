@@ -52,7 +52,7 @@ function fbj_rel($p)
 function fbj_count($p)
 {
     global $job;
-    if (is_link($p) || !is_dir($p)) { $job['files']++; $job['bytes'] += is_link($p) ? 0 : (int)@filesize($p); return; }
+    if (is_link($p) || !is_dir($p)) { $job['files']++; $job['bytes'] += is_link($p) ? 0 : fb_fsize($p); return; }
     $job['files']++;
     $d = @scandir($p);
     if ($d) foreach ($d as $n) if ($n !== '.' && $n !== '..') fbj_count($p . '/' . $n);
@@ -172,7 +172,7 @@ function fbj_copy($src, $dst, $top)
     }
     if ($exists && !$top && $job['policy'] !== 'overwrite') {
         if ($job['policy'] === 'rename') $dst = dirname($dst) . '/' . fb_free_name(dirname($dst), basename($dst));
-        else { $job['skipped']++; $job['filesDone']++; $job['bytesDone'] += (int)@filesize($src); return true; }
+        else { $job['skipped']++; $job['filesDone']++; $job['bytesDone'] += fb_fsize($src); return true; }
     }
     $ok = fbj_copy_file($src, $dst);
     $job['filesDone']++;

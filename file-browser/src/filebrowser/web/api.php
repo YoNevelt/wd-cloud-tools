@@ -15,7 +15,7 @@ register_shutdown_function(function () {
 });
 require __DIR__ . '/lib.php';
 // PHP may still have older copies of these files in its cache right after an update: then drop them
-if (!defined('FB_BUILD') || FB_BUILD !== 27) {
+if (!defined('FB_BUILD') || FB_BUILD !== 28) {
     if (function_exists('opcache_invalidate')) foreach (glob(__DIR__ . '/*.php') ?: array() as $f) @opcache_invalidate($f, true);
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode(array('ok' => false, 'error' => 'The File Browser was just updated. Please reload the page.'));
@@ -55,7 +55,7 @@ $s = function ($k) use (&$in) { return isset($in[$k]) && is_scalar($in[$k]) ? (s
 
 // the page asks for some things by itself, now and then (the badge on the Download manager button): that is not
 // working here, so it keeps neither the app's sign-in nor the dashboard's login alive
-if ($action === 'dl_counts' || ($action === 'dl_lists' && !empty($in['passive']))) define('FB_PASSIVE', true);
+if ($action === 'dl_counts' || (in_array($action, array('dl_lists', 'dl_item', 'dl_log'), true) && !empty($in['passive']))) define('FB_PASSIVE', true);
 $how = '';
 $real = fb_current_user($how);
 if ($how === 'dashboard' && !defined('FB_PASSIVE')) fb_dashboard_touch();          // working here keeps the dashboard login alive
@@ -169,6 +169,21 @@ switch ($action) {
         fb_dl_delete($user, $in, $error);
         fb_reply(array('ok' => true, 'message' => $error));
 
+    case 'dl_item':
+        $r = fb_dl_item_get($user, $in, $error);
+        if ($r === null) fb_fail($error);
+        fb_reply(array('ok' => true) + $r);
+
+    case 'dl_item_save':
+        $r = fb_dl_item_save($user, $in, $error);
+        if ($r === null) fb_fail($error);
+        fb_reply(array('ok' => true, 'list' => $r));
+
+    case 'dl_log':
+        $r = fb_dl_log_get($user, $in, $error);
+        if ($r === null) fb_fail($error);
+        fb_reply(array('ok' => true) + $r);
+
     case 'dl_target_check':
         $r = fb_dl_target_check($user, $in, $error);
         if ($r === null) fb_fail($error);
@@ -245,7 +260,7 @@ switch ($action) {
         fb_reply(array('ok' => true, 'settings' => $r));
 
     case 'upload_start':
-        $r = fb_upload_start($user, $s('loc'), $s('path'), $s('name'), isset($in['size']) && is_int($in['size']) ? $in['size'] : -1,
+        $r = fb_upload_start($user, $s('loc'), $s('path'), $s('name'), isset($in['size']) ? $in['size'] : -1,
             $s('policy'), $error, $s('owner'));
         if ($r === null) {
             if ($error === 'exists') fb_reply(array('ok' => false, 'exists' => true, 'error' => '"' . $s('name') . '" is already there.'));
@@ -255,7 +270,7 @@ switch ($action) {
 
     case 'upload_chunk':
         $id = isset($_GET['id']) ? (string)$_GET['id'] : '';
-        $off = isset($_GET['offset']) && preg_match('/^[0-9]{1,18}$/', (string)$_GET['offset']) ? (int)$_GET['offset'] : -1;
+        $off = fb_bytes_arg(isset($_GET['offset']) ? (string)$_GET['offset'] : '');
         if (isset($_FILES['chunk'])) {
             $f = $_FILES['chunk'];
             if (!isset($f['error']) || $f['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($f['tmp_name'])) {

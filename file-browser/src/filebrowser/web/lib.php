@@ -12,8 +12,8 @@
 // The web server runs PHP as root, so every path is checked here: it must stay inside the location after
 // resolving links. New files and folders are given to the signed-in user, as Samba does.
 
-define('FB_VERSION', '1.27');
-define('FB_BUILD', 27);                 // the same number in api.php, dl.php and index.php: all files from one package
+define('FB_VERSION', '1.28');
+define('FB_BUILD', 28);                 // the same number in api.php, dl.php and index.php: all files from one package
 define('FB_NAME', 'File Browser');
 define('FB_PKG', 'filebrowser');
 define('FB_ADMIN_GROUP', 'administrators');
@@ -838,7 +838,7 @@ function fb_list($user, $locId, $rel, &$error)
         }
         if ($broken) $s = $l;
         $isDir = !$broken && ($s['mode'] & 0170000) === 0040000;
-        $items[] = array('n' => $n, 'd' => $isDir, 's' => $isDir ? 0 : $s['size'], 'm' => $s['mtime'],
+        $items[] = array('n' => $n, 'd' => $isDir, 's' => $isDir ? 0 : fb_stat_size($s, $p), 'm' => $s['mtime'],
             'o' => isset($names[$s['uid']]) ? $names[$s['uid']] : (string)$s['uid'], 'p' => fb_perms($l['mode']), 'l' => $isLink, 'b' => $broken);
         if (count($items) >= FB_LIST_MAX) break;
     }
@@ -912,7 +912,7 @@ function fb_read_text($user, $locId, $rel, $name, $max, &$error)
     if (!is_file($p)) { $error = 'Not a file.'; return null; }
     $why = '';
     if (!fb_unix_can($user, $p, 'r', $why)) { $error = fb_unix_msg($user, $why); return null; }
-    $size = filesize($p);
+    $size = fb_fsize($p);
     if ($size > $max) { $error = 'The file is larger than ' . round($max / 1048576) . ' MB.'; return null; }
     $s = @file_get_contents($p, false, null, 0, $max + 1);
     if ($s === false) { $error = 'The file cannot be read.'; return null; }
@@ -964,7 +964,7 @@ function fb_tar_size_walk($p, $name, $user, &$r, $end)
     }
     if ($t !== 0100000) return true;
     $r['files']++;
-    $r['size'] += fb_tar_long_size($name) + 512 + (int)ceil($l['size'] / 512) * 512;
+    $r['size'] += fb_tar_long_size($name) + 512 + ceil(fb_stat_size($l, $p) / 512) * 512;
     return true;
 }
 
@@ -979,13 +979,13 @@ function fb_read_bytes($user, $locId, $rel, $name, $offset, $length, &$error)
     if (!is_file($p)) { $error = 'Not a file.'; return null; }
     $why = '';
     if (!fb_unix_can($user, $p, 'r', $why)) { $error = fb_unix_msg($user, $why); return null; }
-    $size = filesize($p);
-    $offset = max(0, (int)$offset);
+    $size = fb_fsize($p);
+    $offset = max(0.0, fb_bytes_arg($offset));
     $length = max(0, min(262144, (int)$length));
     $fh = @fopen($p, 'rb');
     if (!$fh) { $error = 'The file cannot be read.'; return null; }
     $data = '';
-    if ($offset > 0) fseek($fh, $offset);
+    if ($offset > 0 && !fb_seek($fh, $offset)) { fclose($fh); $error = 'The file cannot be read there.'; return null; }
     while (strlen($data) < $length && !feof($fh)) {
         $b = fread($fh, $length - strlen($data));
         if ($b === false || $b === '') break;
@@ -1076,7 +1076,7 @@ function fb_info($user, $locId, $rel, $name, &$error)
         'name' => $name, 'path' => trim($rel . '/' . $name, '/'), 'real' => $admin ? $p : '',
         'kind' => fb_kind($l['mode']), 'target' => $isLink ? (string)@readlink($p) : '',
         'targetKind' => $isLink ? ($s ? fb_kind($s['mode']) : 'missing') : '',
-        'size' => $l['size'], 'disk' => isset($l['blocks']) && $l['blocks'] >= 0 ? $l['blocks'] * 512 : null,
+        'size' => ($l['mode'] & 0170000) === 0100000 ? fb_stat_size($l, $p) : (float)$l['size'], 'disk' => isset($l['blocks']) && $l['blocks'] >= 0 ? (float)$l['blocks'] * 512 : null,
         'mtime' => $l['mtime'], 'ctime' => $l['ctime'], 'atime' => $l['atime'],
         'uid' => $l['uid'], 'gid' => $l['gid'],
         'owner' => isset($uids[$l['uid']]) ? $uids[$l['uid']] : (string)$l['uid'],
@@ -1108,9 +1108,9 @@ function fb_count_inside($dir, $admin, $seconds)
             $p = $d . '/' . $n;
             $l = @lstat($p);
             if ($l === false) continue;
-            $r['disk'] += isset($l['blocks']) && $l['blocks'] > 0 ? $l['blocks'] * 512 : 0;
+            $r['disk'] += isset($l['blocks']) && $l['blocks'] > 0 ? (float)$l['blocks'] * 512 : 0;
             if (($l['mode'] & 0170000) === 0040000) { $r['folders']++; $stack[] = $p; }
-            else { $r['files']++; $r['size'] += $l['size']; }
+            else { $r['files']++; $r['size'] += ($l['mode'] & 0170000) === 0100000 ? fb_st_size($l) : (float)$l['size']; }
             if (microtime(true) > $end) { $r['partial'] = true; closedir($h); return $r; }
         }
         closedir($h);
@@ -1339,7 +1339,8 @@ function fb_upload_start($user, $locId, $rel, $name, $size, $policy, &$error, $o
     if (fb_root_top($loc, $dir)) { $error = FB_ROOT_TOP; return null; }
     $target = fb_child($user, $dir, $name, $loc, $error);
     if ($target === null) return null;
-    if (!is_int($size) || $size < 0) { $error = 'Bad file size.'; return null; }
+    $size = fb_bytes_arg($size);
+    if ($size < 0) { $error = 'Bad file size.'; return null; }
     if (file_exists($target) || is_link($target)) {
         if ($policy === 'skip') return array('skipped' => true, 'name' => $name);
         if ($policy === 'rename') { $name = fb_free_name($dir, $name); $target = $dir . '/' . $name; }
@@ -1378,11 +1379,11 @@ function fb_upload_chunk($user, $id, $offset, $in, &$error)
     if (!$u) return false;
     if (!is_file($u['part'])) { $error = 'The partial file is gone.'; return false; }
     clearstatcache(true, $u['part']);
-    $have = filesize($u['part']);
-    if ($offset !== $have) { $error = 'out of step'; return array('have' => $have); }
+    $have = fb_fsize($u['part']);
+    if ((float)$offset !== $have) { $error = 'out of step'; return array('have' => $have); }
     $out = @fopen($u['part'], 'ab');
     if (!$out) { $error = 'Cannot write the file.'; return false; }
-    $n = stream_copy_to_stream($in, $out, max(0, $u['size'] - $have) + 1);
+    $n = stream_copy_to_stream($in, $out, (int)min(1073741824, max(0, $u['size'] - $have) + 1));
     fclose($out);
     if ($n === false || $have + $n > $u['size']) { $error = 'More data than the file size.'; return false; }
     @touch(fb_upload_file($id));
@@ -1394,7 +1395,7 @@ function fb_upload_finish($user, $id, &$error)
     $u = fb_upload_get($user, $id, $error);
     if (!$u) return false;
     clearstatcache(true, $u['part']);
-    if (!is_file($u['part']) || filesize($u['part']) !== $u['size']) { $error = 'The upload is not complete.'; return false; }
+    if (!is_file($u['part']) || fb_fsize($u['part']) !== (float)$u['size']) { $error = 'The upload is not complete.'; return false; }
     if (is_dir($u['target'])) { $error = 'A folder with this name appeared meanwhile.'; return false; }
     if (!@rename($u['part'], $u['target'])) { $error = 'The file could not be put in place.'; return false; }
     @chmod($u['target'], isset($u['mode']) ? (int)$u['mode'] : 0777);
@@ -1503,20 +1504,20 @@ function fb_needed_functions()
     return preg_split('/\s+/', trim('array_filter array_keys array_map array_merge array_pop array_replace_recursive array_slice array_unique '
         . 'array_unshift array_values base64_encode basename bin2hex ceil chgrp chmod chown chr clearstatcache closedir '
         . 'connection_aborted count crypt decoct define defined dirname disk_free_space disk_total_space end '
-        . 'error_get_last escapeshellarg exec explode fclose feof file file_exists file_get_contents file_put_contents '
-        . 'filemtime filesize flock floor flush fopen fread fseek func_num_args fwrite getenv gethostname getmypid glob '
-        . 'gmdate gmmktime hash hash_equals hash_final hash_init hash_update header headers_sent hex2bin '
-        . 'html_entity_decode htmlspecialchars http_response_code ignore_user_abort implode in_array ini_get ini_set '
-        . 'is_array is_dir is_executable is_file is_int is_link is_resource is_scalar is_string is_uploaded_file '
-        . 'json_decode json_encode lchgrp lchown lstat ltrim max microtime min mkdir mt_rand natcasesort ob_end_flush '
-        . 'ob_get_level octdec opendir ord parse_url pathinfo pow preg_match preg_match_all preg_quote preg_replace '
-        . 'preg_replace_callback preg_split proc_close proc_get_status proc_open proc_terminate random_bytes range '
-        . 'rawurldecode rawurlencode readdir readlink realpath register_shutdown_function rename rmdir round rsort rtrim '
-        . 'scandir session_name session_save_path session_start session_status session_write_close set_time_limit '
-        . 'setcookie sleep sort stat str_ireplace str_pad str_repeat str_replace str_split strcasecmp '
-        . 'stream_copy_to_stream stream_select stream_set_blocking strip_tags stripos strlen strpbrk strpos strrpos '
-        . 'strtolower strtoupper substr substr_replace symlink sys_get_temp_dir time touch trim ucfirst uksort unlink '
-        . 'usleep usort'));
+        . 'error_get_last escapeshellarg exec explode fclose feof fflush file file_exists file_get_contents '
+        . 'file_put_contents filemtime filesize flock floor flush fmod fopen fread fseek ftruncate func_num_args fwrite '
+        . 'getenv gethostname getmypid glob gmdate gmmktime hash hash_equals hash_final hash_init hash_update header '
+        . 'headers_sent hex2bin html_entity_decode htmlspecialchars http_response_code ignore_user_abort implode in_array '
+        . 'ini_get ini_set is_array is_dir is_executable is_file is_float is_int is_link is_resource is_scalar is_string '
+        . 'is_uploaded_file json_decode json_encode ksort lchgrp lchown lstat ltrim max microtime min mkdir mt_rand '
+        . 'natcasesort ob_end_flush ob_get_level octdec opendir ord parse_url pathinfo pow preg_match preg_match_all '
+        . 'preg_quote preg_replace preg_replace_callback preg_split proc_close proc_get_status proc_open proc_terminate '
+        . 'random_bytes range rawurldecode rawurlencode readdir readlink realpath register_shutdown_function rename '
+        . 'rewind rmdir round rsort rtrim scandir session_name session_save_path session_start session_status '
+        . 'session_write_close set_time_limit setcookie sleep sort sprintf stat str_ireplace str_pad str_repeat '
+        . 'str_replace str_split strcasecmp stream_copy_to_stream stream_select stream_set_blocking strip_tags stripos '
+        . 'strlen strpbrk strpos strrpos strtolower strtoupper substr substr_replace symlink sys_get_temp_dir time touch '
+        . 'trim ucfirst uksort unlink usleep usort'));
 }
 
 function fb_missing_functions()
@@ -1525,6 +1526,171 @@ function fb_missing_functions()
     $m = array();
     foreach (fb_needed_functions() as $f) if (!function_exists($f) || in_array($f, $off, true)) $m[] = $f;
     return $m;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Big files on a 32-bit PHP (the NAS is armv7). PHP's integers are 32-bit there: stat() and filesize() give a file
+// over 2 GB a wrapped size (3 GB reads as -1 GB, 5 GB as 1 GB) and fseek() cannot go past 2 GB; reading and writing
+// straight through work. Sizes are kept as floats, mended here.
+
+// the size in a stat() result, mended with its block count (exact enough for lists; fb_fsize() is exact)
+function fb_st_size($st)
+{
+    $s = (float)$st['size'];
+    if (PHP_INT_SIZE >= 8) return $s;
+    if ($s < 0) $s += 4294967296.0;
+    $disk = isset($st['blocks']) && $st['blocks'] > 0 ? (float)$st['blocks'] * 512 : 0.0;
+    if ($disk > $s + 2147483648.0) $s += round(($disk - $s) / 4294967296.0) * 4294967296.0;
+    return $s;
+}
+
+// a file's exact size (0 when it is not there); on a 32-bit PHP a file that may be over 2 GB is asked of stat / ls
+function fb_fsize($p)
+{
+    clearstatcache(true, $p);
+    return fb_stat_size(@stat($p), $p);
+}
+
+// the exact size from a stat() result of $p (asked of stat / ls only when it cannot be told from it)
+function fb_stat_size($st, $p)
+{
+    if (PHP_INT_SIZE >= 8) return $st ? (float)$st['size'] : 0.0;
+    // trusted when the space it takes on the disk matches a size under 2 GB (not sparse, not wrapped)
+    if ($st && $st['blocks'] >= 0) {
+        $disk = (float)$st['blocks'] * 512;
+        if ($st['size'] >= 0 && $disk >= $st['size'] && $disk < 2146435072.0) return (float)$st['size'];
+        $s = fb_st_size($st);                           // a big file mended by its blocks: exact when they match it
+        if ($disk >= $s && $disk - $s < 1073741824.0) return $s;
+    }
+    if ($st === false && !file_exists($p)) return 0.0;
+    $s = fb_fsize_cmd($p);
+    if ($s !== null) return $s;
+    return $st ? fb_st_size($st) : 0.0;
+}
+
+function fb_fsize_cmd($p)
+{
+    static $how = null;
+    if (!fb_can_exec()) return null;
+    foreach ($how === null ? array('stat', 'ls') : array($how) as $h) {
+        $out = array();
+        $rc = 1;
+        if ($h === 'stat') @exec('stat -L -c %s ' . escapeshellarg($p) . ' 2>/dev/null', $out, $rc);
+        else {
+            @exec('ls -lnLd ' . escapeshellarg($p) . ' 2>/dev/null', $out, $rc);
+            if ($rc === 0 && $out) { $f = preg_split('/\s+/', trim($out[0])); $out = array(isset($f[4]) ? $f[4] : ''); }
+        }
+        $v = $out ? trim($out[0]) : '';
+        if ($rc === 0 && preg_match('/^[0-9]{1,18}$/', $v)) { $how = $h; return (float)$v; }
+    }
+    return null;
+}
+
+// to a position in an open file, also past 2 GB on a 32-bit PHP (as far as fseek() goes, then read through)
+function fb_seek($fh, $pos)
+{
+    if ($pos <= PHP_INT_MAX) return fseek($fh, (int)$pos) === 0;
+    if (fseek($fh, PHP_INT_MAX) !== 0) return false;
+    $left = $pos - PHP_INT_MAX;
+    while ($left > 0) {
+        $b = fread($fh, (int)min(8388608, $left));
+        if ($b === false || $b === '') return false;
+        $left -= strlen($b);
+    }
+    return true;
+}
+
+// a whole number of bytes from the page or a URL ("123"), as a float; -1 when it is not one
+function fb_bytes_arg($v)
+{
+    if (is_int($v)) return $v >= 0 ? (float)$v : -1.0;
+    if (is_float($v)) return $v >= 0 && floor($v) == $v && $v < 1e18 ? $v : -1.0;
+    if (is_string($v) && preg_match('/^[0-9]{1,18}$/', $v)) return (float)$v;
+    return -1.0;
+}
+
+// the remainder of a byte count divided by $n, for floats too
+function fb_bmod($v, $n)
+{
+    return (int)fmod((float)$v, (float)$n);
+}
+
+// ---------------------------------------------------------------------------------------------
+// A download list's log: lists/<id>.log, written by the runner and by the list's downloads; about 1 MB is kept
+// (then the older half goes). Addresses lose their query strings and logins, tokens are hidden.
+
+function fb_dl_log_file($id)
+{
+    return fb_paths()['data'] . '/lists/' . $id . '.log';
+}
+
+function fb_log_clean($s)
+{
+    $s = preg_replace('#\b([a-z][a-z0-9+.-]*://)[^/\s:@]+:[^/\s@]+@#i', '$1***@', (string)$s);
+    $s = preg_replace('#\b((?:https?|ftps?)://[^\s?\'"]+)\?[^\s\'"]+#i', '$1?...', $s);
+    $s = preg_replace('/\b(hf_)[A-Za-z0-9]{6,}/', '$1***', $s);
+    $s = preg_replace('/\b(Bearer|Basic)\s+\S+/i', '$1 ***', $s);
+    return preg_replace('/(password|passwd|token|secret)=\S+/i', '$1=***', $s);
+}
+
+// a time as the list shows it (its time zone)
+function fb_dl_log_time($tz)
+{
+    $t = fb_test_env('FB_NOW');
+    $d = new DateTime('@' . ($t !== false ? (int)$t : time()));
+    try { if ($tz !== '') $d->setTimezone(new DateTimeZone($tz)); } catch (Exception $e) { }
+    return $d->format('Y-m-d H:i:s');
+}
+
+function fb_dl_log($id, $msg, $tz = '')
+{
+    if (!is_string($id) || !preg_match('/^[a-f0-9]{16}$/', $id) || !is_dir(fb_paths()['data'] . '/lists')) return;
+    $f = fb_dl_log_file($id);
+    $out = '';
+    $pad = str_repeat(' ', 21);
+    foreach (preg_split('/\r?\n/', rtrim(fb_log_clean($msg))) as $i => $ln) $out .= ($i ? $pad : fb_dl_log_time($tz) . '  ') . $ln . "\n";
+    $fp = @fopen($f, 'a');
+    if (!$fp) return;
+    flock($fp, LOCK_EX);
+    fwrite($fp, $out);
+    fflush($fp);
+    clearstatcache(true, $f);
+    if (fb_fsize($f) > 1048576) {
+        $t = (string)@file_get_contents($f, false, null, max(0, (int)(fb_fsize($f) - 524288)));
+        $t = substr($t, strpos($t, "\n") + 1);
+        ftruncate($fp, 0);
+        rewind($fp);
+        fwrite($fp, '(older lines were removed: the log keeps about 1 MB)' . "\n" . $t);
+    }
+    flock($fp, LOCK_UN);
+    fclose($fp);
+    @chmod($f, 0600);
+}
+
+// "4.2 GB in 25 min (2.9 MB/s)"
+function fb_dl_rate($bytes, $sec)
+{
+    $sec = max(0, (int)round($sec));
+    $t = $sec < 60 ? $sec . ' s' : ($sec < 3600 ? floor($sec / 60) . ' min ' . ($sec % 60) . ' s' : floor($sec / 3600) . ' h ' . floor($sec % 3600 / 60) . ' min');
+    return fb_human_bytes($bytes) . ' in ' . $t . ($sec > 0 && $bytes > 0 ? ' (' . fb_human_bytes($bytes / $sec) . '/s)' : '');
+}
+
+function fb_human_bytes($b)
+{
+    $u = array('bytes', 'KB', 'MB', 'GB', 'TB');
+    $i = 0;
+    $b = (float)$b;
+    while ($b >= 1024 && $i < 4) { $b /= 1024; $i++; }
+    return ($i ? round($b, 1) : round($b)) . ' ' . $u[$i];
+}
+
+// the last lines wget wrote (no progress lines), for the log
+function fb_wget_tail($text, $n = 8)
+{
+    $lines = array_values(array_filter(array_map('rtrim', preg_split('/[\r\n]+/', (string)$text)), function ($l) {
+        return trim($l) !== '' && !preg_match('/^\s*(\d+K[ .,]|\d+%\s|\[\s*=*>?\s*\])/', $l);
+    }));
+    return array_slice($lines, -$n);
 }
 
 // can PHP start programs here (exec, not in disable_functions)?
@@ -1556,7 +1722,7 @@ function fb_jobs($user)
         $running = in_array($j['state'], array('queued', 'running'), true);
         if (!$running && time() - (int)@filemtime($f) > 3600) continue;
         if ($j['state'] === 'running' && time() - (int)@filemtime($f) > 120) $j['state'] = 'stalled';
-        unset($j['items'], $j['args'], $j['url'], $j['hdrs'], $j['dl'], $j['wget'], $j['moves'], $j['rmdirs'], $j['part'], $j['final']);
+        unset($j['items'], $j['args'], $j['url'], $j['hdrs'], $j['dl'], $j['wget'], $j['moves'], $j['rmdirs'], $j['part'], $j['final'], $j['flist'], $j['ca']);
         $j['dest'] = '';
         $out[] = $j;
     }
@@ -1679,6 +1845,7 @@ function fb_wget_start($user, $in, &$error, $opts = array())
         'state' => 'queued', 'started' => time(), 'files' => 1, 'filesDone' => 0, 'bytes' => 0, 'bytesDone' => 0, 'speed' => 0,
         'current' => $name, 'errors' => array(), 'items' => array());
     if (!empty($opts['part'])) { $job['part'] = $dir . '/' . $opts['part']; $job['keepPart'] = true; }
+    if (!empty($opts['list'])) { $job['list'] = $opts['list']; $job['listTz'] = isset($opts['tz']) ? $opts['tz'] : ''; }
     if (!fb_write_file(fb_job_file($id), json_encode($job))) { $error = 'The download could not be started.'; return null; }
     fb_job_spawn($id);
     return array('id' => $id);
@@ -2076,6 +2243,7 @@ function fb_ai_start($user, $in, &$error, $opts = array())
         'state' => 'queued', 'started' => time(), 'files' => count($items), 'filesDone' => 0, 'bytes' => 0, 'bytesDone' => 0, 'speed' => 0,
         'current' => '', 'errors' => array(), 'items' => array(), 'dl' => $items);
     foreach ($items as $it) $job['bytes'] += $it['size'];
+    if (!empty($opts['list'])) { $job['list'] = $opts['list']; $job['listTz'] = isset($opts['tz']) ? $opts['tz'] : ''; }
     if (!fb_write_file(fb_job_file($id), json_encode($job))) { $error = 'The download could not be started.'; return null; }
     fb_job_spawn($id);
     return array('id' => $id);

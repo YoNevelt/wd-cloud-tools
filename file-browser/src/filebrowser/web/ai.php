@@ -11,6 +11,27 @@ if (PHP_SAPI !== 'cli' || !function_exists('fbj_save')) exit;
 
 $log = fb_paths()['jobs'] . '/' . $job['id'] . '.log';
 
+// a line in the list's log (when a download list started it)
+function fbai_log($msg)
+{
+    global $job;
+    if (!empty($job['list'])) fb_dl_log($job['list'], $msg, isset($job['listTz']) ? $job['listTz'] : '');
+}
+
+// the files of this download, each with its progress (the page shows them in "Current progress")
+function fbai_flist($list)
+{
+    global $job;
+    $job['flist'] = array();
+    foreach ($list as $f) $job['flist'][] = array('n' => $f[0], 's' => (float)$f[1], 'd' => 0, 'st' => 'wait', 'e' => '', 't' => 0);
+}
+
+function fbai_fset($i, $k)
+{
+    global $job;
+    if (isset($job['flist'][$i])) foreach ($k as $kk => $v) $job['flist'][$i][$kk] = $v;
+}
+
 // the folders on the way to a file: made where missing, given to the owner; never through a link out of the location
 function fbai_dir($rel)
 {
@@ -40,15 +61,27 @@ function fbai_own($p)
     else fb_give($p, $job['user']);
 }
 
-// one file: wget -c into the part file, the progress as it grows; then the part file becomes the file
-function fbai_get($url, $final, $size, $hdrs)
+// one file (number $i of the list): wget -c into the part file, the progress as it grows; then the part file
+// becomes the file. Sizes are read with fb_fsize(): exact over 2 GB also on the NAS's 32-bit PHP.
+function fbai_get($i, $url, $final, $size, $hdrs)
 {
     global $job, $log;
     $name = basename($final);
+    $shown = isset($job['flist'][$i]) ? $job['flist'][$i]['n'] : $name;
+    $tag = '[' . ($i + 1) . '/' . count($job['flist']) . '] ' . $shown;
     $job['current'] = $name;
-    clearstatcache();
-    if ($size > 0 && is_file($final) && (float)@filesize($final) === (float)$size) { $job['bytesDone'] += $size; return; }
+    $have = $size > 0 && is_file($final) ? fb_fsize($final) : -1;
+    if ($size > 0 && $have === (float)$size) {
+        $job['bytesDone'] += $size;
+        $job['filesDone']++;
+        fbai_fset($i, array('d' => (float)$size, 'st' => 'skip'));
+        fbai_log($tag . ': already there with the right size (' . fb_human_bytes($size) . '), not downloaded again.');
+        return;
+    }
     $part = dirname($final) . '/.' . $name . '.fb-part';
+    $from = is_file($part) ? fb_fsize($part) : 0;
+    fbai_fset($i, array('st' => 'run', 'd' => $from));
+    fbai_log($tag . ($size > 0 ? ' (' . fb_human_bytes($size) . ')' : '') . ': ' . ($from > 0 ? 'continuing from ' . fb_human_bytes($from) : 'started') . '.');
     $args = array_merge(array($job['wget'], '-c', '-O', $part, '-T', '60'), isset($job['ca']) ? $job['ca'] : array());
     if (!empty($job['gnu'])) { $args[] = '-t'; $args[] = '5'; $args[] = '--progress=dot:mega'; }
     foreach ($hdrs as $h) { $args[] = '--header'; $args[] = $h; }
@@ -56,43 +89,71 @@ function fbai_get($url, $final, $size, $hdrs)
     $args[] = $url;
     @unlink($log);
     $before = $job['bytesDone'];
+    $t0 = microtime(true);
     $proc = proc_open($args, array(0 => array('file', '/dev/null', 'r'), 1 => array('file', $log, 'a'), 2 => array('file', $log, 'a')), $pipes);
     if (!is_resource($proc)) throw new Exception('wget could not be started.');
     $code = -1;
-    $last = microtime(true);
-    $lastBytes = 0;
+    $last = 0;
+    $lastBytes = $from;
+    $got = $from;
     try {
         while (true) {
             $st = proc_get_status($proc);
             if (!$st['running']) { $code = $st['exitcode']; break; }
             usleep(400000);
-            clearstatcache();
-            $have = (float)@filesize($part);
-            $job['bytesDone'] = $before + $have;
             $now = microtime(true);
-            if ($now - $last >= 1) { $job['speed'] = (int)max(0, ($have - $lastBytes) / ($now - $last)); $last = $now; $lastBytes = $have; }
+            if ($now - $last >= 1) {                    // the size once a second (on a 32-bit PHP it may be asked of stat)
+                $got = fb_fsize($part);
+                if ($last > 0) $job['speed'] = (int)max(0, ($got - $lastBytes) / ($now - $last));
+                $last = $now;
+                $lastBytes = $got;
+                $job['bytesDone'] = $before + $got;
+                fbai_fset($i, array('d' => $got));
+            }
             fbj_save();                                 // throws when cancelled
         }
     } catch (Exception $e) {
         @proc_terminate($proc, 15);
-        for ($i = 0; $i < 20; $i++) { $s = proc_get_status($proc); if (!$s['running']) break; usleep(100000); }
+        for ($k = 0; $k < 20; $k++) { $s = proc_get_status($proc); if (!$s['running']) break; usleep(100000); }
         if (!empty($s['running'])) @proc_terminate($proc, 9);
         @proc_close($proc);
+        $got = fb_fsize($part);
+        fbai_fset($i, array('d' => $got, 'st' => 'stop', 't' => (int)(microtime(true) - $t0)));
+        if ($e instanceof FbJobCancelled) fbai_log($tag . ': stopped at ' . fb_human_bytes($got) . ($size > 0 ? ' of ' . fb_human_bytes($size) : '') . ' (the part file stays, to be continued).');
         throw $e;                                       // the part file stays: started again, it is continued
     }
     proc_close($proc);
-    clearstatcache();
+    $text = (string)@file_get_contents($log);
+    $got = fb_fsize($part);
+    $sec = microtime(true) - $t0;
     if ($code !== 0) {
-        throw new Exception($name . ': ' . fb_wget_why((string)@file_get_contents($log), 'wget stopped with an error'));
+        $why = $name . ': ' . fb_wget_why($text, 'wget stopped with an error (exit code ' . $code . ')');
+        fbai_fset($i, array('d' => $got, 'st' => 'err', 'e' => $why, 't' => (int)$sec));
+        $GLOBALS['fbai_logged'] = true;
+        fbai_log($tag . ': FAILED after ' . fb_dl_rate($got - $from, $sec) . ' - ' . $why . "\n" . 'wget said:' . "\n  " . implode("\n  ", fb_wget_tail($text)));
+        throw new Exception($why);
     }
-    $got = (float)@filesize($part);
-    if ($size > 0 && $got !== (float)$size) throw new Exception($name . ': ' . fb_human($got) . ' arrived instead of ' . fb_human($size) . '. Start the download again to continue it.');
+    if ($size > 0 && $got !== (float)$size) {
+        $why = $name . ': ' . fb_human_bytes($got) . ' arrived instead of ' . fb_human_bytes($size) . '. Start the download again to continue it.';
+        fbai_fset($i, array('d' => $got, 'st' => 'err', 'e' => $why, 't' => (int)$sec));
+        $GLOBALS['fbai_logged'] = true;
+        fbai_log($tag . ': FAILED - ' . $why . ' (' . sprintf('%.0f', $got) . ' bytes instead of ' . sprintf('%.0f', $size) . ')' . "\n" . 'wget said:' . "\n  " . implode("\n  ", fb_wget_tail($text)));
+        throw new Exception($why);
+    }
     if (file_exists($final) && !is_dir($final)) @unlink($final);
-    if (!@rename($part, $final)) throw new Exception($name . ': it could not be put in place.');
+    if (!@rename($part, $final)) {
+        $why = $name . ': it could not be put in place.';
+        fbai_fset($i, array('st' => 'err', 'e' => $why));
+        $GLOBALS['fbai_logged'] = true;
+        fbai_log($tag . ': FAILED - ' . $why);
+        throw new Exception($why);
+    }
     @chmod($final, $job['mode']);
     fbai_own($final);
     $job['bytesDone'] = $before + $got;
     $job['filesDone']++;
+    fbai_fset($i, array('d' => $got, 'st' => 'ok', 't' => (int)$sec));
+    fbai_log($tag . ': done, ' . fb_dl_rate($got - $from, $sec) . '.');
 }
 
 // the checksum of a big file, a piece at a time (the job still shows it is alive, and can be cancelled)
@@ -113,16 +174,9 @@ function fbai_sha256($f)
     return hash_final($h);
 }
 
-function fb_human($b)
-{
-    $u = array('bytes', 'KB', 'MB', 'GB', 'TB');
-    $i = 0;
-    while ($b >= 1024 && $i < 4) { $b /= 1024; $i++; }
-    return ($i ? round($b, 1) : $b) . ' ' . $u[$i];
-}
-
 $job['state'] = 'running';
 $job['pid'] = getmypid();
+$t0 = microtime(true);
 try {
     fbj_save(true);
     if ($job['service'] === 'ollama') {
@@ -133,16 +187,24 @@ try {
         $ref = fb_ollama_ref($job['model']);
         $job['files'] = count($m['blobs']) + 1;
         $job['bytes'] = 0;
-        foreach ($m['blobs'] as $b) $job['bytes'] += $b['size'];
+        $fl = array();
+        foreach ($m['blobs'] as $b) { $job['bytes'] += $b['size']; $fl[] = array('blobs/sha256-' . $b['hex'], $b['size']); }
+        $fl[] = array('manifests/registry.ollama.ai/' . $ref . '/' . $job['tag'], strlen($m['text']));
+        fbai_flist($fl);
+        fbai_log('Ollama ' . $job['model'] . ':' . $job['tag'] . ': ' . count($m['blobs']) . ' parts and the manifest, ' . fb_human_bytes($job['bytes']) . ', into ' . $job['dir'] . '.');
         fbj_save(true);
         $blobs = fbai_dir('blobs');
-        foreach ($m['blobs'] as $b) {
-            fbai_get(fb_ai_base('reg') . '/v2/' . $ref . '/blobs/' . $b['digest'], $blobs . '/sha256-' . $b['hex'], $b['size'], array());
+        foreach ($m['blobs'] as $i => $b) {
+            fbai_get($i, fb_ai_base('reg') . '/v2/' . $ref . '/blobs/' . $b['digest'], $blobs . '/sha256-' . $b['hex'], $b['size'], array());
             // the part's digest is its checksum: checked before Ollama is given it
             $f = $blobs . '/sha256-' . $b['hex'];
             if (fbai_sha256($f) !== $b['hex']) {
                 @unlink($f);
-                throw new Exception('sha256-' . substr($b['hex'], 0, 12) . '...: the download is damaged (its checksum does not match). Start it again.');
+                $why = 'sha256-' . substr($b['hex'], 0, 12) . '...: the download is damaged (its checksum does not match). Start it again.';
+                fbai_fset($i, array('st' => 'err', 'e' => $why));
+                $GLOBALS['fbai_logged'] = true;
+                fbai_log('[' . ($i + 1) . '/' . count($job['flist']) . '] ' . $why);
+                throw new Exception($why);
             }
         }
         $mdir = fbai_dir('manifests/registry.ollama.ai/' . $ref);
@@ -150,11 +212,16 @@ try {
         if (!fb_write_file($mf, $m['text'], $job['mode'])) throw new Exception('The manifest could not be saved.');
         fbai_own($mf);
         $job['filesDone']++;
+        fbai_fset(count($m['blobs']), array('d' => (float)strlen($m['text']), 'st' => 'ok'));
         $job['current'] = $job['model'] . ':' . $job['tag'];
     } else {
-        foreach ($job['dl'] as $it) {
+        $fl = array();
+        foreach ($job['dl'] as $it) $fl[] = array($it['rel'], $it['size']);
+        fbai_flist($fl);
+        fbai_log(preg_replace('/^.*?: (Hugging Face)/', '$1', $job['label']) . ': ' . count($fl) . ' file' . (count($fl) === 1 ? '' : 's') . ', ' . fb_human_bytes($job['bytes']) . ', into ' . $job['dir'] . '.');
+        foreach ($job['dl'] as $i => $it) {
             $d = fbai_dir(dirname($it['rel']) === '.' ? '' : dirname($it['rel']));
-            fbai_get($it['url'], $d . '/' . basename($it['rel']), $it['size'], $job['hdrs']);
+            fbai_get($i, $it['url'], $d . '/' . basename($it['rel']), $it['size'], $job['hdrs']);
         }
         $job['current'] = $job['model'];
     }
@@ -164,7 +231,10 @@ try {
 } catch (Exception $e) {
     $job['state'] = 'failed';
     $job['errors'][] = $e->getMessage();
+    if (empty($GLOBALS['fbai_logged'])) fbai_log('Stopped with an error: ' . $e->getMessage());
 }
+$sec = microtime(true) - $t0;
+if ($job['state'] === 'done') fbai_log('All ' . $job['files'] . ' file' . ($job['files'] === 1 ? '' : 's') . ' are there: ' . fb_dl_rate($job['bytesDone'], $sec) . ' (with the files that were already there).');
 $job['speed'] = 0;
 $job['ended'] = time();
 $job['hdrs'] = array();                                 // the access token is not kept

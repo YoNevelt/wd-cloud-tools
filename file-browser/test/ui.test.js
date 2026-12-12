@@ -923,6 +923,85 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await p.waitForFunction(() => Array.from(document.querySelectorAll('#dl-lists .fbx-drow[data-lid]')).some(r => /Finished/.test(r.textContent)), null, { timeout: 30000 });
   assert(/2 of 2 finished/.test(await p.textContent('#dl-isum')), 'Start now: the runner on the NAS downloaded both: ' + await p.textContent('#dl-isum'));
   assert(await p.textContent('#fbx-dlbadge') === '1/1 (0,1,0)' && await p.$eval('#fbx-dlbadge .fbx-b-ok', e => getComputedStyle(e).color) !== 'rgb(255, 255, 255)', 'the badge: 1/1 (0,1,0), the finished count in green');
+  // an item: double-click opens its window (changed when it is not downloading), right-click its menu
+  await p.locator('#dl-items [data-iid]').nth(0).locator('span').nth(1).dblclick();
+  await p.waitForSelector('#di-name');
+  assert(/^Edit item: list-b2\.bin$/.test(await p.textContent('#fbx-modal .fbx-mlayer:last-child .fbx-dh h2')) && await p.inputValue('#di-url') === 'http://127.0.0.1:8096/big.bin' && await p.isVisible('#fbx-modal .fbx-mlayer:last-child .fbx-df button:has-text("Save")'), 'double-click on a finished item: its window, to change it');
+  assert(/Music/.test(await p.textContent('#di-tgt')) && /Done/.test(await p.textContent('#di-body')), '... its target folder, and the file on the disk');
+  await p.fill('#di-name', 'list-b3.bin');
+  await p.click('#fbx-modal .fbx-mlayer:last-child .fbx-df button:has-text("Save")');
+  await p.waitForFunction(() => /list-b3\.bin/.test(document.querySelector('#dl-items').textContent), null, { timeout: 8000 });
+  assert(/Not started/.test(await p.locator('#dl-items [data-iid]').nth(0).textContent()), 'renamed: saved; it downloads again at the next start');
+  await p.locator('#dl-items [data-iid]').nth(1).locator('span').nth(1).click({ button: 'right' });
+  await p.waitForSelector('#fbx-ctx:not([hidden])');
+  const im = await p.$$eval('#fbx-ctx > *', els => els.map(e => e.classList.contains('fbx-sep') ? '-' : e.querySelector('span').textContent));
+  assert(im.join('|') === 'Edit...|Current progress|-|Log of the list...', 'right-click on an item: its menu: ' + im.join('|'));
+  await p.click('#fbx-ctx .fbx-mi:has-text("Current progress")');
+  await p.waitForSelector('#dp-files .fbx-prow:not(.fbx-ahead)');
+  const pr = await p.$$eval('#dp-files .fbx-prow:not(.fbx-ahead)', r => r.map(x => x.textContent));
+  assert(pr.length === 1 && /list-big\.bin/.test(pr[0]) && /100%/.test(pr[0]) && /Done/.test(pr[0]) && /Not downloading now/.test(await p.textContent('#dp-head')), 'Current progress: its file, 100%, done: ' + pr.join(' / '));
+  await p.click('#fbx-modal .fbx-mlayer:last-child .fbx-df button:has-text("Close")');
+  await p.click('#dl-log');
+  await p.waitForFunction(() => /=== Finished/.test((document.querySelector('#lg-text') || {}).textContent || ''), null, { timeout: 8000 });
+  const lg = await p.textContent('#lg-text');
+  assert(/=== Started with Start now: 2 of 2 items/.test(lg) && /Item 2 of 2 "list-big\.bin": finished/.test(lg) && /changed in its window \(name\)/.test(lg) && /Log of "Night list"/.test(await p.textContent('#fbx-modal .fbx-mlayer:last-child .fbx-dh h2')), 'Log...: the runs, the items, the changes');
+  await p.click('#fbx-modal .fbx-mlayer:last-child .fbx-df button:has-text("Close")');
+  // while an item downloads, its window is read only (the NAS's answer is changed here to say it is downloading)
+  await p.route('**/api.php', async route => {
+    let a = '';
+    try { a = JSON.parse(route.request().postData() || '{}').action; } catch (e) { }
+    if (a !== 'dl_item') return route.continue();
+    const resp = await route.fetch(), j = await resp.json();
+    j.item.state = 'run';
+    return route.fulfill({ response: resp, json: j });
+  });
+  await p.locator('#dl-items [data-iid]').nth(1).locator('span').nth(1).dblclick();
+  await p.waitForSelector('#di-name');
+  assert(/^Item \(read only\): list-big\.bin$/.test(await p.textContent('#fbx-modal .fbx-mlayer:last-child .fbx-dh h2')) && await p.isDisabled('#di-name') && await p.isDisabled('#di-fold') && await p.isHidden('#fbx-modal .fbx-mlayer:last-child .fbx-df button:has-text("Save")') && /It is downloading/.test(await p.textContent('#di-body')), 'downloading: the window opens read only');
+  await p.click('#fbx-modal .fbx-mlayer:last-child .fbx-df button:has-text("Close")');
+  await p.unroute('**/api.php');
+  // the NAS's web server turns a request away (429): the page waits and asks again, without an error
+  let turned = 0;
+  await p.route('**/api.php', route => {
+    let a = '';
+    try { a = JSON.parse(route.request().postData() || '{}').action; } catch (e) { }
+    if (a === 'dl_log' && turned < 1) { turned++; return route.fulfill({ status: 429, body: '' }); }
+    return route.continue();
+  });
+  await p.click('#dl-log');
+  await p.waitForFunction(() => /=== Finished/.test((document.querySelector('#lg-text') || {}).textContent || ''), null, { timeout: 12000 });
+  assert(turned === 1 && (await p.textContent('#lg-err')) === '', 'a 429 from the NAS: asked again after a moment, no error shown');
+  await p.click('#fbx-modal .fbx-mlayer:last-child .fbx-df button:has-text("Close")');
+  await p.unroute('**/api.php');
+  // a Hugging Face item: its files with their state; all the model's files can be listed and ticked
+  const lid = await p.getAttribute('#dl-lists .fbx-drow.fbx-cur', 'data-lid');
+  const added = await p.evaluate(async lid => {
+    const r = await fetch('/apps/filebrowser/api.php', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-FileBrowser': '1' },
+      body: JSON.stringify({ action: 'dl_add', list: lid, item: { kind: 'ai', req: { service: 'hf', id: 'acme/tiny-gguf', loc: 's:FbtPublic', path: 'Music', sub: 1,
+        files: [{ path: 'README.md', size: 7 }, { path: 'sub/config.json', size: 2000 }] } } }) });
+    return r.json();
+  }, lid);
+  assert(added.ok, 'a model added to the list (' + (added.error || '') + ')');
+  await p.click('#fbx-modal .fbx-mlayer:last-child .fbx-df button:has-text("Close")');
+  await p.click('#fbx-wgetb', { button: 'right' });
+  await p.waitForFunction(() => document.querySelectorAll('#dl-items [data-iid]').length === 3, null, { timeout: 10000 });
+  assert(/\(2 files\)/.test(await p.locator('#dl-items [data-iid]').nth(2).textContent()), 'the items show how many files a model has');
+  await p.locator('#dl-items [data-iid]').nth(2).locator('span').nth(1).dblclick();
+  await p.waitForSelector('#di-files .fbx-frow[data-fi]');
+  const hfr = await p.$$eval("#di-files .fbx-frow[data-fi]", r => r.map(x => x.children[1].textContent + (x.querySelector("input").checked ? "+" : "-")));
+  assert(hfr.join('|') === 'README.md+|sub/config.json+' && /Model/.test(await p.textContent('#di-body')) && /acme\/tiny-gguf/.test(await p.textContent('#di-body')), 'its window: the model, its ticked files: ' + hfr.join('|'));
+  await p.click('#di-all');
+  await p.waitForFunction(() => document.querySelectorAll('#di-files .fbx-frow[data-fi]').length === 4, null, { timeout: 10000 });
+  await p.click('#di-files [data-fsort=size]');
+  await p.click('#di-files [data-fsort=size]');
+  const big = await p.$$eval('#di-files .fbx-frow[data-fi]', r => r.map(x => x.children[1].textContent));
+  assert(big[0] === 'tiny-Q8.gguf' || big[0] === 'tiny-Q4.gguf', 'Show all files: the model\'s other files, sortable by size: ' + big.join('|'));
+  await p.click('#di-files .fbx-frow[data-fi] span:text-is("tiny-Q4.gguf")');
+  await key(' ');
+  assert(/3 of 4 ticked/.test(await p.textContent('#di-sum')), 'Space ticks the file under the cursor: ' + await p.textContent('#di-sum'));
+  await p.click('#fbx-modal .fbx-mlayer:last-child .fbx-df button:has-text("Save")');
+  await p.waitForFunction(() => /\(3 files\)/.test(document.querySelector('#dl-items').textContent), null, { timeout: 10000 });
+  assert(true, 'saved: the model now downloads 3 files');
   await p.click('#dl-del');
   await p.click('#fbx-modal .fbx-mlayer:last-child button:has-text("Delete")');
   await p.waitForFunction(() => !document.querySelector('#dl-lists .fbx-drow[data-lid]'), null, { timeout: 8000 });
