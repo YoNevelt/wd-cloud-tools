@@ -34,7 +34,7 @@ what every account may read there, such as the settings in `/etc` - choose it on
 
 ## Install
 
-1. Download `MyCloudEX2Ultra_filebrowser_1.27.bin` (the newest version) from the [Releases](../../releases) page (or `dist/`).
+1. Download `MyCloudEX2Ultra_filebrowser_1.28.bin` (the newest version) from the [Releases](../../releases) page (or `dist/`).
 2. In the NAS dashboard: **Apps → Install an app manually** → choose the `.bin` file.
 3. Click **Configure**.
 
@@ -388,7 +388,29 @@ size and state (percent and speed while it downloads). **Double-click a name** t
 * **Pause** - the download in progress stops and keeps what it has; Resume continues it;
 * **Stop** - the list stops; finished items stay, and Start now carries on where it stopped (partly downloaded
   files are continued too);
-* **Edit...** and **Delete** (asks first; what was downloaded stays, partly downloaded files are removed).
+* **Edit...** and **Delete** (asks first; what was downloaded stays, partly downloaded files are removed);
+* **Log...** - the list's log (see below).
+
+**The items** (click to highlight, ↑ / ↓): a model shows how many files it has. **Double-click an item** (or
+Enter) to open its window: you can **change** it when it is not downloading - the address, its file name, what
+happens if the name exists, the login and password (left empty: the saved one stays; *Remove it* deletes it), the
+target folder (checked and moved as in the editor); for a Hugging Face model the files to download (**Show all
+files of the model** lists the ones you did not tick, to tick more), *into a folder named after the model* and the
+access token; for Ollama the tag. While the item downloads, the window opens **read only**. A changed item
+downloads again at the next start; files that are already complete are not downloaded again, and partly
+downloaded ones are continued (or removed, if the item no longer downloads them). Its files are listed with
+their size, what is on the disk and their state (done, partly downloaded, failed - hover for the reason).
+**Right-click an item** for its menu: **Edit...** (or **View details** while it downloads), **Current progress**
+and **Log of the list...**. **Current progress** shows what the item is downloading: the file in progress,
+percent, speed, time running and about how long is left, and every file with its own progress bar and state
+(sortable); it refreshes while the item runs, and shows what is on the disk when it does not.
+
+**The log** of a list says what each run did: when and why it started (Start now, the schedule, late, trying the
+failed items again), each item and each of its files (started, continued from, already there, done with its size,
+time and speed), errors with the last lines wget wrote, pauses and stops (and who pressed the button), changes,
+and at the end of a run how many items finished or failed and how much was downloaded in how long. Times are the
+list's own. Addresses are written without their query part (signed download links), logins and tokens never; about
+1 MB is kept. **Clear log** empties it (not while the list runs).
 
 The **editor** has three pages:
 
@@ -417,7 +439,18 @@ the line above the function keys (cancelling one there stops the list). Before e
 checked: if it is not enough, the list pauses and says why. Turning the app off pauses running lists; they carry
 on when it is turned on again, and downloads cut off by a restart of the NAS start again where they stopped.
 The lists are kept in `Nas_Prog/custom/filebrowser/lists` (readable by root only: an item keeps a site's login or a
-Hugging Face token you gave it, so that it can run later).
+Hugging Face token you gave it, so that it can run later), each with its `<id>.log`.
+
+**Files over 2 GB.** The NAS's PHP is 32-bit, and it reads the size of a file over 2 GB wrongly (5 GB as 1 GB, 3 GB
+as -1 GB) and cannot seek past 2 GB. The app reads such sizes from the file's blocks, or asks the system's `stat`,
+and reads on past 2 GB itself - so model files are checked against their real size (before 1.28 a model file
+over 2 GB never finished: it was seen as "the wrong size arrived", and its progress was wrong), and uploads,
+downloads (also from a position, as video players ask), tar archives, the hex view, folder sizes and the search
+work with big files. The tests run this on a 32-bit ARM PHP.
+
+**Busy NAS.** When the NAS's web server turns the page's requests away (HTTP 429, too many at once), the page waits
+a moment and asks again (up to four times) instead of showing an error, and the windows ask for updates less often
+(the jobs line every 2 s, a running list every 3 s, the Current progress window every 2.5 s).
 
 ## Security
 

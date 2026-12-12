@@ -52,7 +52,7 @@ $job['state'] = 'running';
 $job['pid'] = getmypid();
 try {
     $job['files'] = count($job['moves']);
-    foreach ($job['moves'] as $mv) $job['bytes'] += (float)@filesize($mv[0]);
+    foreach ($job['moves'] as $mv) $job['bytes'] += fb_fsize($mv[0]);
     fbj_save(true);
     foreach ($job['moves'] as $mv) {
         list($src, $dst) = $mv;
@@ -61,7 +61,7 @@ try {
         if (!is_file($src)) { $job['filesDone']++; continue; }
         if (!fbr_dirs(dirname($dst), $job['user'])) { fbj_error('The folder for ' . basename($dst) . ' could not be made.'); continue; }
         if (file_exists($dst) || is_link($dst)) $dst = dirname($dst) . '/' . fb_free_name(dirname($dst), basename($dst));
-        $size = (float)@filesize($src);
+        $size = fb_fsize($src);
         if (@rename($src, $dst)) { $job['bytesDone'] += $size; $job['filesDone']++; fbj_save(); continue; }
         if (fbr_copy($src, $dst)) { @unlink($src); $job['filesDone']++; continue; }
         fbj_error('Could not move ' . basename($src) . ' (disk full?)');

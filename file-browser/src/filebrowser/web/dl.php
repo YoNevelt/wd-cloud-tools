@@ -8,7 +8,7 @@
 ini_set('display_errors', '0');
 require __DIR__ . '/lib.php';
 // PHP may still have older copies of these files in its cache right after an update: then drop them
-if (!defined('FB_BUILD') || FB_BUILD !== 27) {
+if (!defined('FB_BUILD') || FB_BUILD !== 28) {
     if (function_exists('opcache_invalidate')) foreach (glob(__DIR__ . '/*.php') ?: array() as $f) @opcache_invalidate($f, true);
     http_response_code(503);
     header('Content-Type: text/plain; charset=utf-8');
@@ -84,10 +84,14 @@ if ($names) {
 // --- tar (ustar with GNU long names and sizes over 8 GB), written as it goes --------------------
 function fb_tar_num($v, $len)
 {
-    if ($v < pow(8, $len - 1)) return str_pad(decoct($v), $len - 1, '0', STR_PAD_LEFT) . "\0";
-    $b = '';                                          // base-256 for large sizes
-    for ($i = 0; $i < $len - 1; $i++) { $b = chr($v & 0xFF) . $b; $v = (int)floor($v / 256); }
-    return "\x80" . $b;
+    $v = (float)$v;                                     // floats: sizes over 2 GB on a 32-bit PHP
+    $o = '';
+    if ($v < pow(8, $len - 1)) {
+        for ($i = 0; $i < $len - 1; $i++) { $o = chr(48 + fb_bmod($v, 8)) . $o; $v = floor($v / 8); }
+        return $o . "\0";
+    }
+    for ($i = 0; $i < $len - 1; $i++) { $o = chr(fb_bmod($v, 256)) . $o; $v = floor($v / 256); }   // base-256 for large sizes
+    return "\x80" . $o;
 }
 
 function fb_tar_header($name, $type, $size, $mtime, $mode, $link)
@@ -124,12 +128,12 @@ function fb_tar_collect($p, $name, $user, &$list, &$total)
     } elseif ($t === 0040000) {
         $e = array('k' => '5', 'n' => $name . '/', 'link' => '', 'm' => $l['mtime'], 'mode' => $l['mode'], 's' => 0);
     } elseif ($t === 0100000) {
-        $e = array('k' => '0', 'n' => $name, 'p' => $p, 'link' => '', 'm' => $l['mtime'], 'mode' => $l['mode'], 's' => $l['size']);
+        $e = array('k' => '0', 'n' => $name, 'p' => $p, 'link' => '', 'm' => $l['mtime'], 'mode' => $l['mode'], 's' => fb_stat_size($l, $p));
     } else {
         return true;                                    // devices, pipes, sockets: left out
     }
     $list[] = $e;
-    $total += fb_tar_long_size($e['n']) + fb_tar_long_size($e['link']) + 512 + (int)ceil($e['s'] / 512) * 512;
+    $total += fb_tar_long_size($e['n']) + fb_tar_long_size($e['link']) + 512 + ceil($e['s'] / 512) * 512;
     if ($e['k'] === '5') {
         $d = @scandir($p);
         if ($d) foreach ($d as $n) if ($n !== '.' && $n !== '..' && !fb_tar_collect($p . '/' . $n, $name . '/' . $n, $user, $list, $total)) return false;
@@ -157,7 +161,7 @@ function fb_tar_send($e)
     }
     if ($fh) fclose($fh);
     if ($left > 0) echo str_repeat("\0", $left);
-    if ($e['s'] % 512) echo str_repeat("\0", 512 - $e['s'] % 512);
+    if (fb_bmod($e['s'], 512)) echo str_repeat("\0", 512 - fb_bmod($e['s'], 512));
 }
 
 function fb_tar_add($p, $name, $admin)
@@ -182,7 +186,7 @@ function fb_tar_add($p, $name, $admin)
     if (($l['mode'] & 0170000) !== 0100000) return;    // devices, sockets: left out
     $fh = @fopen($p, 'rb');
     if (!$fh) return;
-    $size = $l['size'];
+    $size = fb_stat_size($l, $p);
     echo fb_tar_header($tname, '0', $size, $l['mtime'], $l['mode'], '');
     $left = $size;
     while ($left > 0) {
@@ -195,13 +199,13 @@ function fb_tar_add($p, $name, $admin)
     }
     fclose($fh);
     if ($left > 0) echo str_repeat("\0", $left);          // file shrank meanwhile: keep the archive readable
-    if ($size % 512) echo str_repeat("\0", 512 - $size % 512);
+    if (fb_bmod($size, 512)) echo str_repeat("\0", 512 - fb_bmod($size, 512));
 }
 
 if (!isset($_GET['name'])) fb_dl_fail(400, 'No file named.');
 if (!is_file($real)) fb_dl_fail(404, 'Not a file.');
 $name = (string)$_GET['name'];
-$size = filesize($real);
+$size = fb_fsize($real);
 $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
 // kinds the browser shows without running anything from this site
 $safe = array('jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'gif' => 'image/gif', 'webp' => 'image/webp',
@@ -220,8 +224,8 @@ $start = 0;
 $end = $size - 1;
 $partial = false;
 if ($size > 0 && isset($_SERVER['HTTP_RANGE']) && preg_match('/^bytes=(\d*)-(\d*)$/', trim($_SERVER['HTTP_RANGE']), $m) && ($m[1] !== '' || $m[2] !== '')) {
-    if ($m[1] === '') { $start = max(0, $size - (int)$m[2]); }
-    else { $start = (int)$m[1]; if ($m[2] !== '') $end = min($end, (int)$m[2]); }
+    if ($m[1] === '') { $start = max(0, $size - (float)$m[2]); }
+    else { $start = (float)$m[1]; if ($m[2] !== '') $end = min($end, (float)$m[2]); }
     if ($start > $end || $start >= $size) {
         http_response_code(416);
         header('Content-Range: bytes */' . $size);
@@ -245,7 +249,7 @@ if ($ext !== 'pdf') header("Content-Security-Policy: default-src 'none'; img-src
 header('Cache-Control: private, no-cache');
 while (ob_get_level()) ob_end_flush();
 if ($_SERVER['REQUEST_METHOD'] === 'HEAD') exit;
-fseek($fh, $start);
+if ($start > 0 && !fb_seek($fh, $start)) exit;
 $left = $end - $start + 1;
 while ($left > 0 && !feof($fh)) {
     $b = fread($fh, (int)min(262144, $left));
